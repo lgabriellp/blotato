@@ -1,0 +1,11 @@
+{
+  "name": "bloatato",
+  "private": true,
+  "packageManager": "pnpm@12.3.4",
+  "scripts": {
+    "test": "moon run :test"
+  },
+  "devDependencies": {
+    "@moonrepo/cli": "2.5.3"
+  }
+}
