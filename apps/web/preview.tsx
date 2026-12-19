@@ -1,0 +1,508 @@
+import { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  actionTypes,
+  type Change,
+  type Config,
+  defaults,
+  InputError,
+  type StudioData,
+  triggerEvents,
+  validate,
+  workflowColors,
+  workflowIssue,
+} from './lib/model'
+import { newAutomation, updateAutomation } from './lib/review'
+import { Icon, Logo, paths, steps, WorkflowPreview } from './ui/art'
+import { Catalog } from './ui/catalog'
+import { ActivationStatus, AutomationDetails, EditorHeader } from './ui/editor'
+import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './ui/forms'
+import { InteractionCards } from './ui/interaction-cards'
+import { StepInspector } from './ui/step-inspector'
+import { Studio } from './ui/studio'
+
+const tenants = [
+  { tenant_id: crypto.randomUUID(), name: 'Northbound', handle: 'northbound.co' },
+  { tenant_id: crypto.randomUUID(), name: 'Milo Studio', handle: 'milo.studio' },
+  { tenant_id: crypto.randomUUID(), name: 'Forma', handle: 'forma.club' },
+]
+
+const examples = [
+  ['Adventure pricing', 'pricing', 'trip pricing'],
+  ['Spring giveaway', 'bloom', 'giveaway entry form'],
+  ['Sunset retreat', 'retreat', 'retreat itinerary'],
+  ['Summer launch', 'summer', 'summer gift guide'],
+  ['After hours club', 'join', 'club invitation'],
+  ['Coastal guide', 'guide', 'travel guide'],
+]
+
+const sample: StudioData = {
+  tenants,
+  automations: examples.map(([name, keyword, subject], cover) => {
+    const config: Config = {
+      ...defaults,
+      name,
+      cover,
+      steps: [{ kind: 'trigger', type: keyword === 'join' ? 'dm.received' : 'comment.received', keyword }],
+    }
+    if (keyword === 'bloom')
+      config.steps.push({ kind: 'action', type: 'comment.send', text: 'You’re entered! Good luck 🌷' })
+    else if (keyword === 'summer' || keyword === 'guide') {
+      if (keyword === 'summer') config.steps.push({ kind: 'action', type: 'comment.send', text: 'Check your inbox!' })
+      config.steps.push({
+        kind: 'action',
+        type: 'dm.send',
+        text: `Here’s your ${subject}!\nhttps://example.org/${keyword}`,
+      })
+    } else {
+      if (keyword === 'pricing') config.steps.push({ kind: 'action', type: 'comment.send', text: 'Sent you a DM!' })
+      config.steps.push(
+        { kind: 'action', type: 'dm.send', text: `Hey! What’s the best email to send the ${subject} to?` },
+        { kind: 'trigger', type: 'dm.received', containsEmail: true },
+        { kind: 'action', type: 'dm.send', text: `Thanks! Here’s your ${subject}.\nhttps://example.org/${keyword}` },
+      )
+    }
+    const enabled = [0, 1, 3, 5].includes(cover)
+    return {
+      ...newAutomation(tenants[0].tenant_id, config),
+      approved_at: cover !== 2 ? '2026-05-10T15:00:00.000Z' : null,
+      active_config: enabled ? config : null,
+      active_revision: enabled ? 1 : null,
+      enabled_at: enabled ? new Date(Date.UTC(2026, 4, 12 + cover, 15)).toISOString() : null,
+    }
+  }),
+}
+
+async function mockSave(data: StudioData, change: Change) {
+  const tenant_id = change.tenant_id ?? crypto.randomUUID()
+  let { tenants, automations } = data
+  let automationId: string | undefined
+  if (change.tenant_id && !tenants.some((t) => t.tenant_id === tenant_id))
+    throw new InputError('Profile no longer exists.')
+  if (change.type === 'tenant') {
+    if (tenants.some((t) => t.handle === change.handle && t.tenant_id !== tenant_id)) {
+      throw new InputError('That Instagram account already has a profile.')
+    }
+    const next = { tenant_id, name: change.name, handle: change.handle }
+    tenants = change.tenant_id ? tenants.map((t) => (t.tenant_id === tenant_id ? next : t)) : [...tenants, next]
+  } else if (change.type === 'removeTenant') {
+    if (automations.some((a) => a.tenant_id === tenant_id))
+      throw new InputError('Profiles with automations cannot be deleted.')
+    tenants = tenants.filter((t) => t.tenant_id !== tenant_id)
+  } else if (change.type === 'automation' && !change.id) {
+    const item = newAutomation(tenant_id, change.draft_config)
+    automationId = item.id
+    automations = [item, ...automations]
+  } else {
+    const current = automations.find((a) => a.tenant_id === tenant_id && a.id === change.id)
+    if (!current) throw new InputError('Automation no longer exists.')
+    automationId = current.id
+    automations = automations.map((a) => (a === current ? updateAutomation(a, change) : a))
+  }
+  return { tenants, automations, tenant_id, automationId }
+}
+
+function SwitchExample() {
+  const [enabled, setEnabled] = useState(true)
+  return <Toggle enabled={enabled} name="Example status" change={() => setEnabled(!enabled)} />
+}
+
+function ProfileExample() {
+  const [open, setOpen] = useState(false)
+  const [tenant, setTenant] = useState(tenants[0])
+  const [error, setError] = useState('')
+  function close() {
+    setOpen(false)
+    setError('')
+  }
+  async function save(name: string, handle: string) {
+    try {
+      const result = await mockSave(sample, validate({ type: 'tenant', tenant_id: tenant.tenant_id, name, handle }))
+      setTenant(result.tenants[0])
+      close()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to save.')
+    }
+  }
+  return (
+    <div className="actions">
+      <Avatar tenant={tenant} />
+      <strong>{tenant.name}</strong>
+      <span className="muted">@{tenant.handle}</span>
+      <button type="button" className="button" onClick={() => setOpen(true)}>
+        <Icon name="edit" />
+        Edit profile
+      </button>
+      {open && (
+        <Modal title="Edit profile" close={close}>
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          )}
+          <ProfileForm tenant={tenant} busy={false} close={close} save={save} />
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+const [pricing, , retreat] = sample.automations
+const saved = { ...pricing, active_revision: null, active_config: null, enabled_at: null, approved_at: null }
+const review = { ...sample, automations: [saved, ...sample.automations.slice(1)] }
+function InteractionExample() {
+  const [sequence, setSequence] = useState(pricing.draft_config.steps)
+  return (
+    <>
+      {sequence.length > 0 && <WorkflowPreview index={pricing.draft_config.cover} sequence={sequence} />}
+      <InteractionCards
+        sequence={sequence}
+        change={setSequence}
+        cover={pricing.draft_config.cover}
+        issue={workflowIssue(sequence)}
+        tenant={tenants[0]}
+        items={sample.automations}
+        id={pricing.id}
+      />
+    </>
+  )
+}
+
+function DetailsExample() {
+  const [draft, setDraft] = useState(pricing.draft_config)
+  return (
+    <>
+      <AutomationDetails draft={draft} change={setDraft} />
+      <WorkflowPreview index={draft.cover} sequence={draft.steps} />
+    </>
+  )
+}
+
+function InspectorExample({ source, example = pricing }: { source?: number; example?: typeof pricing }) {
+  const [sequence, setSequence] = useState(() =>
+    source === undefined ? example.draft_config.steps.slice(0, 1) : example.draft_config.steps,
+  )
+  const [selected, setSelected] = useState(source)
+  return (
+    <div className="inspector-example">
+      <StepInspector
+        sequence={sequence}
+        cover={example.draft_config.cover}
+        selected={selected ?? 0}
+        adding={selected === undefined}
+        change={setSequence}
+        select={setSelected}
+      />
+      <WorkflowPreview index={example.draft_config.cover} sequence={sequence} />
+    </div>
+  )
+}
+
+const descriptions = {
+  'comment.received': 'Starts when a comment on a post contains the keyword.',
+  'dm.received':
+    'Matches an incoming DM. Turn on Contains email to require an email address, or leave it off to accept any reply. An optional keyword can narrow the starting trigger.',
+  'comment.send': 'Posts a public reply to the original comment. Requires a comment trigger.',
+  'dm.send': 'Sends a private message, including any links in the text. Choose Add trigger to wait for a reply.',
+}
+const stepGuide = {
+  'Triggers · choose one': triggerEvents.map((type) => [...steps[type], descriptions[type]] as const),
+  'Actions · one at a time': actionTypes.map((type) => [...steps[type], descriptions[type]] as const),
+  'Editor controls': [
+    ['Add trigger', 'plus', 'After any action, wait for a comment or DM from the same follower.'],
+    [
+      'Remove',
+      'trash',
+      'Use the trash icon beside an action or in a card header. Review the affected follow-ups in the diagram before confirming.',
+    ],
+    ['Add action', 'plus', 'Add a response to this trigger. Responses run in order from top to bottom.'],
+    ['Connection', 'right', 'Points to the next step. Each independent trigger needs its own automation.'],
+    ['Selection', 'check', 'Marks the workflow color selected in the editor.'],
+  ] as const,
+}
+
+const theme = getComputedStyle(document.documentElement)
+const groups = {
+  'Entry points': [
+    {
+      name: 'Automations',
+      keywords: 'library cards workspace sidebar search filters profile switcher',
+      content: <Studio initial={sample} preview={{ save: mockSave }} />,
+    },
+    {
+      name: 'Profiles',
+      keywords: 'profile management list',
+      content: <Studio initial={sample} preview={{ save: mockSave, page: 'Profiles' }} />,
+    },
+    {
+      name: 'First profile',
+      keywords: 'empty create profile onboarding',
+      content: <Studio initial={{ tenants: [], automations: [] }} preview={{ save: mockSave }} />,
+    },
+    {
+      name: 'Empty state',
+      keywords: 'no automations',
+      content: <Studio initial={{ tenants, automations: [] }} preview={{ save: mockSave, page: 'Automations' }} />,
+    },
+  ],
+  'Workflow screens': [
+    {
+      name: 'New automation',
+      keywords: 'blank draft create automation TriggerPicker choose trigger type When',
+      content: <Studio initial={sample} preview={{ save: mockSave, page: 'Editor' }} />,
+    },
+    {
+      name: 'Workflow editor',
+      keywords:
+        'edit automation draft canvas steps interaction new action type trigger send comment send dm dm received contains email links inspector configure',
+      content: <Studio initial={sample} preview={{ save: mockSave, page: 'Editor', item: pricing, edit: true }} />,
+    },
+    {
+      name: 'Saved workflow',
+      keywords: 'simulation simulator preview card conversation instagram chat phone',
+      content: <Studio initial={review} preview={{ save: mockSave, page: 'Editor', item: saved }} />,
+    },
+  ],
+  'Edit automation': [
+    {
+      name: 'Editor header',
+      keywords: 'EditorHeader status edit automation close save',
+      content: (
+        <EditorHeader
+          automation={pricing}
+          saved
+          disabled
+          cancel={() => document.getElementById('automations')?.scrollIntoView()}
+          save={() => document.getElementById('saved-workflow')?.scrollIntoView()}
+        />
+      ),
+    },
+    {
+      name: 'Automation details',
+      reset: true,
+      keywords:
+        'AutomationDetails name color picker palette starts per follower limit unlimited reply window timeout days',
+      content: <DetailsExample />,
+    },
+    {
+      name: 'Interaction cards',
+      reset: true,
+      keywords: 'InteractionCards WorkflowCanvas When card After card trigger actions add remove step',
+      content: <InteractionExample />,
+    },
+    {
+      name: 'Comment received',
+      reset: true,
+      keywords: 'StepInspector TriggerFields When trigger keyword',
+      content: <InspectorExample source={0} />,
+    },
+    {
+      name: 'DM received',
+      reset: true,
+      keywords: 'StepInspector TriggerFields When trigger keyword contains email',
+      content: <InspectorExample source={0} example={sample.automations[4]} />,
+    },
+    {
+      name: 'New action',
+      reset: true,
+      keywords: 'StepInspector ActionFields add action type',
+      content: <InspectorExample example={sample.automations[1]} />,
+    },
+    {
+      name: 'Send comment',
+      reset: true,
+      keywords: 'StepInspector ActionFields public reply',
+      content: <InspectorExample source={1} example={sample.automations[1]} />,
+    },
+    {
+      name: 'Send DM',
+      reset: true,
+      keywords: 'StepInspector ActionFields private message link',
+      content: <InspectorExample source={1} example={sample.automations[5]} />,
+    },
+    {
+      name: 'DM reply condition',
+      reset: true,
+      keywords: 'StepInspector ReplyFields After DM received contains email toggle',
+      content: <InspectorExample source={3} />,
+    },
+  ],
+  'Workflow components': [
+    {
+      name: 'Workflow steps',
+      keywords: `icons symbols legend triggers actions ${Object.values(stepGuide)
+        .flat()
+        .map(([name]) => name)
+        .join(' ')}`,
+      content: Object.entries(stepGuide).map(([group, entries]) => (
+        <section className="step-group" key={group}>
+          <h3>{group}</h3>
+          <dl className="step-guide">
+            {entries.map(([name, icon, description]) => (
+              <div key={name}>
+                <dt>
+                  <span className="node-icon">
+                    <Icon name={icon} />
+                  </span>
+                  {name}
+                </dt>
+                <dd>{description}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )),
+    },
+    {
+      name: 'Workflow preview',
+      keywords: 'miniature colors palette',
+      content: (
+        <div className="palette">
+          {workflowColors.map(({ name, background }, i) => (
+            <figure key={name}>
+              <WorkflowPreview index={i} sequence={sample.automations[i].draft_config.steps} />
+              <figcaption>
+                {name} <code>{background}</code>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      ),
+    },
+    {
+      name: 'Trigger conflict',
+      keywords: 'notice warning',
+      content: (
+        <ConflictNotice
+          items={sample.automations}
+          tenant={tenants[0]}
+          trigger={{ kind: 'trigger', type: 'comment.received', keyword: 'trip pricing' }}
+        />
+      ),
+    },
+    {
+      name: 'Activation status',
+      keywords: 'enabled disabled date',
+      content: (
+        <>
+          <ActivationStatus item={pricing} />
+          <ActivationStatus item={retreat} />
+        </>
+      ),
+    },
+  ],
+  Controls: [
+    { name: 'Profile form', reset: true, keywords: 'modal dialog username', content: <ProfileExample /> },
+    {
+      name: 'Buttons',
+      keywords: 'primary secondary disabled',
+      content: (
+        <div className="actions">
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => document.getElementById('workflow-editor')?.scrollIntoView()}
+          >
+            <Icon name="flow" />
+            Open editor
+          </button>
+          <button
+            type="button"
+            className="button"
+            onClick={() => document.getElementById('profiles')?.scrollIntoView()}
+          >
+            View profiles
+          </button>
+          <button type="button" className="button" disabled>
+            Disabled
+          </button>
+        </div>
+      ),
+    },
+    { name: 'Toggle', reset: true, keywords: 'switch enabled disabled', content: <SwitchExample /> },
+    {
+      name: 'Text area',
+      reset: true,
+      keywords: 'textarea message field',
+      content: (
+        <label>
+          Comment reply (required)
+          <textarea
+            required
+            rows={4}
+            maxLength={500}
+            placeholder="Write a public reply…"
+            defaultValue="Sent you a DM!"
+          />
+        </label>
+      ),
+    },
+    {
+      name: 'Text input',
+      reset: true,
+      keywords: 'field keyword',
+      content: (
+        <label>
+          Comment keyword (required)
+          <input required maxLength={60} placeholder="Enter a keyword" />
+        </label>
+      ),
+    },
+    {
+      name: 'Validation message',
+      keywords: 'error alert',
+      content: (
+        <div className="error" role="alert">
+          Still waiting. Enter a valid email address to continue.
+        </div>
+      ),
+    },
+    {
+      name: 'Avatar',
+      content: (
+        <div className="actions">
+          {tenants.map((t) => (
+            <Avatar key={t.tenant_id} tenant={t} />
+          ))}
+        </div>
+      ),
+    },
+  ],
+  Foundations: [
+    { name: 'Logo', keywords: 'brand identity', content: <Logo /> },
+    {
+      name: 'Icons',
+      keywords: Object.keys(paths).join(' '),
+      content: (
+        <div className="icon-grid">
+          {(Object.keys(paths) as (keyof typeof paths)[]).map((name) => (
+            <span key={name}>
+              <Icon name={name} size={21} />
+              {name}
+            </span>
+          ))}
+        </div>
+      ),
+    },
+    {
+      name: 'Colors',
+      keywords: 'swatches palette',
+      content: (
+        <div className="swatches">
+          {['ink', 'muted', 'line', 'cloud', 'lime', 'leaf', 'warning', 'error', 'danger'].map((name) => (
+            <span key={name}>
+              <i style={{ background: `var(--${name})` }} />
+              {name}
+              <br />
+              {theme.getPropertyValue(`--${name}`).trim()}
+            </span>
+          ))}
+        </div>
+      ),
+    },
+  ],
+}
+
+const root = document.getElementById('root')
+if (!root) throw new Error('Missing design system root.')
+createRoot(root).render(<Catalog groups={groups} />)

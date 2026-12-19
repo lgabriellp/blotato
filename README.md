@@ -1,13 +1,364 @@
 # bloatato
 
 See the [backend engineering assignment](docs/assignment.md).
+Start with the [end-to-end pricing story](docs/pricing_guide.md) or browse [all user stories](docs/studio.md).
 
-Use Node.js and pnpm to install dependencies and run tests through Moon.
+Each feature test starts from its document’s shared **Arrange**. Apply the
+scenario’s own setup, then follow each **Act** and **Assert** in order.
+Cases run independently. Use valid examples except for the specific input
+being rejected, and keep the scenario ID in the test name.
+
+## Architecture
+
+The web app accepts signed Instagram notifications and wakes a background
+worker after the database commits. PostgreSQL owns execution state and both
+queues. The simulator shares the same transition function and never sends
+an Instagram request.
+
+```text
+Admin → Next.js studio → /api/studio → saved and active definitions
+Instagram → /api/instagram → PGMQ inbox → execution → PGMQ outbox → Instagram
+                                             ↑                          │
+                                             └──── receipt or history ──┘
+```
+
+See [deployment](docs/deployment.md) for the Cloudflare and Neon setup,
+[operations](docs/operations.md) for migrations, account linking and recovery,
+and [queues](docs/queues.md) for the transaction boundaries.
+
+## Run the studio
+
+Use Node.js 24+ and pnpm.
 
 ```sh
 pnpm install
-pnpm test
+pnpm dev
 ```
 
-Add applications under `apps/` and shared packages under `packages/`.
-Run `pnpm exec moon query projects` to list the workspace projects.
+Open [the local studio](http://127.0.0.1:3000). Create a profile with a
+sample Instagram username, then create an automation. Enter an automation
+name and choose **Comment received** or **DM received** under **Trigger type**.
+Enter a keyword for comments. DM keywords are optional. **Send comment**
+requires reply text. A comment can also trigger just a DM.
+Choose **Add action**. The new card is selected and **Action type** receives
+focus. Choosing a type moves the cursor to the message. New automations start disabled.
+Select **Action type** to change a task in place. Its icon updates in every
+card that references it. Check any follow-ups for compatibility before saving.
+
+Each automation has exactly one **When** and a single sequence of steps.
+Create a separate automation for each independent trigger. Select the
+trigger to change its event or keyword. The **When** card stays in place when
+you remove the trigger. Each trigger has an ordered list of actions.
+Once all existing steps are valid, use **Add action** to add another response
+or **Add trigger** to wait for another comment or DM from the same follower.
+Every new trigger starts blank. A valid trigger unlocks its first action.
+For DMs, turn on **Contains email** to wait for an address anywhere in the reply, including
+in a sentence. A reply can also require a keyword. With both filters off,
+any nonempty reply continues the conversation. Set **Reply window (days)**
+to a whole number from 1 through 365. The default is seven. Each prompt
+uses the window saved when its conversation began.
+Adding to a group that already waits for a reply inserts the action
+before the last action so the wait stays attached to that action.
+Use the trash icon beside an action or in a card header to review and
+confirm removal in the diagram.
+Removing a When card removes the entire sequence. Removing an After card keeps
+the preceding action and removes its follow-ups. You can leave a trigger
+empty while editing. The diagram flags it until you add an action or remove
+the trigger. Every trigger needs at least one action to save.
+
+Choose **Save** to open the simulation. Use **Back**, **Next**, or the names
+of visited steps to move through the conversation. The phone highlights
+the current comment or DM, including the follower's reply as you type.
+Changing an input requires
+repeating the steps that follow it. At the end, choose **Approve**.
+The API checks the simulation against the saved revision. Approval returns
+you to **Automations**, where you can enable the revision separately.
+
+Open an approved automation to edit it, or choose **Edit** from a saved
+simulation. Saving edits to an enabled automation keeps the previous
+sequence active until you enable the edits or turn the automation off.
+The editor shows the most recent activation date in your local time zone.
+Saving or approving edits preserves that date. Enabling a replacement or
+turning the workflow back on records a new date. An enabled workflow
+with no historical activation date uses the migration date.
+
+Enabling a replacement affects new starts only. Existing conversations
+finish on their original version. Disabling an automation cancels all
+open conversations across versions, including waits and pending sends.
+Enabling it again only affects new events. **Archive**
+also cancels running conversations and keeps the definition read-only
+under **Archived**. Automations cannot be deleted. A request already sent
+to Instagram cannot be recalled.
+
+The editor warns when another rule for the same profile and event uses the
+same keyword or one keyword contains the other. The simulator also checks
+the sample text for matches with other keywords. Warnings are advisory.
+Only the earliest enabled matching automation can start. Ties use creation
+time, then automation ID. If the winner has reached its limit, record the
+interaction with `denied_reason = 'start_limit'` and skip all matching rules.
+
+Leave **Starts per follower** blank for unlimited starts (`maxStarts: null`).
+A positive whole number includes the first start. Each profile counts starts
+per follower and automation across revisions, including failed, expired and
+cancelled runs. Simulations, retries and denied interactions consume no starts.
+
+## Triggers and actions
+
+| Trigger | Starts the automation when |
+| --- | --- |
+| Comment received | A comment on any post contains the keyword |
+| DM received | An incoming DM matches the optional keyword and email filters |
+
+| Action | Behavior |
+| --- | --- |
+| Send comment | Reply publicly to the triggering comment |
+| Send DM | Send a private message, with any links included in the message text |
+
+The order of `draft_config.steps` defines the conversation. Only the first trigger
+starts a run. Later triggers consume matching comments or DMs in that run.
+Removing an action keeps its siblings. Removing a question also removes
+the wait and all subsequent steps that depend on its answer.
+
+```json
+{
+  "name": "Pricing",
+  "cover": 1,
+  "maxStarts": null,
+  "replyDays": 7,
+  "steps": [
+    { "kind": "trigger", "type": "comment.received", "keyword": "pricing" },
+    { "kind": "action", "type": "comment.send", "text": "Sent you a DM!" },
+    { "kind": "action", "type": "dm.send", "text": "What's your email?" },
+    { "kind": "trigger", "type": "dm.received", "containsEmail": true },
+    { "kind": "action", "type": "dm.send", "text": "Here's your pricing guide: https://example.org/pricing" }
+  ]
+}
+```
+
+Each matching comment allows one initial private reply. A DM trigger allows
+consecutive private messages. Public replies target the most recent matching
+comment and require a comment earlier in the conversation.
+
+Each execution stores a snapshot of the active steps and a zero-based
+`step_index`. Only that step is pending. A matching incoming event or a
+successful send receipt advances it by one. An index at the end means
+the run is complete. The database update checks the expected position,
+so two workers completing the same step cannot skip the next one.
+The simulator uses the same rules with synthetic receipts.
+
+### Architecture decisions
+
+| # | Decision | Trade-off |
+| --- | --- | --- |
+| 1 | Retry confirmed transient rejections up to three times with exponential backoff and jitter. | The delay is a minimum. Delivery needs a worker invocation after it elapses. |
+| 2 | Record exhausted transient failures as dead letters for manual recovery. | Resolution records the operator’s decision and leaves the failed run closed. |
+| 3 | Record a start-limit denial and skip the remaining matches. | Lower-priority rules can stay idle. |
+| 4 | Each version defines its reply window. | Unanswered conversations occupy the follower’s slot until expiration. |
+| 5 | Disable or archive to cancel every open version. | An in-flight request may still reach Instagram. |
+| 5.1, 11 | Snapshot steps, revision and reply window on start. Let previous versions finish after replacement. | Extra storage preserves the contract with each follower. |
+| 6 | Use 30-second visibility for both PGMQ queues and 15-second HTTP request timeouts. | Recovery still depends on polling and checking delivery state. |
+| 7 | Lock the profile and follower pair for each transition. | Different followers can proceed independently while profile administration waits for a short shared lock. |
+| 8 | Process in lock acquisition order. Check prompt time and explicit reply references. Defer early replies against their original run and step. | No global ordering buffer. Late or unrelated input cannot move a newer prompt. |
+| 9 | Omit a separate rate limiter at this scale. | Confirmed throttling uses the retry budget. |
+| 10 | Keep interaction metadata, executions and delivery records without scheduled pruning. | History grows over time. The inbox temporarily holds message text until consumption. |
+| 12 | Recheck uncertain sends automatically while the run is open, without manual escalation. | An unresolved send without a deadline can block a follower indefinitely. |
+| 13 | Emit structured logs and expose database and queue readiness at `GET /api/health`. | The endpoint never contacts Instagram. |
+| 14 | Deploy separate web and background Workers, with immediate wakeups and a 15-minute recovery sweep. | If an immediate wakeup fails, work can wait until the next sweep. |
+
+### Execution rules
+
+The [runtime](apps/web/lib/runtime.ts) processes verified, normalized events.
+It stores the interaction key so redelivery cannot replay a run. A shared
+profile lock coordinates with activation and cancellation. A transaction-scoped
+advisory lock serializes each follower’s transitions. A partial unique index allows one open
+execution per profile and follower, including pending sends. Competing starts
+are recorded and denied. A matching DM or comment can advance the open run.
+Email validation happens in memory. The inbox holds the normalized event,
+including its text, until it is acknowledged. Interaction records and logs
+omit message text and extracted addresses.
+DMs with a missing timestamp or malformed reply reference are rejected.
+Events timestamped before the latest prompt attempt cannot advance the run.
+Comments without a timestamp use processing order. An invalid reply leaves
+the wait open. Waits expire according to the version snapshot. Deadlines
+are checked on follower activity and during recovery. An idle installation can also call
+`expireWaits` to mark overdue rows.
+
+Each send has one record per execution and step. Attempts use the original
+message and recipient from the execution snapshot. A confirmed transient
+failure allows three retries after the first attempt. A permanent rejection
+or exhausted retry budget fails the run. A lost or ambiguous receipt blocks
+automatic resending. Completed, failed, expired and cancelled runs stay
+closed. Restarting a sandbox simulation never replays a stored execution.
+
+### Recovering interrupted sends
+
+The [reconciliation decision and validation](docs/delivery.md#reconciliation-decision-and-validation)
+cover the local test results, restart check and remaining live Instagram checks.
+
+Set `INSTAGRAM_TOKENS` to a server-side JSON object mapping professional
+account IDs to access tokens for sending and checking deliveries. For
+history-only access use `INSTAGRAM_HISTORY_TOKENS`. Keep tokens secret.
+
+The [recovery pass](apps/web/lib/jobs.ts) runs on a 15-minute schedule.
+Next.js also runs it at startup when tokens are configured. Each pass checks
+up to 20 unresolved actions per account. A `sending` or `unknown` action
+becomes eligible one minute after its most recent attempt. History reads
+run outside the database transaction.
+
+For a public reply the worker checks the [original comment's replies](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-comment/replies).
+For either kind of DM it looks up the [contact's conversation](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/conversations-api)
+and verifies the sender and recipient. It compares the exact saved text
+and the first minute after the attempt, allowing whole-second timestamps.
+One matching, unused Instagram ID lets the worker record `result_id`,
+advance the step and schedule the next action atomically. A recovered
+prompt keeps its original deadline. An identical manual send in the same
+window can be indistinguishable from the automated send.
+
+The worker stores `history_checked_at` and `history_status` on the action.
+Outcomes other than `matched` leave delivery `unknown` and allow another
+history check after five minutes. There is no cap on checks while the
+execution remains open. These checks never resend a message or hand it
+off for manual review.
+
+| Outcome | Meaning |
+| --- | --- |
+| `not_found` | No matching item was visible. This cannot prove non-delivery. |
+| `ambiguous` | Multiple items matched or the ID was already used. |
+| `incomplete` | History did not cover the attempt window or the attempt time was missing. |
+| `unavailable` | The history request failed or its response was invalid. |
+
+Instagram limits DM details to the latest 20 messages. Comment lookups
+stop after ten pages. Unresolved sends can hold a conversation open until
+reconciliation, expiration, deactivation or archival. A confirmed history match schedules the
+next action transactionally, just like a direct receipt.
+
+### Database
+
+The [schema](apps/web/lib/schema.ts) upgrades the local database in one
+transaction on first open. All six application tables have `created_at` and `updated_at`.
+The database preserves the creation time and stamps each update.
+
+| Table | Stored information |
+| --- | --- |
+| `tenants` | Profile and unique Instagram account ID. Unlinked profiles can use the simulator. |
+| `automations` | `draft_config` and `revision` hold the editable definition. Activation copies both to `active_config` and `active_revision`. |
+| `executions` | Starting interaction, latest follow-up `last_comment_id`, `contact_id`, `automation_revision`, `reply_days`, steps, `step_index`, `status`, `expires_at` and `finished_at`. |
+| `interactions` | `tenant_id`, `event_type`, `event_id`, `contact_id`, source timestamp when available and `denied_reason` for blocked starts. |
+| `actions` | One delivery per run and action step. `attempted_at` records the first attempt and `retried_at` the latest retry. Only an accepted delivery has a `result_id`. |
+| `dead_letters` | Exhausted action key, attempt count, failure reason and optional resolution timestamp. |
+
+Approval sets `approved_at` for the current revision. Editing clears it.
+An automation runs while `enabled_at` is set. Disabling or archiving moves
+that date to `last_enabled_at`, clears the active definition and revision,
+and cancels open conversations. Setting
+`archived_at` makes the automation permanently read-only.
+
+The migration preserves known activation dates. It uses the migration time
+for missing lifecycle dates and new audit fields. Delivery timestamps remain
+empty when earlier attempts have no recorded times. Historical runs with
+deleted parents remain available. New runs must reference an automation
+owned by the same profile and the interaction that started the run.
+Historical revision numbers stay null when earlier edits make them
+impossible to reconstruct. Both in-flight prompts and reply waits use
+`expires_at`. A confirmed prompt starts a fresh reply window using the execution’s `reply_days`.
+
+Account links are restored only when an account and a profile uniquely
+identify each other in the event history. Conflicting ownership stops the
+upgrade before any data is removed. For new links the integration calls
+`linkInstagramAccount` after verifying ownership. The stored account ID
+is immutable and only the tenant stores it.
+`receiveEvent` resolves the profile from the verified account ID.
+
+The original upgrade cancels ambiguous legacy waits. For remaining open runs
+that share a follower and profile, the migration keeps the oldest and cancels
+the others. If an explicit reply lacks a stored prompt receipt,
+the worker requeues the event against its original execution and step.
+Only a verified original message ID can restore a legacy receipt through
+`restorePromptReceipt`. Never infer it from an incoming reply.
+
+### Validation
+
+The editor, design system and API share Zod schemas in
+`apps/web/lib/model.ts`. The API rechecks the stored workflow before
+approval and activation. Older linear workflows load as typed steps.
+For older branches, **Fix workflow** lets you select one path before saving.
+The other paths are omitted from the new revision.
+
+| Operation | Checks |
+| --- | --- |
+| Create or edit a profile | Nonblank name up to 60 characters and a unique username up to 30 characters after removing the optional @ and lowercasing |
+| Save an automation | Name up to 80 characters, valid color, one When, a keyword for comments, and at least one action per trigger |
+| Connect steps | An action follows each trigger. Either trigger can follow a completed action. Every message has text. |
+| Approve | One complete simulation for the saved revision, with exactly one valid input for each trigger |
+| Enable | Current revision approved and valid. Overlapping triggers produce warnings |
+| Edit or archive an automation | Matching profile, automation ID and revision. Stale requests leave the newer revision intact |
+
+The simulator uses synthetic Instagram events. It matches the keyword anywhere
+in the incoming text, ignoring case. Approval sends the test message and
+sample follow-up comments and DMs to the local API for validation. Neither is stored. The
+simulator never contacts Instagram. Enabling a flow does not connect it
+to a live account.
+
+By default Next.js stores data in `apps/web/.data/` using Kysely and PGlite.
+Run one app process at a time with that directory. Set `DATABASE_URL` to use
+a migrated PostgreSQL database. The studio and its API have no built-in
+authentication. Keep them local or behind Cloudflare Access.
+Each profile maps to a tenant in the database. A profile that owns any
+automations, including archived ones, cannot be deleted.
+
+## Design system
+
+Open [docs/design-system.html](docs/design-system.html) directly in a browser.
+The catalog starts with Automations and Profiles, then follows the workflow
+from editing through approval. The **Edit automation** group breaks the
+editor into its header, name and color controls, canvas, and individual
+trigger, action, and reply settings. Each settings example has a live miniature.
+Browse the catalog or search by name in the left drawer. Press
+Enter to jump to the first match. On small screens, choose **Browse components**
+to open the drawer. Screen examples use the same React components as the
+studio and have independent sample data. **Copy name** copies the displayed
+component name. **Reset** restores one interactive example. In **Interaction
+cards**, changing a trigger or action also updates the miniature above the editor.
+Run `pnpm design-system` after editing the UI to regenerate the file.
+
+## Checks
+
+```sh
+pnpm check
+pnpm test
+pnpm typecheck
+pnpm build
+```
+
+`pnpm check` runs Biome across the workspace and checks formatting, lint
+rules and import order. Use `pnpm check:fix` for safe fixes, `pnpm format`
+to format only or `pnpm lint` to lint only. The generated design system HTML
+is excluded. Regenerate it after formatting its sources.
+
+Moon runs the Vitest suites concurrently. Tests use distinct tenants in PGlite.
+
+## Instagram adapter
+
+`instagramEvents` accepts a verified webhook payload and extracts text comments
+and DMs as `comment.received` and `dm.received`. The [webhook handler](apps/web/lib/http.ts) verifies [Meta’s payload
+signature](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/)
+against the raw request body before parsing it. The runtime deduplicates by tenant, event type and event ID.
+The normalized `eventId` is the comment ID or the
+DM's message ID. Each execution keeps its starting `event_id` even when a
+later DM advances it. Each `instagramGraph(accountId, accessToken, request)`
+client handles one professional account. Pass `fetch` for live requests.
+
+The concurrent Vitest suite injects a [fake transport](packages/core/test/fake-instagram.ts)
+that records requests through Kysely in a shared in-memory PGlite database.
+Each test gets its own UUID tenant. Reads, writes, and the one-private-reply
+constraint all use `tenant_id`, so tests can reuse Instagram IDs safely.
+
+See the [PGMQ decision and queue comparison](docs/queues.md).
+
+## AI usage disclosure
+
+The project owner defined the pricing journey and the rules for approval,
+overlapping triggers, repeat starts, version changes and cancellation. They
+selected the PostgreSQL and PGMQ design. Codex assisted with design alternatives,
+implementation, interface revisions, documentation and automated testing.
+Live Instagram and hosted infrastructure checks require separate validation.
