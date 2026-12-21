@@ -1,0 +1,265 @@
+import {
+  type Automation,
+  automationName,
+  type Config,
+  defaults,
+  type LoadedConfig,
+  replyWindow,
+  type Sample,
+  startLimit,
+  type Tenant,
+  workflowColors,
+  workflowIssue,
+} from '@bloatato/contracts'
+import { useState } from 'react'
+import { Icon, steps, triggerSummary } from './art'
+import { InteractionCards } from './interaction-cards'
+import { Conversation } from './simulator'
+
+export function ActivationStatus({ item }: { item?: Automation }) {
+  const date = item?.enabled_at ?? item?.last_enabled_at
+  return (
+    <div className="activation">
+      <strong className={item?.enabled_at ? 'enabled' : undefined}>{item?.enabled_at ? 'Enabled' : 'Disabled'}</strong>
+      {item?.active_config && item.active_revision !== item.revision && <span>Previous version</span>}
+      {date && (
+        <span>
+          {item?.enabled_at ? 'Since' : 'Last enabled'}{' '}
+          <time dateTime={date}>{new Date(date).toLocaleDateString('en-US', { dateStyle: 'medium' })}</time>
+        </span>
+      )}
+    </div>
+  )
+}
+
+type EditorProps = {
+  tenant: Tenant
+  items: Automation[]
+  automation?: Automation
+  startEditing: boolean
+  approve: (item: Automation, runs: Sample[]) => void
+  save: (config: Config) => void
+  cancel: () => void
+  busy: boolean
+}
+
+export function Editor(props: EditorProps) {
+  const { automation, startEditing, items, tenant, cancel, busy, approve } = props
+  const [editing, setEditing] = useState(startEditing)
+
+  const canReview = automation && !automation.approved_at && !workflowIssue(automation.draft_config.steps)
+  if (!canReview || editing) {
+    return <DraftEditor {...props} cancel={canReview ? () => setEditing(false) : cancel} />
+  }
+
+  const { draft_config: config, revision } = automation
+  const [trigger] = config.steps
+  return (
+    <section className="preview-card" aria-label="Workflow preview">
+      <header className="page-heading">
+        <div>
+          <span className="eyebrow">
+            Version {revision} · @{tenant.handle}
+          </span>
+          <h1>{config.name}</h1>
+          {trigger.kind === 'trigger' && (
+            <div className="trigger">
+              <Icon name={steps[trigger.type][1]} size={15} />
+              <span>
+                {triggerSummary(trigger)} · {config.maxStarts ?? 'Unlimited'}{' '}
+                {config.maxStarts === 1 ? 'start' : 'starts'} per follower
+                {config.steps.slice(1).some((s) => s.kind === 'trigger') && ` · ${config.replyDays}-day reply window`}
+              </span>
+            </div>
+          )}
+          <ActivationStatus item={automation} />
+        </div>
+        <div className="actions">
+          <button type="button" className="button" onClick={cancel}>
+            Close
+          </button>
+          <button type="button" className="button" disabled={busy} onClick={() => setEditing(true)}>
+            <Icon name="edit" />
+            Edit
+          </button>
+        </div>
+      </header>
+      <Conversation tenant={tenant} items={items} item={automation} approve={approve} busy={busy} />
+    </section>
+  )
+}
+
+function DraftEditor({ automation, items, tenant, save, cancel, busy }: EditorProps) {
+  const [draft, setDraft] = useState<LoadedConfig>(automation?.draft_config ?? defaults)
+  const [choosingStep, setChoosingStep] = useState(false)
+  const saved = automation?.draft_config === draft
+  const { cover, steps: sequence, repair } = draft
+  const issue = workflowIssue(sequence)
+  return (
+    <>
+      <EditorHeader
+        automation={automation}
+        saved={saved}
+        disabled={
+          busy ||
+          choosingStep ||
+          saved ||
+          !!issue ||
+          !automationName.safeParse(draft.name).success ||
+          !startLimit.safeParse(draft.maxStarts).success ||
+          !replyWindow.safeParse(draft.replyDays).success
+        }
+        cancel={cancel}
+        save={() => save(draft)}
+      />
+      <AutomationDetails draft={draft} change={setDraft} />
+      {repair ? (
+        <div className="panel stack repair">
+          <h2>Choose one sequence to keep</h2>
+          <p>
+            This older workflow has multiple paths. Saving will replace them with your selection. Use a separate
+            automation for each independent trigger.
+          </p>
+          {repair.map((path, i) => (
+            <button
+              type="button"
+              // biome-ignore lint/suspicious/noArrayIndexKey: Legacy paths stay in their original order until one is selected.
+              key={i}
+              className="button"
+              onClick={() =>
+                setDraft({
+                  name: draft.name,
+                  cover,
+                  replyDays: draft.replyDays,
+                  maxStarts: draft.maxStarts,
+                  steps: path,
+                })
+              }
+            >
+              {path
+                .map((s) => (s.kind === 'trigger' ? triggerSummary(s) : `${steps[s.type][0]} “${s.text}”`))
+                .join(' → ')}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <InteractionCards
+          sequence={sequence}
+          cover={cover}
+          tenant={tenant}
+          items={items}
+          id={automation?.id}
+          issue={issue}
+          onChoosing={setChoosingStep}
+          change={(steps) => setDraft({ ...draft, steps })}
+        />
+      )}
+    </>
+  )
+}
+
+export function EditorHeader({
+  automation,
+  saved,
+  disabled,
+  cancel,
+  save,
+}: {
+  automation?: Automation
+  saved: boolean
+  disabled: boolean
+  cancel: () => void
+  save: () => void
+}) {
+  return (
+    <header className="page-heading">
+      <div>
+        <h1>{automation ? 'Edit automation' : 'New automation'}</h1>
+        <ActivationStatus item={automation} />
+      </div>
+      <div className="actions">
+        <button type="button" className="button" onClick={cancel}>
+          {saved ? 'Close' : 'Cancel'}
+        </button>
+        <button type="button" className="button primary" disabled={disabled} onClick={save}>
+          Save
+        </button>
+      </div>
+    </header>
+  )
+}
+
+export function AutomationDetails({ draft, change }: { draft: Config; change: (config: Config) => void }) {
+  const { cover } = draft
+  const [touched, setTouched] = useState(false)
+  const invalid = (touched || !!draft.name) && !automationName.safeParse(draft.name).success
+  const invalidWindow = !replyWindow.safeParse(draft.replyDays).success
+  const invalidLimit = !startLimit.safeParse(draft.maxStarts).success
+  return (
+    <div className="editor-tools">
+      <label>
+        Automation name
+        <input
+          required
+          maxLength={80}
+          value={draft.name}
+          placeholder="Enter an automation name"
+          aria-invalid={invalid}
+          onBlur={() => setTouched(true)}
+          onChange={(e) => change({ ...draft, name: e.target.value })}
+        />
+        {invalid && <small className="field-error">Enter an automation name.</small>}
+      </label>
+      <label>
+        Starts per follower
+        <input
+          type="number"
+          min={1}
+          step={1}
+          value={draft.maxStarts ?? ''}
+          placeholder="Unlimited"
+          aria-invalid={invalidLimit}
+          title="Includes the first start and all earlier versions. Leave blank for unlimited starts."
+          onChange={(e) => change({ ...draft, maxStarts: e.target.value === '' ? null : e.target.valueAsNumber })}
+        />
+        {invalidLimit && <small className="field-error">Use a positive whole number or leave blank.</small>}
+      </label>
+      <label>
+        Reply window (days)
+        <input
+          type="number"
+          min={1}
+          max={365}
+          required
+          step={1}
+          value={Number.isNaN(draft.replyDays) ? '' : draft.replyDays}
+          aria-invalid={invalidWindow}
+          title="How long to wait after each question. Existing conversations keep their original deadline."
+          onChange={(e) => change({ ...draft, replyDays: e.target.valueAsNumber })}
+        />
+        {invalidWindow && (
+          <small className="field-error" role="alert">
+            Enter 1–365 whole days.
+          </small>
+        )}
+      </label>
+      <fieldset className="color-picker" aria-label="Workflow color">
+        {workflowColors.map(({ name, background, color }, i) => (
+          <button
+            key={name}
+            type="button"
+            style={{ background, color }}
+            aria-label={name}
+            title={name}
+            aria-pressed={cover === i}
+            onClick={() => {
+              if (cover !== i) change({ ...draft, cover: i })
+            }}
+          >
+            {cover === i && <Icon name="check" />}
+          </button>
+        ))}
+      </fieldset>
+    </div>
+  )
+}

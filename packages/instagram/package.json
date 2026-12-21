@@ -1,0 +1,22 @@
+{
+  "name": "@bloatato/instagram",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/instagram.ts",
+    "./webhooks": "./src/webhooks.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@bloatato/testing": "workspace:*",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

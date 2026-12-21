@@ -1,0 +1,27 @@
+import { PGlite } from '@electric-sql/pglite'
+import { Kysely, PGliteDialect } from 'kysely'
+import type { Database } from './database.ts'
+import { migrate } from './migrate.ts'
+import { connect } from './postgres.ts'
+import { expireWaits } from './runtime.ts'
+export async function openConsole(path?: string): Promise<Database> {
+  const pglite = new PGlite(path)
+  try {
+    await pglite.transaction(migrate)
+    const db: Database = new Kysely({ dialect: new PGliteDialect({ pglite }) })
+    await expireWaits(db)
+    return db
+  } catch (error) {
+    await pglite.close()
+    throw error
+  }
+}
+
+// The local API and its background jobs must share one PGlite instance.
+let connection: Promise<Database> | undefined
+export function database() {
+  connection ??= process.env.DATABASE_URL
+    ? Promise.resolve(connect(process.env.DATABASE_URL))
+    : openConsole(process.env.PGLITE_DIR || '.data')
+  return connection
+}

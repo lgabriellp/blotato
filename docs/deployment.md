@@ -1,0 +1,147 @@
+# Cloudflare Workers and Neon
+
+| Project | Worker | Responsibility |
+| --- | --- | --- |
+| `apps/console` | `bloatato-web` | Serve the Next.js build and forward `/api/*` through the `API` service binding. |
+| `apps/api` | `bloatato-api` | Handle console data, health checks and signed Instagram webhooks. Wake the jobs Worker through `JOBS` once the inbox transaction commits. |
+| `apps/worker` | `bloatato-jobs` | Drain PGMQ on demand and run recovery every 15 minutes. |
+
+Only the console has a public route. Its proxy preserves the original hostname,
+query and request body. The private API checks `CONSOLE_HOST` for `/api/console`
+and verifies Meta requests on `/api/instagram`. The console holds no database
+credentials or Instagram secrets. **The console is public.** Anyone who visits
+`bloatato.lgabriell.com` can manage profiles and automations. The smoke drain
+requires a deployment token even on that hostname.
+
+The jobs schedule processes overdue work, reconciles interrupted sends and
+expires waits. A failed wake-up or delayed retry can wait until the next sweep.
+The 30-second queue visibility timeout controls redelivery eligibility. Frequent
+health probes query Neon and can prevent the database from suspending.
+
+## Build
+
+Use Node.js 24+ and pnpm at the repository root. Deployment uses the
+[Cloudflare CLI](https://developers.cloudflare.com/cf/) (`cf`, installed in
+each app) and [neonctl](https://neon.com/docs/reference/neon-cli).
+`pnpm build:edge` builds the console and generates a separate `cf` project in
+each app's `.edge` directory. `pnpm check:edge` also runs `cf deploy --dry-run`
+for all three. Builds replace these directories. Keep secrets outside them.
+
+| Build variable | Effect |
+| --- | --- |
+| `API_HYPERDRIVE_ID` | Binds `DB` for webhooks and health checks as `api`. |
+| `CONSOLE_HYPERDRIVE_ID` | Binds `CONSOLE_DB` for console requests handled by the API as `console`. |
+| `WORKER_HYPERDRIVE_ID` | Binds `DB` on the jobs Worker as `worker`. |
+| `CONSOLE_HOST` | Public custom domain. GitHub Actions defaults to `bloatato.lgabriell.com`. |
+| `PRIVATE_BOOTSTRAP=true` | GitHub Actions only. Omit the public hostname and skip smoke checks during initial setup. |
+| `SMOKE_TOKEN_HASH` | Generated per public deployment. Only the API receives the SHA-256 digest. |
+
+Preview URLs and `workers.dev` are disabled for all three Workers.
+
+## GitHub Actions
+
+[Check and deploy](../.github/workflows/deploy.yml) runs Biome, type checks,
+Vitest and Cloudflare dry runs for pull requests targeting `main`. Merging a
+pull request reruns validation on the merge result and deploys it if it is
+still the tip of `main`. Direct pushes and unmerged closures do not deploy.
+Manual runs on `main` can retry a release. One production job at a time
+runs `pnpm admin migrate --runtime-roles` before `pnpm deploy:edge`. A failed migration blocks
+all three deployments. A later Worker failure leaves the migration committed,
+so keep schema changes compatible with the previous release.
+
+Set two Actions secrets and the account variable from the repository root.
+Enter each value at the prompt.
+
+```sh
+gh secret set DATABASE_MIGRATION_URL
+gh secret set CLOUDFLARE_API_TOKEN
+gh variable set CLOUDFLARE_ACCOUNT_ID
+```
+
+Use the **direct, unpooled Neon TLS URL** for the same database the Workers
+use. The migration role needs permission to create and update the schema,
+tables and functions. Only the migration step receives this URL as
+`DATABASE_URL`. Scope the Cloudflare token to the target account and zone.
+Keep Instagram credentials in Cloudflare.
+
+Set the build variables above with `gh variable set NAME` as needed. To
+release again after changing settings, select **Actions → Check and deploy →
+Run workflow** on `main`, or run `gh workflow run deploy.yml --ref main`.
+
+## First deployment
+
+1. Create a dedicated Neon database owned by `migrator`. Create the login roles
+   `console`, `api` and `worker` in SQL with distinct passwords and no elevated
+   membership. The deployment migration grants their table and queue permissions
+   inside the migration transaction. It fails if any runtime role is missing.
+   Set the GitHub credentials above. The first migration installs the vendored
+   [PGMQ SQL](https://github.com/pgmq/pgmq/blob/v1.13.1/INSTALLATION.md) and both
+   queues. See [database operations](operations.md) for linking and recovery.
+2. Sign in with `pnpm --dir apps/api exec cf auth login`. For
+   [Hyperdrive with Neon](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/neon/),
+   use the direct database address and
+   [disable query caching](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/).
+   Create one configuration per runtime role through `cf hyperdrive create`
+   or the dashboard. Set the three Hyperdrive variables above on GitHub.
+3. For a private first deployment, run `gh variable set PRIVATE_BOOTSTRAP --body true`.
+   Run the workflow on `main` to migrate and deploy jobs, API and console in order.
+4. Configure the Worker secrets below. Keep the hostname in a zone managed by
+   the deployment account.
+5. Run `gh variable delete PRIVATE_BOOTSTRAP` and rerun the workflow on `main`.
+   This publishes the console and runs smoke checks.
+6. For live delivery, link a separate, verified profile. Register
+   `https://bloatato.lgabriell.com/api/instagram` with Meta and subscribe to
+   comments and messages. Never link the smoke profile to a real account.
+
+## Post-deployment checks
+
+The [local Vitest test](../apps/console/test/smoke.test.tsx) runs the same script
+as part of `pnpm test`. It renders the console with a simulated Next.js asset tag,
+routes requests through all three Worker handlers in memory and uses a fresh
+PGlite database. A delayed inbox message exercises the retry from 202 to 200.
+Only the deployed check verifies the actual static export and Cloudflare routing.
+
+Each PostgreSQL migration ensures the dedicated smoke profile exists with
+`test=true`, ID `9dc68b8c-44e6-4a47-84c1-4fac02345e3a` and a synthetic account.
+Existing profiles default to `test=false`. Public profile edits cannot change
+the flag or delete the test profile. Incoming Meta webhooks ignore test
+profiles. The worker records synthetic receipts and skips Meta history lookups.
+
+[The smoke script](../scripts/smoke.mjs) loads the console, checks
+`/api/health`, verifies the expected test profile in `/api/console`, then
+calls `POST /api/test-tenants/{tenant_id}/drain` with a fresh bearer token.
+The workflow masks the token and rotates it on each public release. With no
+hash configured the endpoint is disabled. Live and missing tenants return 404.
+
+The worker expires overdue waits and drains that tenant's inbox and outbox,
+including any follow-up work. It returns 202 while delayed, leased or remaining
+jobs exist. The script retries until it gets 200 with zero pending jobs or
+the 100-second budget expires. Waiting for a follower is an idle state.
+Checks never enqueue synthetic conversations or contact Meta. A failed
+check fails the release job. Restore affected Worker versions manually
+and keep the committed migration.
+
+## Worker secrets
+
+| Worker | Secret | Value |
+| --- | --- | --- |
+| `bloatato-api` | `INSTAGRAM_APP_SECRET` | Meta app secret for POST signatures |
+| `bloatato-api` | `INSTAGRAM_VERIFY_TOKEN` | Random secret shared with Meta for webhook verification |
+| `bloatato-jobs` | `INSTAGRAM_TOKENS` | JSON object mapping professional account IDs to access tokens |
+| `bloatato-jobs` | `INSTAGRAM_HISTORY_TOKENS` | Optional JSON object for history-only account access |
+| API | `DATABASE_URL` | Pooled TLS URL for `api` when its Hyperdrive binding is omitted |
+| API | `CONSOLE_DATABASE_URL` | Pooled TLS URL for `console` when its Hyperdrive binding is omitted |
+| Jobs | `DATABASE_URL` | Pooled TLS URL for `worker` when its Hyperdrive binding is omitted |
+
+## Upgrade from two Workers
+
+Keep the configured public hostname. Deploy `apps/worker` and
+`apps/api` first with `pnpm --dir apps/worker deploy:edge` and
+`pnpm --dir apps/api deploy:edge`. Set the two Meta verification secrets on
+`bloatato-api` from the original secret store. Bind the same database via
+the three Hyperdrive configurations or the separate pooled URLs. Keep account tokens on `bloatato-jobs`.
+
+Deploy `apps/console` with `pnpm --dir apps/console deploy:edge`. Verify
+console access, health and Meta webhook delivery on the existing URL. Then
+remove the old Meta verification secrets and any database URL from
+`bloatato-web`. No change to queue names or the callback URL is required.

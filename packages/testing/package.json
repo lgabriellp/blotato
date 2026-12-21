@@ -1,0 +1,22 @@
+{
+  "name": "@bloatato/testing",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/fake-instagram.ts",
+    "./pricing": "./src/pricing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bloatato/contracts": "workspace:*",
+    "@electric-sql/pglite": "0.3.15",
+    "kysely": "0.29.9",
+    "vitest": "4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}
