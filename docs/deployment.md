@@ -29,7 +29,9 @@ for all three. Builds replace these directories. Keep secrets outside them.
 
 | Build variable | Effect |
 | --- | --- |
-| `HYPERDRIVE_ID` | Binds `DB` on the API and jobs Workers. |
+| `API_HYPERDRIVE_ID` | Binds `DB` for webhooks and health checks as `api`. |
+| `CONSOLE_HYPERDRIVE_ID` | Binds `CONSOLE_DB` for console requests handled by the API as `console`. |
+| `WORKER_HYPERDRIVE_ID` | Binds `DB` on the jobs Worker as `worker`. |
 | `CONSOLE_HOST` | Public custom domain. GitHub Actions defaults to `bloatato.lgabriell.com`. |
 | `PRIVATE_BOOTSTRAP=true` | GitHub Actions only. Omit the public hostname and skip smoke checks during initial setup. |
 | `SMOKE_TOKEN_HASH` | Generated per public deployment. Only the API receives the SHA-256 digest. |
@@ -43,7 +45,7 @@ Vitest and Cloudflare dry runs for pull requests targeting `main`. Merging a
 pull request reruns validation on the merge result and deploys it if it is
 still the tip of `main`. Direct pushes and unmerged closures do not deploy.
 Manual runs on `main` can retry a release. One production job at a time
-runs `pnpm admin migrate` before `pnpm deploy:edge`. A failed migration blocks
+runs `pnpm admin migrate --runtime-roles` before `pnpm deploy:edge`. A failed migration blocks
 all three deployments. A later Worker failure leaves the migration committed,
 so keep schema changes compatible with the previous release.
 
@@ -68,8 +70,10 @@ Run workflow** on `main`, or run `gh workflow run deploy.yml --ref main`.
 
 ## First deployment
 
-1. Create a dedicated Neon database, for example with
-   `neonctl projects create --name bloatato --database bloatato --output json`.
+1. Create a dedicated Neon database owned by `migrator`. Create the login roles
+   `console`, `api` and `worker` in SQL with distinct passwords and no elevated
+   membership. The deployment migration grants their table and queue permissions
+   inside the migration transaction. It fails if any runtime role is missing.
    Set the GitHub credentials above. The first migration installs the vendored
    [PGMQ SQL](https://github.com/pgmq/pgmq/blob/v1.13.1/INSTALLATION.md) and both
    queues. See [database operations](operations.md) for linking and recovery.
@@ -77,8 +81,8 @@ Run workflow** on `main`, or run `gh workflow run deploy.yml --ref main`.
    [Hyperdrive with Neon](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/neon/),
    use the direct database address and
    [disable query caching](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/).
-   Create the configuration through `cf hyperdrive create` or the dashboard.
-   Save the returned ID with `gh variable set HYPERDRIVE_ID`.
+   Create one configuration per runtime role through `cf hyperdrive create`
+   or the dashboard. Set the three Hyperdrive variables above on GitHub.
 3. For a private first deployment, run `gh variable set PRIVATE_BOOTSTRAP --body true`.
    Run the workflow on `main` to migrate and deploy jobs, API and console in order.
 4. Configure the Worker secrets below. Keep the hostname in a zone managed by
@@ -125,7 +129,9 @@ and keep the committed migration.
 | `bloatato-api` | `INSTAGRAM_VERIFY_TOKEN` | Random secret shared with Meta for webhook verification |
 | `bloatato-jobs` | `INSTAGRAM_TOKENS` | JSON object mapping professional account IDs to access tokens |
 | `bloatato-jobs` | `INSTAGRAM_HISTORY_TOKENS` | Optional JSON object for history-only account access |
-| API and jobs | `DATABASE_URL` | Neon pooled TLS connection string when Hyperdrive is omitted |
+| API | `DATABASE_URL` | Pooled TLS URL for `api` when its Hyperdrive binding is omitted |
+| API | `CONSOLE_DATABASE_URL` | Pooled TLS URL for `console` when its Hyperdrive binding is omitted |
+| Jobs | `DATABASE_URL` | Pooled TLS URL for `worker` when its Hyperdrive binding is omitted |
 
 ## Upgrade from two Workers
 
@@ -133,7 +139,7 @@ Keep the configured public hostname. Deploy `apps/worker` and
 `apps/api` first with `pnpm --dir apps/worker deploy:edge` and
 `pnpm --dir apps/api deploy:edge`. Set the two Meta verification secrets on
 `bloatato-api` from the original secret store. Bind the same database via
-Hyperdrive or the pooled URL. Keep account tokens on `bloatato-jobs`.
+the three Hyperdrive configurations or the separate pooled URLs. Keep account tokens on `bloatato-jobs`.
 
 Deploy `apps/console` with `pnpm --dir apps/console deploy:edge`. Verify
 console access, health and Meta webhook delivery on the existing URL. Then

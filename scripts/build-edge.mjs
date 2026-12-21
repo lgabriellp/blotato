@@ -11,8 +11,10 @@ if (host && (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || /(^|\.)workers\.dev$/
   throw new Error('CONSOLE_HOST must be a custom hostname without a path or scheme.')
 const smokeHash = process.env.SMOKE_TOKEN_HASH
 if (smokeHash && !/^[a-f0-9]{64}$/.test(smokeHash)) throw new Error('Invalid SMOKE_TOKEN_HASH.')
-const hyperdrive = process.env.HYPERDRIVE_ID
-const db = hyperdrive ? `DB: bindings.hyperdrive({ id: ${JSON.stringify(hyperdrive)} }),` : ''
+function database(role, binding = 'DB') {
+  const id = process.env[`${role}_HYPERDRIVE_ID`]
+  return id ? `${binding}: bindings.hyperdrive({ id: ${JSON.stringify(id)} }),` : ''
+}
 const options = {
   console: `assets: { runWorkerFirst: ['/api/*'] },
     ${host ? `domains: [${JSON.stringify(host)}],` : ''}
@@ -20,11 +22,12 @@ const options = {
   api: `env: {
       ${host ? `CONSOLE_HOST: bindings.text(${JSON.stringify(host)}),` : ''}
       ${smokeHash ? `SMOKE_TOKEN_HASH: bindings.text(${JSON.stringify(smokeHash)}),` : ''}
-      ${db}
+      ${database('API')}
+      ${database('CONSOLE', 'CONSOLE_DB')}
       JOBS: bindings.worker({ worker: '${names.worker}' }),
     },`,
   worker: `triggers: [triggers.scheduled({ schedule: '*/15 * * * *' })],
-    env: { ${db} },`,
+    env: { ${database('WORKER')} },`,
 }
 
 // cf resolves its build tooling from the generated project's package.json.

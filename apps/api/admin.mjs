@@ -9,6 +9,7 @@ import { z } from 'zod'
 
 const command = z.union([
   z.tuple([z.literal('migrate')]),
+  z.tuple([z.literal('migrate'), z.literal('--runtime-roles')]),
   z.tuple([z.literal('profiles')]),
   z.tuple([z.literal('link'), z.guid(), z.string().regex(/^[1-9]\d*$/)]),
   z.tuple([z.literal('dead-letters'), z.guid()]),
@@ -24,7 +25,7 @@ async function run() {
   const parsed = command.safeParse(process.argv.slice(2))
   if (!parsed.success)
     throw new InputError(
-      'Usage: pnpm admin migrate | profiles | link PROFILE ACCOUNT | dead-letters PROFILE | resolve PROFILE EXECUTION STEP',
+      'Usage: pnpm admin migrate [--runtime-roles] | profiles | link PROFILE ACCOUNT | dead-letters PROFILE | resolve PROFILE EXECUTION STEP',
     )
   const [action, tenant, id, step] = parsed.data
   const connectionString = process.env.DATABASE_URL
@@ -33,7 +34,7 @@ async function run() {
     const client = new Client({ connectionString })
     try {
       await client.connect()
-      await migratePostgres((query) => client.query(query))
+      await migratePostgres((query) => client.query(query), tenant === '--runtime-roles')
       return { status: 'migrated' }
     } finally {
       await client.end()

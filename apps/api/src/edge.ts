@@ -3,7 +3,12 @@ import { type Env, withDatabase } from '@bloatato/database/connection'
 import { handleConsoleRequest, handleTestDrain, health, webhook } from './http.ts'
 
 type Bindings = Env &
-  Settings & { CONSOLE_HOST?: string; JOBS: { fetch: (url: string, init: RequestInit) => Promise<Response> } }
+  Settings & {
+    CONSOLE_HOST?: string
+    CONSOLE_DB?: Env['DB']
+    CONSOLE_DATABASE_URL?: string
+    JOBS: { fetch: (url: string, init: RequestInit) => Promise<Response> }
+  }
 export default {
   async fetch(request: Request, env: Bindings, ctx: { waitUntil: (work: Promise<unknown>) => void }) {
     const { hostname, pathname: path } = new URL(request.url)
@@ -19,7 +24,10 @@ export default {
       return withDatabase(env, (db) => health(async () => db)).catch(() =>
         Response.json({ status: 'unavailable' }, { status: 503 }),
       )
-    if (path === '/api/console') return withDatabase(env, (db) => handleConsoleRequest(request, db))
+    if (path === '/api/console')
+      return withDatabase({ DB: env.CONSOLE_DB, DATABASE_URL: env.CONSOLE_DATABASE_URL }, (db) =>
+        handleConsoleRequest(request, db),
+      )
     if (path !== '/api/instagram') return new Response(null, { status: 404 })
     return withDatabase(env, (db) =>
       webhook(

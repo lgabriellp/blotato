@@ -33,7 +33,7 @@ async function openTestConnection() {
 
 test('Only the configured hostname reaches the console and the API rejects unscoped job dispatch', async () => {
   const { DB, close, destroy } = await openTestConnection()
-  const env = { DB, JOBS: { fetch: vi.fn() }, CONSOLE_HOST: 'console.example.org' }
+  const env = { CONSOLE_DB: DB, JOBS: { fetch: vi.fn() }, CONSOLE_HOST: 'console.example.org' }
   const ctx = { waitUntil: vi.fn() }
   const request = new Request('https://console.example.org/api/console', {
     method: 'POST',

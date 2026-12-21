@@ -3,7 +3,7 @@ import { durableQueues, executionGuard, historyChecks, normalizeData, schema, si
 
 type MigrationSession = { query<T>(sql: string): Promise<{ rows: T[] }>; exec(sql: string): Promise<unknown> }
 
-export async function migratePostgres(query: MigrationSession['query']) {
+export async function migratePostgres(query: MigrationSession['query'], runtimeRoles = false) {
   await query('begin')
   try {
     await migrate({ query, exec: query })
@@ -14,6 +14,27 @@ export async function migratePostgres(query: MigrationSession['query']) {
     const { rows } = await query(`select tenant_id from tenants where tenant_id = '9dc68b8c-44e6-4a47-84c1-4fac02345e3a'
       and test and instagram_account_id = 'test:smoke'`)
     if (!rows.length) throw new Error('The smoke profile ID is already in use.')
+    if (runtimeRoles)
+      await query(`
+      grant usage on schema public to console, api, worker;
+      grant select, insert (tenant_id, name, handle), update (name, handle), delete on tenants to console;
+      grant select, insert, update on automations to console;
+      -- Disabling an automation cancels executions and pending actions through triggers.
+      grant select, update (status, expires_at) on executions to console;
+      grant select, update (status) on actions to console;
+
+      grant usage on schema pgmq to api, worker;
+      grant select on tenants, executions, pgmq.meta to api;
+      grant insert, select (msg_id) on pgmq.q_inbox to api;
+      grant usage on sequence pgmq.q_inbox_msg_id_seq to api;
+
+      -- Row locks on profiles require UPDATE on at least one column.
+      grant select, update (updated_at) on tenants to worker;
+      grant select on automations to worker;
+      grant select, insert, update on executions, interactions, actions, dead_letters to worker;
+      grant select, insert, update, delete on pgmq.q_inbox, pgmq.q_outbox to worker;
+      grant usage on sequence pgmq.q_inbox_msg_id_seq, pgmq.q_outbox_msg_id_seq to worker;
+    `)
     await query('commit')
   } catch (error) {
     await query('rollback')
