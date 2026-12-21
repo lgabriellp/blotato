@@ -21,7 +21,7 @@ import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './ui/forms'
 import { InteractionCards } from './ui/interaction-cards'
 import { StepInspector } from './ui/step-inspector'
 
-const tenants = [
+const tenants: ConsoleData['tenants'] = [
   { tenant_id: crypto.randomUUID(), name: 'Northbound', handle: 'northbound.co', test: false },
   { tenant_id: crypto.randomUUID(), name: 'Milo Console', handle: 'milo.console', test: false },
   { tenant_id: crypto.randomUUID(), name: 'Forma', handle: 'forma.club', test: true },
