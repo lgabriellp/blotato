@@ -249,7 +249,8 @@ export async function receiveEvent(db: Database, event: InstagramEvent, queued?:
       if (replyTo) {
         if (!prompt?.result_id) throw new Error('Missing legacy prompt receipt. Defer this event for reconciliation.')
         if (replyTo !== prompt.result_id) return []
-      } else if (!sent && event.occurredAt !== null && event.occurredAt < current.updated_at.getTime()) return []
+      }
+      if (!replyTo && !sent && event.occurredAt !== null && event.occurredAt < current.updated_at.getTime()) return []
       const step_index = advance(current.steps, current.step_index, event)
       if (step_index === current.step_index) return []
       return [
@@ -442,7 +443,8 @@ export async function finishAction(db: Database, claim: ActionKey & { attempts: 
     if (status === 'pending') {
       const base = 2 ** attempts
       await publish(trx, 'outbox', action, base + Math.floor(Math.random() * base))
-    } else if (error === 'transient') {
+    }
+    if (status === 'failed' && error === 'transient') {
       await trx
         .insertInto('dead_letters')
         .values({ ...action, reason: 'transient_retries_exhausted' })

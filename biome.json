@@ -5,6 +5,7 @@
   "formatter": { "enabled": true, "indentStyle": "space", "lineWidth": 120 },
   "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "asNeeded" } },
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },
+  "plugins": ["./scripts/no-else.grit"],
   "overrides": [
     {
       "includes": ["**/*.test.ts"],

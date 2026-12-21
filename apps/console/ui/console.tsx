@@ -55,8 +55,8 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
     setSelection({ item, edit })
     setPage(to)
     setVersion((v) => v + 1)
-    if (preview) shell.current?.scrollIntoView({ block: 'start' })
-    else window.scrollTo(0, 0)
+    if (preview) return shell.current?.scrollIntoView({ block: 'start' })
+    window.scrollTo(0, 0)
   }
 
   function switchProfile(id: string) {

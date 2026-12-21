@@ -80,15 +80,17 @@ function paths({ trigger, actions }: Flow): Step[][] {
   for (const a of actions) {
     if (a.type === 'wait_email') {
       add(a.id, a.after, { kind: 'trigger', type: 'dm.received', containsEmail: true })
-    } else if (a.type === 'send_link') {
+      continue
+    }
+    if (a.type === 'send_link') {
       if (!URL.canParse(a.link) || !['http:', 'https:'].includes(new URL(a.link).protocol))
         throw new InputError('Invalid legacy link.')
       add(a.id, a.after, { kind: 'action', type: 'dm.send', text: `${a.text}\n${a.link}` })
-    } else {
-      add(a.id, a.after, { kind: 'action', type: a.type === 'send_dm' ? 'dm.send' : 'comment.send', text: a.text })
-      if (a.type === 'send_dm' && a.reply)
-        add(a.reply.id, a.id, { kind: 'trigger', type: 'dm.received', containsEmail: a.reply.containsEmail })
+      continue
     }
+    add(a.id, a.after, { kind: 'action', type: a.type === 'send_dm' ? 'dm.send' : 'comment.send', text: a.text })
+    if (a.type === 'send_dm' && a.reply)
+      add(a.reply.id, a.id, { kind: 'trigger', type: 'dm.received', containsEmail: a.reply.containsEmail })
   }
   return Array.from(leaves, (id) => {
     const sequence: Step[] = []
@@ -103,6 +105,20 @@ function paths({ trigger, actions }: Flow): Step[][] {
   })
 }
 
+function legacyFlows(config: OldConfig): Flow[] {
+  if ('flows' in config) return config.flows
+  if ('nodes' in config) return ['actions' in config.nodes ? config.nodes : asFlow(config.nodes)]
+  return [
+    asFlow({
+      trigger: { event: 'comment.received', keyword: config.keyword },
+      send_comment: { text: config.reply },
+      send_dm: { text: config.prompt },
+      wait_email: { after: 'send_dm' },
+      send_link: { text: config.followUp, link: config.link },
+    }),
+  ]
+}
+
 export function readConfig(config: StoredConfig): LoadedConfig {
   if ('steps' in config)
     return {
@@ -111,20 +127,7 @@ export function readConfig(config: StoredConfig): LoadedConfig {
       maxStarts: config.maxStarts ?? defaults.maxStarts,
     }
   const { name, cover } = config
-  let flows: Flow[]
-  if ('flows' in config) flows = config.flows
-  else if ('nodes' in config) flows = ['actions' in config.nodes ? config.nodes : asFlow(config.nodes)]
-  else
-    flows = [
-      asFlow({
-        trigger: { event: 'comment.received', keyword: config.keyword },
-        send_comment: { text: config.reply },
-        send_dm: { text: config.prompt },
-        wait_email: { after: 'send_dm' },
-        send_link: { text: config.followUp, link: config.link },
-      }),
-    ]
-  const sequences = flows.flatMap(paths)
+  const sequences = legacyFlows(config).flatMap(paths)
   return sequences.length > 1
     ? { ...defaults, name, cover, steps: [], repair: sequences }
     : { ...defaults, name, cover, steps: sequences[0] ?? [] }

@@ -3,8 +3,11 @@ import type { Step } from '@bloatato/contracts'
 export function interactionGroups(sequence: Pick<Step, 'kind'>[]) {
   const groups: { source: number; actions: number[] }[] = []
   sequence.forEach((step, index) => {
-    if (step.kind === 'trigger') groups.push({ source: index, actions: [] })
-    else groups.at(-1)?.actions.push(index)
+    if (step.kind === 'trigger') {
+      groups.push({ source: index, actions: [] })
+      return
+    }
+    groups.at(-1)?.actions.push(index)
   })
   return groups
 }

@@ -861,7 +861,8 @@ for (const operation of ['disable', 'archive'] as const) {
     expect(await receive(tenant_id, { ...event, eventId: 'disabled' })).toEqual([])
     if (operation === 'disable') {
       await commit(db, { ...key, type: 'toggle', enabled: true })
-    } else {
+    }
+    if (operation === 'archive') {
       expect(conflicts(result.automations, tenant_id, undefined, trigger)).toEqual([])
       await expect(commit(db, { ...key, type: 'automation', draft_config })).rejects.toThrow('read-only')
       await expect(commit(db, { ...key, type: 'toggle', enabled: true })).rejects.toThrow('read-only')

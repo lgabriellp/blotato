@@ -45,22 +45,26 @@ const sample: ConsoleData = {
       cover,
       steps: [{ kind: 'trigger', type: keyword === 'join' ? 'dm.received' : 'comment.received', keyword }],
     }
-    if (keyword === 'bloom')
-      config.steps.push({ kind: 'action', type: 'comment.send', text: 'You’re entered! Good luck 🌷' })
-    else if (keyword === 'summer' || keyword === 'guide') {
-      if (keyword === 'summer') config.steps.push({ kind: 'action', type: 'comment.send', text: 'Check your inbox!' })
-      config.steps.push({
-        kind: 'action',
-        type: 'dm.send',
-        text: `Here’s your ${subject}!\nhttps://example.org/${keyword}`,
-      })
-    } else {
-      if (keyword === 'pricing') config.steps.push({ kind: 'action', type: 'comment.send', text: 'Sent you a DM!' })
-      config.steps.push(
-        { kind: 'action', type: 'dm.send', text: `Hey! What’s the best email to send the ${subject} to?` },
-        { kind: 'trigger', type: 'dm.received', containsEmail: true },
-        { kind: 'action', type: 'dm.send', text: `Thanks! Here’s your ${subject}.\nhttps://example.org/${keyword}` },
-      )
+    switch (keyword) {
+      case 'bloom':
+        config.steps.push({ kind: 'action', type: 'comment.send', text: 'You’re entered! Good luck 🌷' })
+        break
+      case 'summer':
+      case 'guide':
+        if (keyword === 'summer') config.steps.push({ kind: 'action', type: 'comment.send', text: 'Check your inbox!' })
+        config.steps.push({
+          kind: 'action',
+          type: 'dm.send',
+          text: `Here’s your ${subject}!\nhttps://example.org/${keyword}`,
+        })
+        break
+      default:
+        if (keyword === 'pricing') config.steps.push({ kind: 'action', type: 'comment.send', text: 'Sent you a DM!' })
+        config.steps.push(
+          { kind: 'action', type: 'dm.send', text: `Hey! What’s the best email to send the ${subject} to?` },
+          { kind: 'trigger', type: 'dm.received', containsEmail: true },
+          { kind: 'action', type: 'dm.send', text: `Thanks! Here’s your ${subject}.\nhttps://example.org/${keyword}` },
+        )
     }
     const enabled = [0, 1, 3, 5].includes(cover)
     return {
@@ -75,8 +79,7 @@ const sample: ConsoleData = {
 
 async function mockSave(data: ConsoleData, change: Change) {
   const tenant_id = change.tenant_id ?? crypto.randomUUID()
-  let { tenants, automations } = data
-  let automationId: string | undefined
+  const { tenants, automations } = data
   if (change.tenant_id && !tenants.some((t) => t.tenant_id === tenant_id))
     throw new InputError('Profile no longer exists.')
   if (change.type === 'tenant') {
@@ -89,22 +92,26 @@ async function mockSave(data: ConsoleData, change: Change) {
       handle: change.handle,
       test: tenants.find((t) => t.tenant_id === tenant_id)?.test ?? false,
     }
-    tenants = change.tenant_id ? tenants.map((t) => (t.tenant_id === tenant_id ? next : t)) : [...tenants, next]
-  } else if (change.type === 'removeTenant') {
+    const profiles = change.tenant_id ? tenants.map((t) => (t.tenant_id === tenant_id ? next : t)) : [...tenants, next]
+    return { tenants: profiles, automations, tenant_id }
+  }
+  if (change.type === 'removeTenant') {
     if (automations.some((a) => a.tenant_id === tenant_id))
       throw new InputError('Profiles with automations cannot be deleted.')
-    tenants = tenants.filter((t) => t.tenant_id !== tenant_id)
-  } else if (change.type === 'automation' && !change.id) {
-    const item = newAutomation(tenant_id, change.draft_config)
-    automationId = item.id
-    automations = [item, ...automations]
-  } else {
-    const current = automations.find((a) => a.tenant_id === tenant_id && a.id === change.id)
-    if (!current) throw new InputError('Automation no longer exists.')
-    automationId = current.id
-    automations = automations.map((a) => (a === current ? updateAutomation(a, change) : a))
+    return { tenants: tenants.filter((t) => t.tenant_id !== tenant_id), automations, tenant_id }
   }
-  return { tenants, automations, tenant_id, automationId }
+  if (change.type === 'automation' && !change.id) {
+    const item = newAutomation(tenant_id, change.draft_config)
+    return { tenants, automations: [item, ...automations], tenant_id, automationId: item.id }
+  }
+  const current = automations.find((a) => a.tenant_id === tenant_id && a.id === change.id)
+  if (!current) throw new InputError('Automation no longer exists.')
+  return {
+    tenants,
+    automations: automations.map((a) => (a === current ? updateAutomation(a, change) : a)),
+    tenant_id,
+    automationId: current.id,
+  }
 }
 
 function SwitchExample() {

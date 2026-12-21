@@ -62,7 +62,8 @@ export async function lookupDelivery(get: Get, accountId: string, lookup: Delive
       if (!after || after === params.after || page >= 9) return { status: 'incomplete' }
       params.after = after
     }
-  } else {
+  }
+  if (lookup.type === 'dm.send') {
     const list = conversations.parse(
       await get('me/conversations', { platform: 'instagram', user_id: lookup.contactId }),
     )

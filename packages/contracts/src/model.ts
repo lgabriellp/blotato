@@ -124,9 +124,13 @@ export function sequenceIssue(steps: Step[]) {
       replyingToComment = step.type === 'comment.received'
       if (replyingToComment) hasComment = true
       privateReplySent = false
-    } else if (step.type === 'comment.send') {
+      continue
+    }
+    if (step.type === 'comment.send') {
       if (!hasComment) return 'Requires a comment trigger.'
-    } else if (replyingToComment) {
+      continue
+    }
+    if (replyingToComment) {
       if (privateReplySent) return 'Only one private reply per comment. Add another DM after DM received.'
       privateReplySent = true
     }

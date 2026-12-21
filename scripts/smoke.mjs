@@ -24,7 +24,8 @@ async function check(name, path, validate, init = {}) {
           console.log(`${name} passed`)
           return
         }
-      } else if (response) {
+      }
+      if (response && !response.ok) {
         await response.body?.cancel()
         if (status < 500 && ![401, 403, 404, 429].includes(status)) break
       }
