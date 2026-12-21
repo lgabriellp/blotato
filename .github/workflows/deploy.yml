@@ -27,7 +27,8 @@ jobs:
           require-lockfile: true
       - run: pnpm check
       - run: pnpm typecheck
-      - run: pnpm test
+      # Pass through Moon and node --run to allow for cold PGlite restarts on hosted runners.
+      - run: pnpm test -- -- --testTimeout=30000
       - run: pnpm check:edge
 
   deploy:
