@@ -119,7 +119,10 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                 <Avatar tenant={tenant} />
                 <div>
                   <b>{tenant.name}</b>
-                  <span>@{tenant.handle}</span>
+                  <span>
+                    @{tenant.handle}
+                    {tenant.test && ' · Test'}
+                  </span>
                 </div>
                 <Icon name="switch" size={16} />
                 <select
@@ -130,6 +133,7 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                   {data.tenants.map((t) => (
                     <option key={t.tenant_id} value={t.tenant_id}>
                       {t.name} · @{t.handle}
+                      {t.test && ' · Test'}
                     </option>
                   ))}
                   <option value="new">+ Create profile</option>
@@ -194,7 +198,10 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                       <Avatar tenant={t} />
                       <div>
                         <h3>{t.name}</h3>
-                        <span className="muted">@{t.handle}</span>
+                        <span className="muted">
+                          @{t.handle}
+                          {t.test && ' · Test · No Meta calls'}
+                        </span>
                       </div>
                       <button type="button" className="button" onClick={() => switchProfile(t.tenant_id)}>
                         Open
@@ -211,11 +218,13 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                       <button
                         type="button"
                         className="icon"
-                        disabled={data.automations.some((a) => a.tenant_id === t.tenant_id)}
+                        disabled={t.test || data.automations.some((a) => a.tenant_id === t.tenant_id)}
                         title={
-                          data.automations.some((a) => a.tenant_id === t.tenant_id)
-                            ? 'Profiles with automations cannot be deleted.'
-                            : 'Delete profile'
+                          t.test
+                            ? 'Test profiles cannot be deleted.'
+                            : data.automations.some((a) => a.tenant_id === t.tenant_id)
+                              ? 'Profiles with automations cannot be deleted.'
+                              : 'Delete profile'
                         }
                         aria-label={`Delete ${t.name}`}
                         onClick={() => open({ type: 'remove', item: t })}
@@ -262,6 +271,7 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                   <h1>{page}</h1>
                   <p>
                     Manage Instagram automations for <b>@{tenant.handle}</b>.
+                    {tenant.test && ' This test profile simulates deliveries without contacting Meta.'}
                   </p>
                 </div>
                 {automations.length > 0 && (

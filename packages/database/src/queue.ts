@@ -32,3 +32,12 @@ export async function read<Q extends Queue>(db: Database, queue: Q, tenant_id?: 
 export async function ack(db: Database, queue: Queue, id: string) {
   await sql`select pgmq.delete(${queue}::text,${id}::bigint)`.execute(db)
 }
+
+// Include delayed and leased messages. An empty read only means nothing is visible yet.
+export async function pendingJobs(db: Database, tenant_id: string) {
+  const { rows } = await sql<{ pending: number }>`select (
+    (select count(*) from pgmq.q_inbox where message->>'tenant_id' = ${tenant_id}) +
+    (select count(*) from pgmq.q_outbox where message->>'tenant_id' = ${tenant_id})
+  )::int as pending`.execute(db)
+  return rows[0].pending
+}

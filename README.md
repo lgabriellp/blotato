@@ -326,7 +326,9 @@ previous layout, stop the old server and move its `.data` directory to
 `apps/api/.data` before starting the API, or set `PGLITE_DIR` to the original
 absolute path. Set `DATABASE_URL` to use
 a migrated PostgreSQL database. The console and its API have no built-in
-authentication. Keep them local or behind Cloudflare Access.
+authentication. The configured public deployment lets visitors manage all profiles
+and automations. [Smoke checks](docs/deployment.md#post-deployment-checks) use
+a protected drain endpoint and a dedicated test profile that never contacts Meta.
 Each profile maps to a tenant in the database. A profile that owns any
 automations, including archived ones, cannot be deleted.
 
@@ -360,6 +362,8 @@ to format only or `pnpm lint` to lint only. The generated design system HTML
 is excluded. Regenerate it after formatting its sources.
 
 Moon runs the Vitest suites concurrently. Tests use distinct tenants in PGlite.
+`pnpm test` also runs the [deployment smoke script](scripts/smoke.mjs) offline.
+Run just that test with `pnpm --dir apps/console exec vitest run test/smoke.test.tsx`.
 
 ## Instagram adapter
 

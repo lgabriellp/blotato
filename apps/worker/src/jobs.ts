@@ -1,6 +1,6 @@
 import { log, type Settings } from '@bloatato/contracts/settings'
 import type { Database } from '@bloatato/database'
-import { ack, read } from '@bloatato/database/queue'
+import { ack, pendingJobs, read } from '@bloatato/database/queue'
 import {
   claimAction,
   expireWaits,
@@ -63,9 +63,16 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
     const { tenant_id } = row.message
     const account = await trx
       .selectFrom('tenants')
-      .select('instagram_account_id')
+      .select(['instagram_account_id', 'test'])
       .where('tenant_id', '=', tenant_id)
       .executeTakeFirst()
+    if (account?.test) {
+      // No network boundary. Commit the synthetic receipt, transition and ack together.
+      const claim = await claimAction(trx, row.message)
+      if (claim) await finishAction(trx, claim, { resultId: `test:${claim.execution_id}:${claim.step_index}` })
+      await ack(trx, 'outbox', row.id)
+      return { skipped: true } as const
+    }
     const client = account?.instagram_account_id && clientFor(account.instagram_account_id)
     if (!client || client.accountId !== account?.instagram_account_id) {
       log('delivery.unconfigured', { tenant_id, queue_id: row.id })
@@ -103,6 +110,26 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
           : result.error,
   })
   return true
+}
+
+export async function drainTestTenant(db: Database, tenant_id: string): Promise<Response> {
+  if (!z.guid().safeParse(tenant_id).success) return new Response(null, { status: 400 })
+  const profile = await db
+    .selectFrom('tenants')
+    .select('tenant_id')
+    .where('tenant_id', '=', tenant_id)
+    .where('test', '=', true)
+    .executeTakeFirst()
+  if (!profile) return new Response(null, { status: 404 })
+  await expireWaits(db, tenant_id)
+  const end = Date.now() + 12_000
+  while (Date.now() < end) {
+    const input = await processInbox(db, tenant_id)
+    const output = await processOutbox(db, () => undefined, tenant_id)
+    if (!input && !output) break
+  }
+  const pending = await pendingJobs(db, tenant_id)
+  return Response.json({ tenant_id, pending }, { status: pending ? 202 : 200 })
 }
 
 function credentials(raw?: string) {

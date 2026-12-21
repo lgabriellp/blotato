@@ -12,3 +12,7 @@ tasks:
       - 'edge.ts'
       - 'vitest.config.ts'
       - '/packages/database/vendor/**/*'
+      - '/apps/api/src/**/*'
+      - '/apps/api/test/migration.ts'
+      - '/apps/worker/src/**/*'
+      - '/scripts/smoke.mjs'

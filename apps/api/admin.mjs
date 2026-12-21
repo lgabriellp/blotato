@@ -44,7 +44,7 @@ async function run() {
     if (action === 'profiles') {
       return await db
         .selectFrom('tenants')
-        .select(['tenant_id', 'handle', 'instagram_account_id'])
+        .select(['tenant_id', 'handle', 'instagram_account_id', 'test'])
         .orderBy('handle')
         .execute()
     }

@@ -7,6 +7,13 @@ export async function migratePostgres(query: MigrationSession['query']) {
   await query('begin')
   try {
     await migrate({ query, exec: query })
+    // Provision only on PostgreSQL deployments. Never convert an existing live profile.
+    await query(`insert into tenants (tenant_id, name, handle, instagram_account_id, test)
+      values ('9dc68b8c-44e6-4a47-84c1-4fac02345e3a', 'Smoke test', 'bloatato.smoke', 'test:smoke', true)
+      on conflict (tenant_id) do nothing`)
+    const { rows } = await query(`select tenant_id from tenants where tenant_id = '9dc68b8c-44e6-4a47-84c1-4fac02345e3a'
+      and test and instagram_account_id = 'test:smoke'`)
+    if (!rows.length) throw new Error('The smoke profile ID is already in use.')
     await query('commit')
   } catch (error) {
     await query('rollback')
@@ -22,7 +29,7 @@ export async function migrate(trx: MigrationSession) {
     table_name: string
   }>(`select column_name, table_name from information_schema.columns
         where table_schema='public' and (table_name, column_name) in (
-          ('automations','archived_at'), ('automations','draft_config'), ('executions','external_id'),
+          ('tenants','test'), ('automations','archived_at'), ('automations','draft_config'), ('executions','external_id'),
           ('interactions','external_id'), ('interactions','denied_reason'), ('actions','history_checked_at'), ('executions','reply_days'),
           ('executions','last_comment_id')
         )`)
@@ -55,4 +62,6 @@ export async function migrate(trx: MigrationSession) {
     }
     await trx.exec(durableQueues)
   }
+  if (!rows.some((r) => r.column_name === 'test'))
+    await trx.exec('alter table tenants add column test boolean not null default false')
 }

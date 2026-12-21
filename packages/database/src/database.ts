@@ -16,7 +16,11 @@ type StoredAutomation = Audit &
     approved_at: LifecycleDate
     archived_at: LifecycleDate
   }
-type Profile = Tenant & Audit & { instagram_account_id: Generated<string | null> }
+type Profile = Omit<Tenant, 'test'> &
+  Audit & {
+    test: ColumnType<boolean, boolean | undefined, never>
+    instagram_account_id: Generated<string | null>
+  }
 export type Database = Kysely<RuntimeTables & { tenants: Profile; automations: StoredAutomation }>
 
 function asAutomation(row: Selectable<StoredAutomation>): Automation {
@@ -36,7 +40,12 @@ function asAutomation(row: Selectable<StoredAutomation>): Automation {
 }
 
 export async function readConsole(db: Database) {
-  const tenants = await db.selectFrom('tenants').select(['tenant_id', 'name', 'handle']).orderBy('name').execute()
+  const tenants = await db
+    .selectFrom('tenants')
+    .select(['tenant_id', 'name', 'handle', 'test'])
+    .orderBy('test')
+    .orderBy('name')
+    .execute()
   const rows = await db.selectFrom('automations').selectAll().orderBy('id', 'desc').execute()
   return { tenants, automations: rows.map(asAutomation) }
 }
@@ -59,7 +68,11 @@ export async function commit(db: Database, input: unknown) {
         if (!result.numUpdatedRows) throw new InputError('Profile no longer exists.')
       }
     } else if (change.type === 'removeTenant') {
-      const result = await db.deleteFrom('tenants').where('tenant_id', '=', tenant_id).executeTakeFirst()
+      const result = await db
+        .deleteFrom('tenants')
+        .where('tenant_id', '=', tenant_id)
+        .where('test', '=', false)
+        .executeTakeFirst()
       if (!result.numDeletedRows) throw new InputError('Profile no longer exists.')
     } else if (change.type === 'automation' && !change.id) {
       const item = newAutomation(tenant_id, change.draft_config)

@@ -203,6 +203,30 @@ As a follower, I want my reply to continue my conversation once, even if deliver
 
 **Assert** The conversation stays closed and no message is resent.
 
+## DEL-17 Process only the selected test profile
+
+**Arrange** Nora enables Pricing on a test profile. A live profile has pending work.
+
+**Act** Nora processes the test profile’s repeated copies of Mia’s “pricing” comment.
+
+**Assert** The test profile records one simulated public reply and one private question.
+
+**Act** Mia replies “mia@example.org” and Nora processes the test profile again.
+
+**Assert** The guide is simulated once. The live profile’s work is still pending.
+
+**Act** A delayed test interaction is queued.
+
+**Assert** The check reports unfinished work until the interaction can be processed.
+
+## DEL-18 Keep simulated delivery and recovery offline
+
+**Arrange** A test profile has an interrupted delivery and credentials are available.
+
+**Act** A second follower requests pricing and scheduled recovery runs.
+
+**Assert** The second follower’s replies are simulated. No delivery or history request reaches Meta.
+
 ## Reconciliation decision and validation
 
 **Accepted and validated locally on 2026-12-18.** An interrupted send may already be visible to Mia. Check the original comment thread or DM conversation before advancing. A queue redelivery or an empty history response cannot establish that another send is safe.

@@ -7,17 +7,19 @@ if (!Object.hasOwn(names, app)) throw new Error('Usage: node scripts/build-edge.
 process.chdir(fileURLToPath(new URL(`../apps/${app}/`, import.meta.url)))
 
 const host = process.env.CONSOLE_HOST?.toLowerCase()
-if (host && !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host))
-  throw new Error('CONSOLE_HOST must be a hostname without a path or scheme.')
-const workersDev = app === 'console' && process.env.WORKERS_DEV === 'true'
+if (host && (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || /(^|\.)workers\.dev$/.test(host)))
+  throw new Error('CONSOLE_HOST must be a custom hostname without a path or scheme.')
+const smokeHash = process.env.SMOKE_TOKEN_HASH
+if (smokeHash && !/^[a-f0-9]{64}$/.test(smokeHash)) throw new Error('Invalid SMOKE_TOKEN_HASH.')
 const hyperdrive = process.env.HYPERDRIVE_ID
 const db = hyperdrive ? `DB: bindings.hyperdrive({ id: ${JSON.stringify(hyperdrive)} }),` : ''
 const options = {
   console: `assets: { runWorkerFirst: ['/api/*'] },
-    ${host && !workersDev ? `domains: [${JSON.stringify(host)}],` : ''}
+    ${host ? `domains: [${JSON.stringify(host)}],` : ''}
     env: { API: bindings.worker({ worker: '${names.api}' }) },`,
   api: `env: {
       ${host ? `CONSOLE_HOST: bindings.text(${JSON.stringify(host)}),` : ''}
+      ${smokeHash ? `SMOKE_TOKEN_HASH: bindings.text(${JSON.stringify(smokeHash)}),` : ''}
       ${db}
       JOBS: bindings.worker({ worker: '${names.worker}' }),
     },`,
@@ -44,7 +46,7 @@ export default defineConfig({
     compatibilityFlags: ['nodejs_compat'],
     entrypoint: '${app === 'console' ? '../edge.ts' : '../src/edge.ts'}',
     previewUrls: false,
-    workersDev: ${workersDev},
+    workersDev: false,
     // Webhook verification tokens travel in query strings. Keep only application logs.
     observability: { enabled: true, logs: { invocationLogs: false } },
     ${options[app]}

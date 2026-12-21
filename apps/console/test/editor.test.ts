@@ -22,7 +22,7 @@ async function newTenant() {
   const handle = `shop_${crypto.randomUUID().slice(0, 8)}`
   const { tenant_id } = await commit(db, { type: 'tenant', name: 'Shop', handle })
   await linkInstagramAccount(db, tenant_id, `account-${tenant_id}`)
-  return { tenant_id, name: 'Shop', handle }
+  return { tenant_id, name: 'Shop', handle, test: false }
 }
 const test = base.extend('tenant', { auto: true }, async () => newTenant()).concurrent
 

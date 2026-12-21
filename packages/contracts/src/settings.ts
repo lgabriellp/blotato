@@ -1,4 +1,5 @@
 export type Settings = {
+  SMOKE_TOKEN_HASH?: string
   INSTAGRAM_TOKENS?: string
   INSTAGRAM_HISTORY_TOKENS?: string
   INSTAGRAM_APP_SECRET?: string

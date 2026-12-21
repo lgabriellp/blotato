@@ -65,6 +65,7 @@ export async function linkInstagramAccount(db: Database, tenant_id: string, acco
     .updateTable('tenants')
     .set({ instagram_account_id: accountId })
     .where('tenant_id', '=', tenant_id)
+    .where('test', '=', false)
     .where((eb) => eb.or([eb('instagram_account_id', 'is', null), eb('instagram_account_id', '=', accountId)]))
     .executeTakeFirst()
   if (!result.numUpdatedRows) throw new InputError('Profile is missing or already linked to another account.')
@@ -466,6 +467,7 @@ export async function reconcileDeliveries(db: Database, client: HistoryClient) {
     .selectFrom('tenants')
     .select('tenant_id')
     .where('instagram_account_id', '=', client.accountId)
+    .where('test', '=', false)
     .executeTakeFirst()
   if (!profile) return []
   const { tenant_id } = profile

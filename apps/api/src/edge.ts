@@ -1,14 +1,20 @@
 import { log, type Settings } from '@bloatato/contracts/settings'
 import { type Env, withDatabase } from '@bloatato/database/connection'
-import { handleConsoleRequest, health, webhook } from './http.ts'
+import { handleConsoleRequest, handleTestDrain, health, webhook } from './http.ts'
 
 type Bindings = Env &
   Settings & { CONSOLE_HOST?: string; JOBS: { fetch: (url: string, init: RequestInit) => Promise<Response> } }
 export default {
   async fetch(request: Request, env: Bindings, ctx: { waitUntil: (work: Promise<unknown>) => void }) {
     const { hostname, pathname: path } = new URL(request.url)
-    // Only the hostname protected by Cloudflare Access may reach the admin API.
-    if (path === '/api/console' && hostname !== env.CONSOLE_HOST) return new Response(null, { status: 404 })
+    // The public console and the authenticated smoke route share the configured hostname.
+    const testDrain = path.startsWith('/api/test-tenants/')
+    if ((path === '/api/console' || testDrain) && hostname !== env.CONSOLE_HOST)
+      return new Response(null, { status: 404 })
+    if (testDrain)
+      return handleTestDrain(path, request.method, request.headers, env, (id) =>
+        env.JOBS.fetch(`https://internal/test-tenants/${id}/drain`, { method: 'POST' }),
+      )
     if (path === '/api/health')
       return withDatabase(env, (db) => health(async () => db)).catch(() =>
         Response.json({ status: 'unavailable' }, { status: 503 }),

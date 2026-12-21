@@ -1,10 +1,63 @@
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
 import { openConsole } from '@bloatato/database/local'
+import { pendingJobs, publish } from '@bloatato/database/queue'
 import { linkInstagramAccount } from '@bloatato/database/runtime'
 import { expect, test, vi } from 'vitest'
 import { route } from '../src/server.ts'
+
+test('local drain requires a bearer token and processes only the selected test profile', async () => {
+  const db = await openConsole()
+  const get = vi.fn(async () => db)
+  const token = crypto.randomUUID()
+  const env = { SMOKE_TOKEN_HASH: createHash('sha256').update(token).digest('hex') }
+  const testId = crypto.randomUUID()
+  const liveId = crypto.randomUUID()
+  function drain(id: string, secret: string = token) {
+    const message = new IncomingMessage(new Socket())
+    message.url = `/api/test-tenants/${id}/drain`
+    message.method = 'POST'
+    message.rawHeaders = ['Authorization', `Bearer ${secret}`]
+    message.push(null)
+    return route(message, get, env)
+  }
+  try {
+    for (const tenant_id of [liveId, testId]) {
+      const accountId = `ig_${tenant_id}`
+      await db
+        .insertInto('tenants')
+        .values({
+          tenant_id,
+          test: tenant_id === testId,
+          name: 'Shop',
+          handle: `shop_${tenant_id.slice(0, 8)}`,
+          instagram_account_id: accountId,
+        })
+        .execute()
+      await publish(db, 'inbox', {
+        tenant_id,
+        event: {
+          accountId,
+          type: 'comment.received',
+          eventId: 'comment',
+          mediaId: 'post',
+          contactId: 'mia',
+          occurredAt: Date.now(),
+          text: 'pricing',
+        },
+      })
+    }
+    expect((await drain(testId, 'wrong')).status).toBe(401)
+    expect(get).not.toHaveBeenCalled()
+    expect((await drain(liveId)).status).toBe(404)
+    expect(await pendingJobs(db, testId)).toBe(1)
+    expect(await (await drain(testId)).json()).toEqual({ tenant_id: testId, pending: 0 })
+    expect(await pendingJobs(db, liveId)).toBe(1)
+  } finally {
+    await db.destroy()
+  }
+})
 
 test('local API preserves signed webhook bytes and wakes the worker on the console database', async () => {
   const db = await openConsole()

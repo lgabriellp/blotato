@@ -22,9 +22,9 @@ import { InteractionCards } from './ui/interaction-cards'
 import { StepInspector } from './ui/step-inspector'
 
 const tenants = [
-  { tenant_id: crypto.randomUUID(), name: 'Northbound', handle: 'northbound.co' },
-  { tenant_id: crypto.randomUUID(), name: 'Milo Console', handle: 'milo.console' },
-  { tenant_id: crypto.randomUUID(), name: 'Forma', handle: 'forma.club' },
+  { tenant_id: crypto.randomUUID(), name: 'Northbound', handle: 'northbound.co', test: false },
+  { tenant_id: crypto.randomUUID(), name: 'Milo Console', handle: 'milo.console', test: false },
+  { tenant_id: crypto.randomUUID(), name: 'Forma', handle: 'forma.club', test: true },
 ]
 
 const examples = [
@@ -83,7 +83,12 @@ async function mockSave(data: ConsoleData, change: Change) {
     if (tenants.some((t) => t.handle === change.handle && t.tenant_id !== tenant_id)) {
       throw new InputError('That Instagram account already has a profile.')
     }
-    const next = { tenant_id, name: change.name, handle: change.handle }
+    const next = {
+      tenant_id,
+      name: change.name,
+      handle: change.handle,
+      test: tenants.find((t) => t.tenant_id === tenant_id)?.test ?? false,
+    }
     tenants = change.tenant_id ? tenants.map((t) => (t.tenant_id === tenant_id ? next : t)) : [...tenants, next]
   } else if (change.type === 'removeTenant') {
     if (automations.some((a) => a.tenant_id === tenant_id))

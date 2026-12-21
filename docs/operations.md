@@ -6,9 +6,10 @@ the environment.
 
 ## Migrate PostgreSQL
 
-Set `DATABASE_URL` to the direct connection URL of the target PostgreSQL database
-using a role that can create schemas, tables and functions. Run this before
-starting the workers.
+[GitHub Actions](deployment.md#github-actions) migrates PostgreSQL before each
+production deployment using the `DATABASE_MIGRATION_URL` secret. For a manual
+migration, set `DATABASE_URL` to the direct TLS connection URL of the target
+database using a role that can create schemas, tables and functions.
 
 ```sh
 pnpm admin migrate

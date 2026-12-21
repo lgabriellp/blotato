@@ -3,24 +3,26 @@ import { arrayBuffer } from 'node:stream/consumers'
 import { fileURLToPath } from 'node:url'
 import { log, type Settings } from '@bloatato/contracts/settings'
 import { database } from '@bloatato/database/local'
-import { runJobs } from '@bloatato/worker/jobs'
+import { drainTestTenant, runJobs } from '@bloatato/worker/jobs'
 import { startRecovery } from '@bloatato/worker/recovery'
-import { handleConsoleRequest, health, webhook } from './http.ts'
+import { handleConsoleRequest, handleTestDrain, health, webhook } from './http.ts'
 
 export async function route(message: IncomingMessage, get = database, env = process.env as Settings) {
   const path = message.url?.split('?', 1)[0]
+  const method = message.method
+  const headers = new Headers()
+  for (let i = 0; i < message.rawHeaders.length; i += 2) {
+    headers.append(message.rawHeaders[i], message.rawHeaders[i + 1])
+  }
+  if (path?.startsWith('/api/test-tenants/'))
+    return handleTestDrain(path, method, headers, env, async (id) => drainTestTenant(await get(), id))
   if (path !== '/api/console' && path !== '/api/instagram' && path !== '/api/health')
     return new Response(null, { status: 404 })
-  const method = message.method
   if (method !== 'GET' && (method !== 'POST' || path === '/api/health')) {
     return new Response(null, { status: 405, headers: { Allow: path === '/api/health' ? 'GET' : 'GET, POST' } })
   }
   if (path === '/api/health') return health(get)
 
-  const headers = new Headers()
-  for (let i = 0; i < message.rawHeaders.length; i += 2) {
-    headers.append(message.rawHeaders[i], message.rawHeaders[i + 1])
-  }
   const request = new Request(`http://127.0.0.1${message.url}`, {
     method,
     headers,

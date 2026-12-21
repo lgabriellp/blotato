@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export type Tenant = { tenant_id: string; name: string; handle: string }
+export type Tenant = { tenant_id: string; name: string; handle: string; readonly test: boolean }
 // Older DMs stored up to 500 characters of text and a separate 2048-character URL.
 export const dmTextLimit = 500 + 1 + 2048
 export const triggerEvents = ['comment.received', 'dm.received'] as const

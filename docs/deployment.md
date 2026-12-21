@@ -9,7 +9,9 @@
 Only the console has a public route. Its proxy preserves the original hostname,
 query and request body. The private API checks `CONSOLE_HOST` for `/api/console`
 and verifies Meta requests on `/api/instagram`. The console holds no database
-credentials or Instagram secrets.
+credentials or Instagram secrets. **The console is public.** Anyone who visits
+`bloatato.lgabriell.com` can manage profiles and automations. The smoke drain
+requires a deployment token even on that hostname.
 
 The jobs schedule processes overdue work, reconciles interrupted sends and
 expires waits. A failed wake-up or delayed retry can wait until the next sweep.
@@ -28,17 +30,47 @@ for all three. Builds replace these directories. Keep secrets outside them.
 | Build variable | Effect |
 | --- | --- |
 | `HYPERDRIVE_ID` | Binds `DB` on the API and jobs Workers. |
-| `CONSOLE_HOST` | Allows console data requests on this exact hostname. Sets the public custom domain unless `WORKERS_DEV=true`. |
-| `WORKERS_DEV=true` | Serves the console on `workers.dev`. Set `CONSOLE_HOST` to its full protected hostname. |
+| `CONSOLE_HOST` | Public custom domain. GitHub Actions defaults to `bloatato.lgabriell.com`. |
+| `PRIVATE_BOOTSTRAP=true` | GitHub Actions only. Omit the public hostname and skip smoke checks during initial setup. |
+| `SMOKE_TOKEN_HASH` | Generated per public deployment. Only the API receives the SHA-256 digest. |
 
-Preview URLs are disabled. The API and jobs Workers always disable `workers.dev`.
+Preview URLs and `workers.dev` are disabled for all three Workers.
+
+## GitHub Actions
+
+[Check and deploy](../.github/workflows/deploy.yml) runs Biome, type checks,
+Vitest and Cloudflare dry runs for pull requests targeting `main`. Merging a
+pull request reruns validation on the merge result and deploys it if it is
+still the tip of `main`. Direct pushes and unmerged closures do not deploy.
+Manual runs on `main` can retry a release. One production job at a time
+runs `pnpm admin migrate` before `pnpm deploy:edge`. A failed migration blocks
+all three deployments. A later Worker failure leaves the migration committed,
+so keep schema changes compatible with the previous release.
+
+Set two Actions secrets and the account variable from the repository root.
+Enter each value at the prompt.
+
+```sh
+gh secret set DATABASE_MIGRATION_URL
+gh secret set CLOUDFLARE_API_TOKEN
+gh variable set CLOUDFLARE_ACCOUNT_ID
+```
+
+Use the **direct, unpooled Neon TLS URL** for the same database the Workers
+use. The migration role needs permission to create and update the schema,
+tables and functions. Only the migration step receives this URL as
+`DATABASE_URL`. Scope the Cloudflare token to the target account and zone.
+Keep Instagram credentials in Cloudflare.
+
+Set the build variables above with `gh variable set NAME` as needed. To
+release again after changing settings, select **Actions → Check and deploy →
+Run workflow** on `main`, or run `gh workflow run deploy.yml --ref main`.
 
 ## First deployment
 
 1. Create a dedicated Neon database, for example with
    `neonctl projects create --name bloatato --database bloatato --output json`.
-   Set `DATABASE_URL` locally to its direct TLS connection string and run
-   `pnpm admin migrate` as the schema owner. This installs the vendored
+   Set the GitHub credentials above. The first migration installs the vendored
    [PGMQ SQL](https://github.com/pgmq/pgmq/blob/v1.13.1/INSTALLATION.md) and both
    queues. See [database operations](operations.md) for linking and recovery.
 2. Sign in with `pnpm --dir apps/api exec cf auth login`. For
@@ -46,24 +78,44 @@ Preview URLs are disabled. The API and jobs Workers always disable `workers.dev`
    use the direct database address and
    [disable query caching](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/).
    Create the configuration through `cf hyperdrive create` or the dashboard.
-   Export the returned ID as `HYPERDRIVE_ID` for every build and deployment.
-3. Initially leave both `CONSOLE_HOST` and `WORKERS_DEV` unset. Run
-   `pnpm deploy:edge` to deploy jobs, API and console in order using
-   `cf deploy --no-provision`. The API rejects console requests without a
-   configured hostname.
-4. Configure the secrets below via `cf workers secrets` or the dashboard.
-5. **Before exposing the hostname**, protect it with a
-   [Cloudflare Access self-hosted application](https://developers.cloudflare.com/workers/configuration/cloudflare-access/).
-   Allow only the designated administrators. Exempt only the exact
-   `/api/instagram` path for Meta. The hostname check alone provides no
-   authentication. Every admitted administrator can manage all profiles.
-6. Set `CONSOLE_HOST` to your protected hostname, such as `console.example.org`.
-   Run `pnpm deploy:edge` again. Keep the same host settings for every deploy.
-   Verify unauthenticated visitors cannot read `/api/console`. After Access
-   sign-in, `/api/health` should return HTTP 200 and the console should load.
-7. Create and link a test profile. Register `https://console.example.org/api/instagram`
-   on your actual hostname and subscribe to comments and messages. Verify a
-   complete pricing conversation on a controlled account and inspect jobs logs.
+   Save the returned ID with `gh variable set HYPERDRIVE_ID`.
+3. For a private first deployment, run `gh variable set PRIVATE_BOOTSTRAP --body true`.
+   Run the workflow on `main` to migrate and deploy jobs, API and console in order.
+4. Configure the Worker secrets below. Keep the hostname in a zone managed by
+   the deployment account.
+5. Run `gh variable delete PRIVATE_BOOTSTRAP` and rerun the workflow on `main`.
+   This publishes the console and runs smoke checks.
+6. For live delivery, link a separate, verified profile. Register
+   `https://bloatato.lgabriell.com/api/instagram` with Meta and subscribe to
+   comments and messages. Never link the smoke profile to a real account.
+
+## Post-deployment checks
+
+The [local Vitest test](../apps/console/test/smoke.test.tsx) runs the same script
+as part of `pnpm test`. It renders the console with a simulated Next.js asset tag,
+routes requests through all three Worker handlers in memory and uses a fresh
+PGlite database. A delayed inbox message exercises the retry from 202 to 200.
+Only the deployed check verifies the actual static export and Cloudflare routing.
+
+Each PostgreSQL migration ensures the dedicated smoke profile exists with
+`test=true`, ID `9dc68b8c-44e6-4a47-84c1-4fac02345e3a` and a synthetic account.
+Existing profiles default to `test=false`. Public profile edits cannot change
+the flag or delete the test profile. Incoming Meta webhooks ignore test
+profiles. The worker records synthetic receipts and skips Meta history lookups.
+
+[The smoke script](../scripts/smoke.mjs) loads the console, checks
+`/api/health`, verifies the expected test profile in `/api/console`, then
+calls `POST /api/test-tenants/{tenant_id}/drain` with a fresh bearer token.
+The workflow masks the token and rotates it on each public release. With no
+hash configured the endpoint is disabled. Live and missing tenants return 404.
+
+The worker expires overdue waits and drains that tenant's inbox and outbox,
+including any follow-up work. It returns 202 while delayed, leased or remaining
+jobs exist. The script retries until it gets 200 with zero pending jobs or
+the 100-second budget expires. Waiting for a follower is an idle state.
+Checks never enqueue synthetic conversations or contact Meta. A failed
+check fails the release job. Restore affected Worker versions manually
+and keep the committed migration.
 
 ## Worker secrets
 
@@ -77,7 +129,7 @@ Preview URLs are disabled. The API and jobs Workers always disable `workers.dev`
 
 ## Upgrade from two Workers
 
-Keep the current public hostname and Access policy. Deploy `apps/worker` and
+Keep the configured public hostname. Deploy `apps/worker` and
 `apps/api` first with `pnpm --dir apps/worker deploy:edge` and
 `pnpm --dir apps/api deploy:edge`. Set the two Meta verification secrets on
 `bloatato-api` from the original secret store. Bind the same database via

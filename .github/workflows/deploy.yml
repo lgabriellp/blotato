@@ -1,0 +1,86 @@
+name: Check and deploy
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.event.action != 'closed' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3
+        with:
+          runtime: node@24
+          require-lockfile: true
+      - run: pnpm check
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm check:edge
+
+  deploy:
+    needs: validate
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    env:
+      CONSOLE_HOST: ${{ vars.PRIVATE_BOOTSTRAP != 'true' && (vars.CONSOLE_HOST || 'bloatato.lgabriell.com') || '' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check release prerequisites
+        env:
+          HAS_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL != '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::main has advanced. Deploy the latest validated commit."
+            exit 1
+          fi
+          if [[ "$HAS_DEPLOY_TOKEN" != true || "$HAS_MIGRATION_URL" != true || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::Set CLOUDFLARE_API_TOKEN, DATABASE_MIGRATION_URL and CLOUDFLARE_ACCOUNT_ID before migrating."
+            exit 1
+          fi
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3
+        with:
+          runtime: node@24
+          require-lockfile: true
+      - name: Migrate Neon
+        timeout-minutes: 10
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+        run: pnpm admin migrate
+      - name: Generate a smoke token for this deployment
+        id: smoke
+        if: env.CONSOLE_HOST != ''
+        run: |
+          token="$(openssl rand -hex 32)"
+          echo "::add-mask::$token"
+          echo "hash=$(printf %s "$token" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+      - name: Deploy jobs, API and console
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          HYPERDRIVE_ID: ${{ vars.HYPERDRIVE_ID }}
+          SMOKE_TOKEN_HASH: ${{ steps.smoke.outputs.hash }}
+        run: pnpm deploy:edge
+      - name: Verify the console and drain the test tenant
+        if: env.CONSOLE_HOST != ''
+        timeout-minutes: 2
+        env:
+          SMOKE_TOKEN: ${{ steps.smoke.outputs.token }}
+        run: node scripts/smoke.mjs

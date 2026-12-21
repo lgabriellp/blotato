@@ -8,17 +8,12 @@ import { commit } from '@bloatato/database'
 import { openConsole } from '@bloatato/database/local'
 import { migratePostgres } from '@bloatato/database/migrate'
 import { claimAction, finishAction, receiveEvent } from '@bloatato/database/runtime'
-import { PGlite } from '@electric-sql/pglite'
 import { expect, test } from 'vitest'
+import { migrationSession } from './migration.ts'
 
 test.concurrent('a failed admin migration rolls back before a retry and preserves existing profiles', async () => {
-  const db = new PGlite()
+  const { pglite: db, query } = migrationSession()
   const tenant = crypto.randomUUID()
-  const query = async <T>(statement: string) => {
-    if (statement.startsWith('select')) return db.query<T>(statement)
-    await db.exec(statement)
-    return { rows: [] }
-  }
   try {
     await expect(
       migratePostgres((statement) => query(statement.includes('create table dead_letters') ? 'select 1/0' : statement)),
@@ -29,7 +24,10 @@ test.concurrent('a failed admin migration rolls back before a retry and preserve
     await migratePostgres(query)
     await db.query("insert into tenants(tenant_id,name,handle) values ($1,'North','north')", [tenant])
     await migratePostgres(query)
-    expect((await db.query('select tenant_id from tenants')).rows).toEqual([{ tenant_id: tenant }])
+    expect((await db.query('select tenant_id, test from tenants order by test')).rows).toEqual([
+      { tenant_id: tenant, test: false },
+      { tenant_id: '9dc68b8c-44e6-4a47-84c1-4fac02345e3a', test: true },
+    ])
   } finally {
     await db.close()
   }
