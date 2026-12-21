@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { defaults } from '@bloatato/contracts'
 import { commit } from '@bloatato/database'
-import { actions, executions } from '@bloatato/database/fixtures'
+import { actions, conversations } from '@bloatato/database/fixtures'
 import { openConsole } from '@bloatato/database/local'
 import { claimAction, finishAction, receiveEvent } from '@bloatato/database/runtime'
 import { expect, test } from 'vitest'
@@ -54,7 +54,7 @@ test.concurrent('admin links a verified account and resolves only its exhausted 
       text: 'pricing',
       occurredAt: Date.now(),
     })
-    const action = { tenant_id, execution_id: run.id, step_index: run.step_index }
+    const action = { tenant_id, conversation_id: run.id, step_index: run.step_index }
     for (let i = 0; i < 4; i++) {
       const claim = await claimAction(db, action)
       await finishAction(db, claim!, { error: 'transient' })
@@ -67,7 +67,7 @@ test.concurrent('admin links a verified account and resolves only its exhausted 
     expect(await admin('resolve', tenant_id, run.id, '1')).toMatchObject({ ...action, resolved_at: expect.any(String) })
     db = await openConsole(dir)
     expect(await actions(db, tenant_id)).toMatchObject([{ status: 'failed', attempts: 4 }])
-    expect(await executions(db, tenant_id)).toMatchObject([{ status: 'failed' }])
+    expect(await conversations(db, tenant_id)).toMatchObject([{ status: 'failed' }])
   } finally {
     await db.destroy()
     await rm(dir, { recursive: true, force: true })

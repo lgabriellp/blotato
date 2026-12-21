@@ -1,12 +1,12 @@
 # Delivery and recovery
 
-As a follower, I want my reply to continue my conversation once, even if delivery is interrupted.
+As an Instagram user, I want my reply to continue my conversation once, even if delivery is interrupted.
 
 **Arrange** For each scenario, Nora enables Pricing on North.
 
 1. Match any comment containing “pricing” and reply “Sent you a DM!”
 2. Ask the commenter “What's your email?” by DM.
-3. Wait up to seven days for that follower to reply with a valid email.
+3. Wait up to seven days for that person to reply with a valid email.
 4. Send <https://example.org/pricing> in the same conversation.
 
 ## DEL-01 Receive the same comment twice
@@ -99,7 +99,7 @@ As a follower, I want my reply to continue my conversation once, even if deliver
 
 **Act** The worker finds one matching guide in Mia’s conversation after the send was interrupted.
 
-**Assert** Pricing records the original message ID and completes the run. The attempt count stays at one.
+**Assert** Pricing records the original message ID and completes the conversation. The attempt count stays at one.
 
 ## DEL-09 Finish a conversation under its original rules
 
@@ -223,9 +223,9 @@ As a follower, I want my reply to continue my conversation once, even if deliver
 
 **Arrange** A test profile has an interrupted delivery and credentials are available.
 
-**Act** A second follower requests pricing and scheduled recovery runs.
+**Act** A second person requests pricing and scheduled recovery runs.
 
-**Assert** The second follower’s replies are simulated. No delivery or history request reaches Meta.
+**Assert** The second person’s replies are simulated. No delivery or history request reaches Meta.
 
 ## Reconciliation decision and validation
 
@@ -238,7 +238,7 @@ The [matching rules](../README.md#recovering-interrupted-sends) require the corr
 | [Instagram history tests](../packages/instagram/test/history.test.ts) | Four passed. Covered paginated replies, wrong authors and recipients, time and text mismatches, duplicate matches and truncated history. |
 | [History tests](../apps/worker/test/history.test.ts) | Three focused tests passed. Covered DEL-08 and DEL-11 through DEL-13 with PGlite and simulated Instagram responses. |
 | [Queue tests](../apps/api/test/queues.test.ts) | All 18 passed locally. The PostgreSQL 18 run exercised 17 cases with PGMQ and a connection pool. DEL-05 always closes and reopens an on-disk PGlite database after the fake accepts a public reply. |
-| Separate restart check | Reopened a saved `sending` DM with mocked Instagram history. The startup worker made three GET requests, recovered the message ID and completed the execution with one send attempt. |
+| Separate restart check | Reopened a saved `sending` DM with mocked Instagram history. The startup worker made three GET requests, recovered the message ID and completed the conversation with one send attempt. |
 
 The [Instagram fake](../packages/instagram/src/fake-instagram.ts) stores accepted sends separately from the worker database. It builds comment and DM history from those records. The tests compare recovered IDs and delivery counts, simulate unavailable and delayed history, and verify that two identical DMs leave the action unresolved. Tests move timestamps and queue visibility forward or back to exercise timeouts without sleeping.
 

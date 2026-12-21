@@ -10,7 +10,7 @@ export function log(
   event: string,
   fields: {
     tenant_id?: string
-    execution_id?: string
+    conversation_id?: string
     step_index?: number
     status?: string
     attempts?: number

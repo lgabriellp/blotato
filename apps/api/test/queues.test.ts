@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import { commit } from '@bloatato/database'
 import {
   ageHistoryCheck,
+  conversations,
   deadLetters,
-  executions,
-  expireExecutions,
+  expireConversations,
   interactions,
   makeVisible,
   outboxDelays,
@@ -92,9 +92,9 @@ async function createShop(db: Awaited<ReturnType<typeof openConsole>>) {
   const recover = (request: typeof fetch = graph.request) => reconcileDeliveries(db, client(request))
   const actions = () => tenantActions(db, tenant_id)
   const run = async () => {
-    const [execution] = await executions(db, tenant_id)
-    if (!execution) throw new Error('Missing execution')
-    return execution
+    const [conversation] = await conversations(db, tenant_id)
+    if (!conversation) throw new Error('Missing conversation')
+    return conversation
   }
   return { tenant_id, accountId, comment, key, incoming, outgoing, run, actions, graph, sentAt, recover, answer }
 }
@@ -224,7 +224,7 @@ test('DEL-06 only the scheduled attempt can retry a confirmed rejection', async 
     text: 'mia@example.org',
   })
   await shop.outgoing(async () => Response.json({ error: { code: 4 } }, { status: 429 }))
-  await publish(db, 'outbox', { tenant_id: shop.tenant_id, execution_id: run.id, step_index: 4, attempts: 0 })
+  await publish(db, 'outbox', { tenant_id: shop.tenant_id, conversation_id: run.id, step_index: 4, attempts: 0 })
   const send = vi.fn(async () => Response.json({ message_id: 'guide', recipient_id: 'mia' }))
   expect(await shop.outgoing(send)).toBe(true)
   expect(send).not.toHaveBeenCalled()
@@ -294,9 +294,9 @@ test('DEL-01 competing workers consume duplicate notifications and duplicate job
     publish(db, 'inbox', { tenant_id, event: comment }),
   ])
   expect(await Promise.all([incoming(), incoming()])).toEqual([true, true])
-  const runs = await executions(db, tenant_id)
+  const runs = await conversations(db, tenant_id)
   expect(runs).toHaveLength(1)
-  await publish(db, 'outbox', { tenant_id, execution_id: runs[0].id, step_index: 1, attempts: 0 })
+  await publish(db, 'outbox', { tenant_id, conversation_id: runs[0].id, step_index: 1, attempts: 0 })
   const send = vi.fn(graph.request)
   expect(await Promise.all([outgoing(send), outgoing(send)])).toEqual([true, true])
   expect(send).toHaveBeenCalledTimes(1)
@@ -464,7 +464,7 @@ for (const { name, cancel, status, step_index, sends } of [
     const { tenant_id } = shop
     const [run] = await receiveEvent(db, shop.comment)
     await shop.outgoing(async () => Response.json({ id: 'posted' }))
-    const key = { tenant_id, execution_id: run.id, step_index: 2 }
+    const key = { tenant_id, conversation_id: run.id, step_index: 2 }
     const claim = (await claimAction(db, key))!
     const event: InstagramEvent = {
       type: 'dm.received',
@@ -545,7 +545,7 @@ base.concurrent(
         { status: 'accepted', result_id: String(published.id), attempts: 1, history_status: 'matched' },
         { status: 'accepted', result_id: String(delivered[1].id), attempts: 1 },
       ])
-      expect(await executions(disk, tenant_id)).toMatchObject([{ status: 'waiting', step_index: 3 }])
+      expect(await conversations(disk, tenant_id)).toMatchObject([{ status: 'waiting', step_index: 3 }])
     } finally {
       await disk.destroy()
       await rm(directory, { recursive: true, force: true })
@@ -572,7 +572,7 @@ test('E2E-05 and E2E-06 an expired reply stays closed when an independent DM rul
   const key = { tenant_id, id: automationId, revision: 1 }
   await commit(db, { ...key, type: 'approve', runs: [{ input: 'Hi', replies: [] }] })
   await commit(db, { ...key, type: 'toggle', enabled: true })
-  await expireExecutions(db, tenant_id)
+  await expireConversations(db, tenant_id)
   await publish(db, 'inbox', {
     tenant_id,
     event: {

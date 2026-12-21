@@ -49,9 +49,9 @@ test('preserves automation state and comment and DM deduplication across the eve
     const [run] = await receiveEvent(disk, event)
     const sameIdDM = { ...message, eventId: event.eventId }
     await receiveEvent(disk, sameIdDM)
-    await sql`alter table executions rename column event_id to external_id`.execute(disk)
+    await sql`alter table conversations rename column event_id to external_id`.execute(disk)
     await sql`alter table interactions rename column event_id to external_id`.execute(disk)
-    await sql`create or replace function guard_execution() returns trigger language plpgsql as $guard$
+    await sql`create or replace function guard_conversation() returns trigger language plpgsql as $guard$
       begin
         if new.external_id <> old.external_id then raise exception 'Cannot rewrite'; end if;
         return new;
@@ -107,10 +107,12 @@ test('requires a completed simulation and approval before enabling each revision
     'Automation no longer exists',
   )
   await expect(commit(db, enable)).rejects.toThrow('Approve')
-  await expect(commit(db, { ...approve, input: 'hi' })).rejects.toThrow('simulation')
-  await expect(commit(db, { ...approve, emails: ['invalid'] })).rejects.toThrow('simulation')
-  await expect(commit(db, { ...approve, emails: ['a@example.org', 'b@example.org'] })).rejects.toThrow('simulation')
-  await expect(commit(db, { ...approve, runs: [approve, approve] })).rejects.toThrow('one simulation')
+  await expect(commit(db, { ...approve, input: 'hi' })).rejects.toThrow('test conversation')
+  await expect(commit(db, { ...approve, emails: ['invalid'] })).rejects.toThrow('test conversation')
+  await expect(commit(db, { ...approve, emails: ['a@example.org', 'b@example.org'] })).rejects.toThrow(
+    'test conversation',
+  )
+  await expect(commit(db, { ...approve, runs: [approve, approve] })).rejects.toThrow('one test conversation')
   const reviewed = await commit(db, approve)
   expect(reviewed.automations.find((a) => a.id === id)).toMatchObject({
     approved_at: expect.any(String),
@@ -315,7 +317,7 @@ test('DM triggers filter both entry and later replies without starting independe
     revision: 1,
     runs: [{ input: 'pricing', replies }],
   }
-  await expect(commit(db, approve)).rejects.toThrow('simulation')
+  await expect(commit(db, approve)).rejects.toThrow('test conversation')
   replies.push('Yes please!')
   expect(simulate(tenant, steps, 'pricing', replies)).toEqual({ stage: 'complete', actions: [dm, link, dm] })
   const result = await commit(db, approve)
@@ -367,7 +369,7 @@ test('converts legacy linear graphs, including their active versions, to flat ty
   expect(row.draft_config).toEqual({
     name: 'Pricing',
     cover: 1,
-    maxStarts: null,
+    maxConversationsPerPerson: null,
     replyDays: 7,
     steps: [trigger, reply, dm, wait, link],
   })
@@ -529,10 +531,10 @@ test('rejects invalid profile fields, automation fields and missing records', as
     { replyDays: 0 },
     { replyDays: 366 },
     { replyDays: 1.5 },
-    { maxStarts: 0 },
-    { maxStarts: -1 },
-    { maxStarts: 1.5 },
-    { maxStarts: '1' },
+    { maxConversationsPerPerson: 0 },
+    { maxConversationsPerPerson: -1 },
+    { maxConversationsPerPerson: 1.5 },
+    { maxConversationsPerPerson: '1' },
     { steps: [{ ...trigger, keyword: ' ' }, reply] },
   ]) {
     await expect(commit(db, { ...create, draft_config: { ...draft_config, ...fields } })).rejects.toThrow(InputError)
@@ -576,13 +578,13 @@ test('unmatched events do not prevent removal of a profile without automations',
 })
 
 function actionKey(run: { tenant_id: string; id: string; step_index: number }) {
-  return { tenant_id: run.tenant_id, execution_id: run.id, step_index: run.step_index }
+  return { tenant_id: run.tenant_id, conversation_id: run.id, step_index: run.step_index }
 }
-async function enable(tenant_id: string, steps = draft_config.steps, maxStarts: number | null = null) {
+async function enable(tenant_id: string, steps = draft_config.steps, maxConversationsPerPerson: number | null = null) {
   const { automationId } = await commit(db, {
     type: 'automation',
     tenant_id,
-    draft_config: { ...draft_config, steps, maxStarts },
+    draft_config: { ...draft_config, steps, maxConversationsPerPerson },
   })
   const key = { tenant_id, id: automationId!, revision: 1 }
   const replies = steps
@@ -631,6 +633,19 @@ test('TRG-14 a public reply can wait for a DM, then a second comment owns both o
   const [continued] = await receive(tenant_id, followUp)
   expect(continued).toMatchObject({ id: run.id, event_id: event.eventId, last_comment_id: followUp.eventId })
   expect(await receive(tenant_id, followUp)).toEqual([])
+  const timeline = await db
+    .selectFrom('interactions')
+    .select(['event_id', 'conversation_id', 'step_index', 'outcome'])
+    .where('tenant_id', '=', tenant_id)
+    .orderBy('event_id')
+    .execute()
+  expect(timeline).toEqual([
+    { event_id: 'c', conversation_id: run.id, step_index: 0, outcome: 'matched' },
+    { event_id: 'm', conversation_id: run.id, step_index: 2, outcome: 'matched' },
+    { event_id: 'second-comment', conversation_id: run.id, step_index: 4, outcome: 'matched' },
+    { event_id: 'stale', conversation_id: null, step_index: null, outcome: 'ignored' },
+    { event_id: 'wrong', conversation_id: run.id, step_index: 4, outcome: 'unmatched' },
+  ])
   const third = (await claimAction(db, actionKey(continued)))!
   expect(third.recipient).toEqual({ comment_id: followUp.eventId })
   const sent = (await finishAction(db, third, { resultId: 'next-public' }))!
@@ -639,14 +654,14 @@ test('TRG-14 a public reply can wait for a DM, then a second comment owns both o
   expect(await finishAction(db, final, { resultId: 'guide' })).toMatchObject({ status: 'completed' })
 })
 
-test('omitting the start limit saves unlimited starts', async ({ tenant }) => {
+test('omitting the per-person limit allows unlimited conversations', async ({ tenant }) => {
   const { tenant_id } = tenant
   const { name, cover, steps } = draft_config
   const saved = await commit(db, { type: 'automation', tenant_id, draft_config: { name, cover, steps } })
-  expect(saved.automations.find((a) => a.id === saved.automationId)?.draft_config.maxStarts).toBeNull()
+  expect(saved.automations.find((a) => a.id === saved.automationId)?.draft_config.maxConversationsPerPerson).toBeNull()
 })
 
-test('unlimited starts are sequential and a denied interaction stays consumed', async ({ tenant }) => {
+test('conversations are sequential and a denied interaction stays consumed', async ({ tenant }) => {
   const { tenant_id } = tenant
   await enable(tenant_id, [trigger, reply])
   const inputs = [event, { ...event, eventId: 'concurrent' }]
@@ -658,11 +673,13 @@ test('unlimited starts are sequential and a denied interaction stays consumed', 
   expect(history).toHaveLength(2)
   expect(history.find((row) => row.event_id === denied.eventId)).toMatchObject({
     contact_id: event.contactId,
+    conversation_id: run.id,
+    outcome: 'denied',
     denied_reason: 'conversation_active',
   })
   await expect(
     db
-      .insertInto('executions')
+      .insertInto('conversations')
       .values({ ...run, id: crypto.randomUUID(), event_id: denied.eventId })
       .execute(),
   ).rejects.toMatchObject({ constraint: 'one_active_conversation' })
@@ -683,11 +700,11 @@ test('only the earliest enabled match can start, even if its limit is exhausted'
   expect(
     await db
       .selectFrom('interactions')
-      .select('denied_reason')
+      .select(['denied_reason', 'conversation_id', 'outcome'])
       .where('tenant_id', '=', tenant_id)
       .where('event_id', '=', 'again')
       .executeTakeFirst(),
-  ).toEqual({ denied_reason: 'start_limit' })
+  ).toEqual({ denied_reason: 'conversation_limit', conversation_id: null, outcome: 'denied' })
   expect(await receive(tenant_id, { ...event, eventId: 'another', contactId: 'leo' })).toMatchObject([
     { automation_id: first.id },
   ])
@@ -695,7 +712,7 @@ test('only the earliest enabled match can start, even if its limit is exhausted'
   expect(await receive(tenant_id, { ...event, eventId: 'fresh' })).toMatchObject([{ automation_id: later.id }])
 })
 
-test('a start counts once across retries, cancellations and revisions until the limit is cleared', async ({
+test('a conversation counts once across retries, cancellations and revisions until the limit is cleared', async ({
   tenant,
 }) => {
   const { tenant_id } = tenant
@@ -708,7 +725,7 @@ test('a start counts once across retries, cancellations and revisions until the 
   }
   expect(await receive(tenant_id, { ...event, eventId: 'second' })).toHaveLength(1)
   await commit(db, { ...key, type: 'toggle', enabled: false })
-  for (const [revision, maxStarts] of [
+  for (const [revision, maxConversationsPerPerson] of [
     [2, 2],
     [3, null],
   ] as const) {
@@ -716,17 +733,17 @@ test('a start counts once across retries, cancellations and revisions until the 
       ...key,
       revision: revision - 1,
       type: 'automation',
-      draft_config: { ...draft_config, steps, maxStarts },
+      draft_config: { ...draft_config, steps, maxConversationsPerPerson },
     })
     await commit(db, { ...key, revision, type: 'approve', input: 'pricing' })
     await commit(db, { ...key, revision, type: 'toggle', enabled: true })
     expect(await receive(tenant_id, { ...event, eventId: `revision-${revision}` })).toHaveLength(
-      Number(maxStarts === null),
+      Number(maxConversationsPerPerson === null),
     )
   }
 })
 
-test('one immutable action per pending step, with no duplicate claims, completions or execution replay', async ({
+test('one immutable action per pending step, with no duplicate claims, completions or conversation replay', async ({
   tenant,
 }) => {
   const { tenant_id } = tenant
@@ -735,7 +752,7 @@ test('one immutable action per pending step, with no duplicate claims, completio
   const first = actionKey(run)
   await expect(
     db
-      .updateTable('executions')
+      .updateTable('conversations')
       .set({ steps: [trigger, link] })
       .where('id', '=', run.id)
       .execute(),
@@ -763,7 +780,7 @@ test('one immutable action per pending step, with no duplicate claims, completio
   expect(last).toMatchObject({ step: link, recipient: { id: 'mia' } })
   expect(await finishAction(db, last, { resultId: 'link' })).toMatchObject({ status: 'completed', step_index: 5 })
   await expect(
-    db.updateTable('executions').set({ status: 'running', step_index: 1 }).where('id', '=', run.id).execute(),
+    db.updateTable('conversations').set({ status: 'running', step_index: 1 }).where('id', '=', run.id).execute(),
   ).rejects.toThrow('replay')
   expect(await receive(tenant_id, event)).toEqual([])
   expect(await receive(tenant_id, message)).toEqual([])
@@ -790,7 +807,7 @@ test('a pending reply owns the DM, even when invalid, duplicated or also matchin
   expect(await receive(tenant_id, other)).toEqual([])
   expect(await receive(tenant_id, { ...message, eventId: 'invalid', text: 'not email' })).toEqual([])
   expect(await receive(tenant_id, { ...message, eventId: 'unrelated', replyTo: 'different' })).toEqual([])
-  expect(await db.selectFrom('executions').selectAll().where('id', '=', run.id).executeTakeFirst()).toEqual(run)
+  expect(await db.selectFrom('conversations').selectAll().where('id', '=', run.id).executeTakeFirst()).toEqual(run)
   const delivered = await Promise.all([receive(tenant_id, message), receive(tenant_id, message)])
   expect(delivered.flat()).toMatchObject([{ id: run.id, step_index: 3 }])
   expect(await receive(tenant_id, message)).toEqual([])
@@ -804,19 +821,19 @@ test('a pending reply owns the DM, even when invalid, duplicated or also matchin
   expect(await receive(tenant_id, { ...message, eventId: 'fresh' })).toMatchObject([{ automation_id: direct.id }])
 })
 
-test('waits expire permanently and a later input cannot restart the execution', async ({ tenant }) => {
+test('waits expire permanently and a later input cannot restart the conversation', async ({ tenant }) => {
   const { tenant_id } = tenant
   await enable(tenant_id, [trigger, dm, wait, link])
   const run = await waitForReply(tenant_id)
   expect(run.expires_at!.getTime() - Date.now()).toBeCloseTo(7 * 86400000, -4)
   await db
-    .updateTable('executions')
+    .updateTable('conversations')
     .set({ expires_at: new Date(0) })
     .where('id', '=', run.id)
     .execute()
   expect(await receive(tenant_id, message)).toEqual([])
   expect(await receive(tenant_id, event)).toEqual([])
-  expect(await db.selectFrom('executions').select('status').where('id', '=', run.id).executeTakeFirst()).toEqual({
+  expect(await db.selectFrom('conversations').select('status').where('id', '=', run.id).executeTakeFirst()).toEqual({
     status: 'expired',
   })
 })
@@ -850,7 +867,7 @@ test('only confirmed transient failures retry, at most three times on the same a
     }
     expect(await claimAction(db, key)).toBeUndefined()
     expect(await receive(tenant_id, { ...event, eventId: error })).toEqual([])
-    const records = await db.selectFrom('actions').selectAll().where('execution_id', '=', run.id).execute()
+    const records = await db.selectFrom('actions').selectAll().where('conversation_id', '=', run.id).execute()
     expect(records).toMatchObject([{ attempts, status }])
   }
 })
@@ -884,7 +901,7 @@ for (const [operation, change, newRuns] of [
     expect(await receive(tenant_id, message)).toEqual([])
     expect(await claimAction(db, actionKey(pending))).toBeUndefined()
     expect(await finishAction(db, sending, { resultId: 'late' })).toBeUndefined()
-    const runs = await db.selectFrom('executions').selectAll().where('tenant_id', '=', tenant_id).execute()
+    const runs = await db.selectFrom('conversations').selectAll().where('tenant_id', '=', tenant_id).execute()
     expect(runs).toHaveLength(3)
     expect(runs.every((r) => r.status === 'cancelled' && !r.expires_at)).toBe(true)
     expect(runs.find((r) => r.id === waiting.id)?.step_index).toBe(2)
@@ -913,13 +930,13 @@ test('schema enforces ownership, a single wait, lifecycle constraints and delive
   const key = await enable(tenant_id, [trigger, dm, wait, link])
   const run = await waitForReply(tenant_id)
   const copy = { ...run, id: crypto.randomUUID(), event_id: 'another' }
-  await expect(db.insertInto('executions').values(copy).execute()).rejects.toMatchObject({
+  await expect(db.insertInto('conversations').values(copy).execute()).rejects.toMatchObject({
     code: '23505',
     constraint: 'one_active_conversation',
   })
   await expect(
     db
-      .insertInto('executions')
+      .insertInto('conversations')
       .values({ ...copy, contact_id: 'other' })
       .execute(),
   ).rejects.toMatchObject({ code: '23503', constraint: 'originating_interaction' })
@@ -932,17 +949,17 @@ test('schema enforces ownership, a single wait, lifecycle constraints and delive
   const other = await newTenant()
   await expect(
     db
-      .insertInto('executions')
+      .insertInto('conversations')
       .values({ ...copy, tenant_id: other.tenant_id })
       .execute(),
-  ).rejects.toMatchObject({ code: '23503', constraint: 'execution_automation' })
+  ).rejects.toMatchObject({ code: '23503', constraint: 'conversation_automation' })
   for (const change of [
     { expires_at: null },
     { step_index: 3 },
     { status: 'completed' as const },
     { status: sql<never>`'bad'` },
   ]) {
-    await expect(db.updateTable('executions').set(change).where('id', '=', run.id).execute()).rejects.toMatchObject({
+    await expect(db.updateTable('conversations').set(change).where('id', '=', run.id).execute()).rejects.toMatchObject({
       code: '23514',
     })
   }
@@ -954,12 +971,12 @@ test('schema enforces ownership, a single wait, lifecycle constraints and delive
     { result_id: ' ' },
   ]) {
     await expect(
-      db.updateTable('actions').set(change).where('execution_id', '=', run.id).execute(),
+      db.updateTable('actions').set(change).where('conversation_id', '=', run.id).execute(),
     ).rejects.toMatchObject({ code: '23514' })
   }
   const delivery = {
     tenant_id,
-    execution_id: run.id,
+    conversation_id: run.id,
     step_index: 3,
     status: 'pending' as const,
     attempts: 0,
@@ -984,7 +1001,7 @@ test('schema enforces ownership, a single wait, lifecycle constraints and delive
   await expect(
     db.updateTable('automations').set({ archived_at: activation }).where('id', '=', key.id).execute(),
   ).rejects.toMatchObject({ code: '23514' })
-  const result = await db.selectFrom('executions').selectAll().where('id', '=', run.id).executeTakeFirstOrThrow()
+  const result = await db.selectFrom('conversations').selectAll().where('id', '=', run.id).executeTakeFirstOrThrow()
   expect(result.status).toBe('waiting')
   const tables = await sql<{
     table_name: string
@@ -994,9 +1011,12 @@ test('schema enforces ownership, a single wait, lifecycle constraints and delive
   expect(tables.rows.map((t) => t.table_name)).toEqual([
     'actions',
     'automations',
+    'conversations',
     'dead_letters',
-    'executions',
     'interactions',
+    'sandbox_events',
+    'sandbox_results',
+    'sandbox_sessions',
     'tenants',
   ])
   for (const table of tables.rows) expect(table.columns).toEqual(expect.arrayContaining(['created_at', 'updated_at']))
@@ -1016,9 +1036,9 @@ test('schema enforces ownership, a single wait, lifecycle constraints and delive
   }
   const indexes = await sql<{
     indexname: string
-  }>`select indexname from pg_indexes where tablename='executions'`.execute(db)
+  }>`select indexname from pg_indexes where tablename='conversations'`.execute(db)
   expect(indexes.rows.map((r) => r.indexname)).toEqual(
-    expect.arrayContaining(['one_active_conversation', 'execution_expiration', 'active_automation_executions']),
+    expect.arrayContaining(['one_active_conversation', 'conversation_expiration', 'active_automation_conversations']),
   )
 })
 
@@ -1028,12 +1048,12 @@ test('expiration closes in-flight work without guessing delivery or accepting la
   const [run] = await receive(tenant_id, event)
   const claim = (await claimAction(db, actionKey(run)))!
   await db
-    .updateTable('executions')
+    .updateTable('conversations')
     .set({ expires_at: new Date(0) })
     .where('id', '=', run.id)
     .execute()
   await expireWaits(db, tenant_id)
-  const closed = await db.selectFrom('executions').selectAll().where('id', '=', run.id).executeTakeFirstOrThrow()
+  const closed = await db.selectFrom('conversations').selectAll().where('id', '=', run.id).executeTakeFirstOrThrow()
   expect(closed).toMatchObject({
     created_at: run.created_at,
     status: 'expired',
@@ -1041,9 +1061,9 @@ test('expiration closes in-flight work without guessing delivery or accepting la
     expires_at: null,
   })
   expect(closed.updated_at.getTime()).toBeGreaterThan(run.created_at.getTime())
-  expect(await db.selectFrom('actions').select('status').where('execution_id', '=', run.id).executeTakeFirst()).toEqual(
-    { status: 'unknown' },
-  )
+  expect(
+    await db.selectFrom('actions').select('status').where('conversation_id', '=', run.id).executeTakeFirst(),
+  ).toEqual({ status: 'unknown' })
   expect(await finishAction(db, claim, { resultId: 'late' })).toBeUndefined()
   expect(await claimAction(db, actionKey(run))).toBeUndefined()
 })
@@ -1059,7 +1079,7 @@ test('upgrades boolean flags, active drafts and legacy waits without replaying d
       create table automations (tenant_id uuid references tenants on delete cascade, id uuid, config jsonb,
         enabled boolean, approved boolean, archived boolean, previous jsonb, enabled_at timestamptz,
         primary key (tenant_id,id));
-      create table executions (tenant_id uuid references tenants, id uuid, automation_id uuid,
+      create table conversations (tenant_id uuid references tenants, id uuid, automation_id uuid,
         account_id text, sender_id text, event_type text, external_id text, steps jsonb, cursor integer,
         primary key (tenant_id,id), unique(tenant_id,automation_id,account_id,event_type,external_id));
     `)
@@ -1077,7 +1097,7 @@ test('upgrades boolean flags, active drafts and legacy waits without replaying d
       ],
     )
     await old.query(
-      `insert into executions
+      `insert into conversations
       select $1,gen_random_uuid(),$2,'shop',sender,'comment.received',ext,$3,position
       from (values ('mia','c',3),('leo','one',3),('leo','two',3),('jay','send',1),('jay','extra',1)) x(sender,ext,position)`,
       [tenant_id, id, JSON.stringify(draft_config.steps)],
@@ -1102,7 +1122,7 @@ test('upgrades boolean flags, active drafts and legacy waits without replaying d
     )
     const raw = await disk.selectFrom('automations').selectAll().executeTakeFirstOrThrow()
     for (const oldName of ['enabled', 'archived', 'approved', 'previous']) expect(raw).not.toHaveProperty(oldName)
-    const runs = await disk.selectFrom('executions').selectAll().execute()
+    const runs = await disk.selectFrom('conversations').selectAll().execute()
     expect(runs.filter((r) => r.contact_id === 'leo' && r.status === 'cancelled')).toHaveLength(2)
     const jay = runs.filter((r) => r.contact_id === 'jay').sort((a, b) => a.id.localeCompare(b.id))
     expect(jay.map((r) => r.status)).toEqual(['running', 'cancelled'])
@@ -1163,7 +1183,11 @@ test('ENA-09 replacing a version preserves open conversations until disabling ca
   expect(prompt.step).toEqual(question)
   await finishAction(db, prompt, { resultId: 'leo-prompt' })
 
-  const runs = db.selectFrom('executions').selectAll().where('tenant_id', '=', tenant_id).orderBy('automation_revision')
+  const runs = db
+    .selectFrom('conversations')
+    .selectAll()
+    .where('tenant_id', '=', tenant_id)
+    .orderBy('automation_revision')
   expect(await runs.execute()).toMatchObject([mia, { automation_revision: 2, status: 'waiting' }])
   await commit(db, { ...next, type: 'toggle', enabled: false })
   expect((await runs.execute()).map((run) => run.status)).toEqual(['cancelled', 'cancelled'])
@@ -1223,12 +1247,12 @@ test('a conflicting old account blocks the entire upgrade, then a verified mappi
     [tenant_id],
   )
   await old.query(
-    `insert into executions(tenant_id,id,automation_id,account_id,sender_id,event_type,event_id,steps,cursor,status)
+    `insert into conversations(tenant_id,id,automation_id,account_id,sender_id,event_type,event_id,steps,cursor,status)
     values ($1,$2,$2,'shop','mia','message.received','m',$3,1,'running')`,
     [tenant_id, id, JSON.stringify([incoming, dm])],
   )
   await old.query(
-    `insert into actions(tenant_id,execution_id,step_index,state,attempts,last_attempt_at,retried_at)
+    `insert into actions(tenant_id,conversation_id,step_index,state,attempts,last_attempt_at,retried_at)
     values ($1,$2,1,'pending',2,$3,$3)`,
     [tenant_id, id, activation],
   )
@@ -1241,7 +1265,7 @@ test('a conflicting old account blocks the entire upgrade, then a verified mappi
   const disk = await openConsole(directory)
   try {
     expect(await receiveEvent(disk, message)).toEqual([])
-    const run = await disk.selectFrom('executions').selectAll().executeTakeFirstOrThrow()
+    const run = await disk.selectFrom('conversations').selectAll().executeTakeFirstOrThrow()
     expect(run).toMatchObject({ automation_revision: 1, event_type: 'dm.received', step_index: 1, contact_id: 'mia' })
     expect(await disk.selectFrom('actions').selectAll().executeTakeFirst()).toMatchObject({
       status: 'pending',

@@ -1,5 +1,5 @@
 import { commit, readConsole } from '@bloatato/database'
-import { actions, executions, seedProfile, setAttempt } from '@bloatato/database/fixtures'
+import { actions, conversations, seedProfile, setAttempt } from '@bloatato/database/fixtures'
 import { openConsole } from '@bloatato/database/local'
 import { connect } from '@bloatato/database/postgres'
 import { pendingJobs, publish } from '@bloatato/database/queue'
@@ -67,7 +67,7 @@ test('DEL-17 the smoke endpoint drains one test profile through follow-ups and p
     const response = await drain(tenant_id)
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ tenant_id, pending: 0 })
-    const run = () => executions(db, tenant_id)
+    const run = () => conversations(db, tenant_id)
     expect(await run()).toMatchObject([{ status: 'waiting' }])
     await publish(db, 'inbox', {
       tenant_id,
@@ -99,7 +99,7 @@ test('DEL-18 scheduled recovery never sends to Meta or looks up delivery history
   const { db, tenant_id, accountId, comment } = await scenario()
   try {
     const [run] = await receiveEvent(db, comment)
-    await claimAction(db, { tenant_id, execution_id: run.id, step_index: run.step_index })
+    await claimAction(db, { tenant_id, conversation_id: run.id, step_index: run.step_index })
     await setAttempt(db, tenant_id, new Date(0))
     await publish(db, 'inbox', { tenant_id, event: { ...comment, eventId: 'second', contactId: 'leo' } })
     const request = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected Meta call'))
@@ -116,7 +116,7 @@ test('DEL-19 without Instagram credentials the jobs worker never calls Meta and 
   const { db, tenant_id, comment } = await scenario(false)
   try {
     const [run] = await receiveEvent(db, comment)
-    await claimAction(db, { tenant_id, execution_id: run.id, step_index: run.step_index })
+    await claimAction(db, { tenant_id, conversation_id: run.id, step_index: run.step_index })
     // An interrupted send would trigger a history lookup if credentials existed.
     await setAttempt(db, tenant_id, new Date(0))
     await publish(db, 'inbox', { tenant_id, event: { ...comment, eventId: 'second', contactId: 'leo' } })

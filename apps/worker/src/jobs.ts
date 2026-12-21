@@ -26,7 +26,7 @@ export async function processInbox(db: Database, tenant?: string) {
     return {
       tenant_id: row.message.tenant_id,
       queue_id: row.id,
-      execution_id: run?.id,
+      conversation_id: run?.id,
       step_index: run?.step_index,
       status: run?.status ?? 'consumed',
     }
@@ -69,7 +69,7 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
     if (account?.test) {
       // No network boundary. Commit the synthetic receipt, transition and ack together.
       const claim = await claimAction(db, row.message, trx)
-      if (claim) await finishAction(db, claim, { resultId: `test:${claim.execution_id}:${claim.step_index}` }, trx)
+      if (claim) await finishAction(db, claim, { resultId: `test:${claim.conversation_id}:${claim.step_index}` }, trx)
       await ack(db, 'outbox', row.id, trx)
       return { skipped: true } as const
     }
@@ -94,7 +94,7 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
     await ack(db, 'outbox', id, trx)
     return run
   })
-  const { tenant_id, execution_id, step_index, attempts } = claim
+  const { tenant_id, conversation_id, step_index, attempts } = claim
   function deliveryStatus() {
     if (!completed) return 'stale'
     if ('resultId' in result) return 'accepted'
@@ -103,7 +103,7 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
   }
   log('delivery', {
     tenant_id,
-    execution_id,
+    conversation_id,
     step_index,
     attempts,
     queue_id: id,
@@ -133,7 +133,7 @@ export async function reconcileDeliveries(db: Database, client: Pick<InstagramCl
   const candidates = await deliveryCandidates(db, client.accountId)
   const outcomes = []
   for (const candidate of candidates) {
-    const { tenant_id, execution_id, step_index } = candidate
+    const { tenant_id, conversation_id, step_index } = candidate
     const step = candidate.steps[step_index]
     if (step.kind !== 'action') continue
     const { text, type } = step
@@ -156,7 +156,7 @@ export async function reconcileDeliveries(db: Database, client: Pick<InstagramCl
     }
     const observation = await observe()
     const status = await recordDeliveryHistory(db, client.accountId, candidate, observation)
-    if (status) outcomes.push({ tenant_id, execution_id, step_index, status })
+    if (status) outcomes.push({ tenant_id, conversation_id, step_index, status })
     if (observation.status === 'unavailable') break
   }
   return outcomes

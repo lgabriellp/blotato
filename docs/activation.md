@@ -1,6 +1,6 @@
 # Activation
 
-As an administrator, I want to choose which tested version responds to followers.
+As an administrator, I want to choose which tested version responds to people.
 
 **Arrange** Nora saves Pricing for North. A “pricing” comment prompts one private email request. A valid email releases <https://example.org/pricing>. Version 1 asks “What's your email?” In replacement cases Nora changes only the question to “Which email should we use?” for version 2.
 
@@ -126,4 +126,4 @@ As an administrator, I want to choose which tested version responds to followers
 
 **Act** Mia replies “mia@example.org” and Leo replies “leo@example.org”.
 
-**Assert** Neither follower receives the guide.
+**Assert** Neither person receives the guide.

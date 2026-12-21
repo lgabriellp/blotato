@@ -84,7 +84,7 @@ As an administrator, I want to know when multiple automations could answer the s
 
 ## CON-09 Respect the winning rule’s limit
 
-**Arrange** Pricing allows one start per follower. Nora then enables Guide for “pricing guide”.
+**Arrange** Pricing allows one conversation per person. Nora then enables Guide for “pricing guide”.
 
 **Act** Mia comments “pricing guide”.
 

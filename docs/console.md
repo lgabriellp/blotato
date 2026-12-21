@@ -6,7 +6,7 @@ As a profile administrator, I want to try an automation safely before enabling i
 
 1. Match a comment containing “pricing”.
 2. Reply “Sent you a DM!” publicly and then ask “What's your email?” by DM.
-3. Wait for the same follower to share a valid email by DM.
+3. Wait for the same person to share a valid email by DM.
 4. Send <https://example.org/pricing> privately.
 
 ## STU-01 Create a profile first
@@ -33,7 +33,7 @@ As a profile administrator, I want to try an automation safely before enabling i
 
 **Assert** The original public reply and private question appear in order.
 
-## STU-03 Simulate without contacting followers
+## STU-03 Simulate without contacting people
 
 **Arrange** Nora saves Pricing.
 

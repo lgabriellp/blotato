@@ -46,11 +46,11 @@ test('WF-11 existing waits and pending prompts keep their version’s deadline',
       occurredAt: Date.now(),
       text: 'pricing',
     })
-    return { tenant_id, execution_id: run.id, step_index: run.step_index }
+    return { tenant_id, conversation_id: run.id, step_index: run.step_index }
   }
   async function ask(key: Awaited<ReturnType<typeof start>>, days: number) {
     const claim = await claimAction(db, key)
-    const run = await finishAction(db, claim!, { resultId: key.execution_id })
+    const run = await finishAction(db, claim!, { resultId: key.conversation_id })
     expect(run).toMatchObject({ status: 'waiting', reply_days: days })
     expect(run!.expires_at!.getTime() - run!.updated_at.getTime()).toBe(days * 86400000)
     return run!
@@ -69,28 +69,28 @@ test('WF-11 existing waits and pending prompts keep their version’s deadline',
   const pending = await start('ava')
   await commit(db, { ...change, id, revision: 1, draft_config: { ...pricing, replyDays: 1 } })
   await activate(2)
-  const runs = db.selectFrom('executions').selectAll().where('tenant_id', '=', tenant_id)
+  const runs = db.selectFrom('conversations').selectAll().where('tenant_id', '=', tenant_id)
   expect(await runs.where('id', '=', mia.id).executeTakeFirst()).toEqual(mia)
   await expect(
     db
-      .updateTable('executions')
+      .updateTable('conversations')
       .set({ reply_days: 1 })
       .where('tenant_id', '=', tenant_id)
       .where('id', '=', mia.id)
       .execute(),
-  ).rejects.toThrow('Cannot replay or rewrite an execution')
+  ).rejects.toThrow('Cannot replay or rewrite a conversation')
   expect((await ask(pending, 7)).automation_revision).toBe(1)
   const leo = await ask(await start('leo'), 1)
   expect(leo.automation_revision).toBe(2)
 
   // Move both deadlines earlier to simulate two days passing.
   await db
-    .updateTable('executions')
+    .updateTable('conversations')
     .set({ expires_at: sql<Date>`expires_at - interval '2 days'` })
     .where('tenant_id', '=', tenant_id)
     .execute()
   const [resumed] = await reply('mia')
-  const guide = await claimAction(db, { tenant_id, execution_id: resumed.id, step_index: resumed.step_index })
+  const guide = await claimAction(db, { tenant_id, conversation_id: resumed.id, step_index: resumed.step_index })
   expect(guide?.step).toEqual(pricing.steps[3])
   expect(await finishAction(db, guide!, { resultId: 'guide' })).toMatchObject({ id: mia.id, status: 'completed' })
   expect(await reply('leo')).toEqual([])

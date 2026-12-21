@@ -1,18 +1,18 @@
 # Pricing guide delivery
 
-As a follower, I want to request pricing publicly and receive the guide without posting my email address in a comment.
+As an Instagram user, I want to request pricing publicly and receive the guide without posting my email address in a comment.
 
 **Arrange** For each scenario, an administrator defines and enables the same automation.
 
 1. Start when a comment on any post contains **“pricing”**, ignoring case.
 2. Reply to that comment with **“Sent you a DM!”**
 3. Send the commenter a DM asking **“What's your email?”**
-4. Wait up to seven days for a DM from that follower containing a valid email address.
+4. Wait up to seven days for a DM from that person containing a valid email address.
 5. Send the pricing link <https://example.org/pricing> once in that conversation.
 
 ## E2E-01 Ignore “priced” when the keyword is “pricing”
 
-**Act** A follower comments **“priced”** on the post.
+**Act** A person comments **“priced”** on the post.
 
 **Assert** The automation sends no public reply and no DM.
 

@@ -10,6 +10,7 @@ import { dm, incoming, legacy, link, reply, trigger, wait } from '@bloatato/test
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, test as base, expect } from 'vitest'
+import { Console } from '../ui/console'
 import { Editor } from '../ui/editor'
 import { InteractionCards } from '../ui/interaction-cards'
 import { StepInspector } from '../ui/step-inspector'
@@ -45,7 +46,9 @@ test('WF-01 a new automation requires an explicit trigger before any action', as
   expect(html).not.toContain('What starts this automation?')
   expect(html).toContain('<section class="interaction" aria-label="When"')
   expect(html).toContain('<aside class="inspector stack" aria-label="When"')
-  expect(html).toContain('Actions')
+  expect(html).toContain('Starts a conversation')
+  expect(html).toContain('The automation replies')
+  expect(html).not.toContain('Conversation completed')
   expect(html).toMatch(/<button[^>]*class="add-action"[^>]*disabled/)
   expect(html).not.toContain('Remove When')
   expect(html).not.toContain('Comment keyword')
@@ -120,8 +123,34 @@ test('the editor shows only the active draft or review and renders nothing when 
   expect(review).not.toContain('Automation name')
   const draft = render(true)
   expect(draft).toContain('Automation name')
+  expect(draft).toContain('Max conversations per person')
+  expect(draft).toContain('Follow-up replies stay in that conversation')
+  expect(draft).toContain('Tests don’t count')
+  expect(draft).toContain('Days to wait for a reply')
+  expect(review).toContain('Unlimited conversations per person')
+  expect(review).toContain('Instagram sandbox')
   expect(draft).not.toContain('aria-label="Workflow preview"')
   expect(render(false, false)).toBe('')
+})
+
+test('approved automations open in the sandbox and keep an explicit edit action', ({ tenant }) => {
+  const approved_at = new Date().toISOString()
+  const approved = { ...newAutomation(tenant.tenant_id, draft_config), approved_at }
+  const enabled = { ...approved, enabled_at: approved_at, active_revision: 1, active_config: draft_config }
+  for (const item of [approved, enabled]) {
+    const initial = { tenants: [tenant], automations: [item] }
+    const library = renderToStaticMarkup(createElement(Console, { initial }))
+    expect(library).toContain('>Preview</button>')
+    expect(library).toContain('title="Edit automation"')
+    const preview = renderToStaticMarkup(
+      createElement(Console, {
+        initial,
+        preview: { item, page: 'Editor', save: async () => ({ ...initial, tenant_id: tenant.tenant_id }) },
+      }),
+    )
+    expect(preview).toContain('aria-label="Instagram comment"')
+    expect(preview).not.toContain('Automation name')
+  }
 })
 
 test('the inspector shows actionable issues only after the first step', ({ tenant }) => {
@@ -152,6 +181,9 @@ test('ACT-06 each trigger owns its ordered actions, including after insertion an
   )
   const cards = html.split('<div class="source">').slice(1)
   expect(cards).toHaveLength(2)
+  expect(cards[0]).toContain('Starts a conversation')
+  expect(cards[1]).toContain('Continues the conversation')
+  expect(html.match(/Conversation completed/g)).toHaveLength(1)
   expect(cards[0]).not.toContain('Add trigger')
   expect(cards[1]).toMatch(/class="interaction-tools".*Add trigger.*Add action/)
   expect(cards[1]).not.toMatch(/class="add-trigger"[^>]*disabled/)

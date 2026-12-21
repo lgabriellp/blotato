@@ -14,6 +14,7 @@
     "./postgres": "./src/postgres.ts",
     "./queue": "./src/queue.ts",
     "./runtime": "./src/runtime.ts",
+    "./sandbox": "./src/sandbox.ts",
     "./schema": "./src/schema.ts"
   },
   "scripts": {

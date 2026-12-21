@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./execution": "./src/execution.ts",
+    "./conversation": "./src/conversation.ts",
     "./interactions": "./src/interactions.ts",
     "./review": "./src/review.ts",
     "./simulation": "./src/simulation.ts"

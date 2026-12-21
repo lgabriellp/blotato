@@ -24,7 +24,7 @@ async function run() {
   const parsed = command.safeParse(process.argv.slice(2))
   if (!parsed.success)
     throw new InputError(
-      'Usage: pnpm admin migrate [--runtime-roles] | profiles | link PROFILE ACCOUNT | dead-letters PROFILE | resolve PROFILE EXECUTION STEP',
+      'Usage: pnpm admin migrate [--runtime-roles] | profiles | link PROFILE ACCOUNT | dead-letters PROFILE | resolve PROFILE CONVERSATION STEP',
     )
   const [action, tenant, id, step] = parsed.data
   const connectionString = process.env.DATABASE_URL

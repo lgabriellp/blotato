@@ -19,8 +19,13 @@ function cardKind(source: number) {
   return 'When'
 }
 
+function conversationHint(source: number) {
+  if (source > 0) return 'Continues the conversation'
+  return 'Starts a conversation'
+}
+
 function triggerTitle(ready: boolean) {
-  if (ready) return 'Wait for a comment or DM from this follower'
+  if (ready) return 'Continue this conversation when the same person comments or sends a DM'
   return 'Complete the current steps first'
 }
 
@@ -52,6 +57,7 @@ export function WorkflowCanvas({
   }
   const groups = interactionGroups(sequence)
   const pickingTrigger = selected === sequence.length
+  const ready = !adding && !pickingTrigger && !issue
   if (pickingTrigger) groups.push({ source: sequence.length, actions: [] })
   function removal(source: number, kind: string) {
     if (pending?.sequence !== sequence || pending.source !== source) return
@@ -70,8 +76,6 @@ export function WorkflowCanvas({
           const label = trigger && stepName(sequence, source)
           const confirmation = removal(source, kind)
           const lastGroup = !pickingTrigger && actions.at(-1) === sequence.length - 1
-          const choosing = adding || pickingTrigger
-          const ready = !choosing && !issue
           const needsAction = issue === missingAction && !actions.length
           const canAddAction = ready || (!pickingTrigger && needsAction)
           const actionProps = {
@@ -94,7 +98,10 @@ export function WorkflowCanvas({
             >
               <div className="source">
                 <div className="card-heading">
-                  <span className="eyebrow">{kind}</span>
+                  <div className="phase">
+                    <span className="eyebrow">{kind}</span>
+                    <small>{conversationHint(source)}</small>
+                  </div>
                   <RemoveTrigger
                     title={`Remove ${kind} card`}
                     label={label}
@@ -110,7 +117,10 @@ export function WorkflowCanvas({
                 />
               </div>
               <div className="responses">
-                <span className="eyebrow">Actions</span>
+                <div className="phase">
+                  <span className="eyebrow">Then</span>
+                  <small>The automation replies</small>
+                </div>
                 {actions.map((index) => (
                   <div className="response" key={index}>
                     <WorkflowNode
@@ -154,8 +164,20 @@ export function WorkflowCanvas({
             </section>
           )
         })}
+        <ConversationEnd visible={ready && sequence.at(-1)?.kind === 'action'} />
       </div>
     </section>
+  )
+}
+
+function ConversationEnd({ visible }: { visible: boolean }) {
+  if (!visible) return null
+  return (
+    <div className="conversation-end">
+      <Icon name="check" size={15} />
+      <span className="eyebrow">End</span>
+      Conversation completed
+    </div>
   )
 }
 

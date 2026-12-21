@@ -6,6 +6,7 @@ import {
   defaults,
   InputError,
   type Tenant,
+  type TestConversation,
   triggerEvents,
   validate,
   workflowColors,
@@ -17,10 +18,12 @@ import { createRoot } from 'react-dom/client'
 import { Icon, Logo, paths, steps, WorkflowPreview } from './ui/art'
 import { Catalog } from './ui/catalog'
 import { Console, SaveAlert, saveError } from './ui/console'
-import { ActivationStatus, AutomationDetails, EditorHeader } from './ui/editor'
+import { ActivationStatus, AutomationDetails, EditorHeader, SavedHeader } from './ui/editor'
 import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './ui/forms'
 import { InteractionCards } from './ui/interaction-cards'
+import { Conversation } from './ui/simulator'
 import { StepInspector } from './ui/step-inspector'
+import { TestHistory } from './ui/test-history'
 
 const tenants: ConsoleData['tenants'] = [
   { tenant_id: crypto.randomUUID(), name: 'Northbound', handle: 'northbound.co', test: false },
@@ -188,7 +191,7 @@ function ProfileExample() {
   )
 }
 
-const [pricing, , retreat] = sample.automations
+const [pricing, giveaway, retreat] = sample.automations
 const saved = { ...pricing, active_revision: null, active_config: null, enabled_at: null, approved_at: null }
 const review = { ...sample, automations: [saved, ...sample.automations.slice(1)] }
 function InteractionExample() {
@@ -251,7 +254,7 @@ const stepGuide = {
   'Triggers · choose one': triggerEvents.map((type) => [...steps[type], descriptions[type]] as const),
   'Actions · one at a time': actionTypes.map((type) => [...steps[type], descriptions[type]] as const),
   'Editor controls': [
-    ['Add trigger', 'plus', 'After any action, wait for a comment or DM from the same follower.'],
+    ['Add trigger', 'plus', 'After any action, wait for a comment or DM from the same person.'],
     [
       'Remove',
       'trash',
@@ -263,6 +266,88 @@ const stepGuide = {
   ] as const,
 }
 
+const historyExamples: TestConversation[] = [
+  {
+    session_id: crypto.randomUUID(),
+    conversation_id: null,
+    automation_id: pricing.id,
+    name: pricing.draft_config.name,
+    revision: 1,
+    username: 'sam.lee',
+    status: 'new',
+    next: { kind: 'trigger', type: 'comment.received', keyword: 'pricing' },
+    events: [
+      {
+        at: '2026-05-12T15:26:00Z',
+        type: 'comment.received',
+        status: 'unmatched',
+        step: 0,
+        rule: { kind: 'trigger', type: 'comment.received', keyword: 'pricing' },
+      },
+    ],
+  },
+  {
+    session_id: crypto.randomUUID(),
+    conversation_id: crypto.randomUUID(),
+    automation_id: pricing.id,
+    name: pricing.draft_config.name,
+    revision: 1,
+    username: 'mia.chen',
+    status: 'waiting',
+    next: { kind: 'trigger', type: 'dm.received', containsEmail: true },
+    events: [
+      {
+        at: '2026-05-12T15:20:00Z',
+        type: 'comment.received',
+        status: 'matched',
+        step: 0,
+        rule: { kind: 'trigger', type: 'comment.received', keyword: 'pricing' },
+      },
+      { at: '2026-05-12T15:20:01Z', reply: 'Sent you a DM!', type: 'comment.send', status: 'accepted', step: 1 },
+      {
+        at: '2026-05-12T15:20:02Z',
+        reply: 'Hey! What’s the best email to send the trip pricing to?',
+        type: 'dm.send',
+        status: 'accepted',
+        step: 2,
+      },
+      {
+        at: '2026-05-12T15:20:15Z',
+        type: 'dm.received',
+        status: 'unmatched',
+        step: 3,
+        rule: { kind: 'trigger', type: 'dm.received', containsEmail: true },
+      },
+    ],
+  },
+  {
+    session_id: crypto.randomUUID(),
+    conversation_id: crypto.randomUUID(),
+    automation_id: giveaway.id,
+    name: 'Spring giveaway',
+    revision: 2,
+    username: 'alex.r',
+    status: 'completed',
+    next: null,
+    events: [
+      {
+        at: '2026-05-12T15:14:00Z',
+        type: 'comment.received',
+        status: 'matched',
+        step: 0,
+        rule: { kind: 'trigger', type: 'comment.received', keyword: 'bloom' },
+      },
+      {
+        at: '2026-05-12T15:14:01Z',
+        reply: 'You’re entered! Good luck 🌷',
+        type: 'comment.send',
+        status: 'accepted',
+        step: 1,
+      },
+    ],
+  },
+]
+
 const theme = getComputedStyle(document.documentElement)
 const groups = {
   'Entry points': [
@@ -270,6 +355,11 @@ const groups = {
       name: 'Automations',
       keywords: 'library cards workspace sidebar search filters profile switcher',
       content: <Console initial={sample} preview={{ save: mockSave }} />,
+    },
+    {
+      name: 'Test history',
+      keywords: 'conversation filter activity observability sandbox replies',
+      content: <TestHistory visible tenant={tenants[0]} examples={historyExamples} />,
     },
     {
       name: 'Profiles',
@@ -301,7 +391,7 @@ const groups = {
     },
     {
       name: 'Saved workflow',
-      keywords: 'simulation simulator preview card conversation instagram chat phone',
+      keywords: 'simulation simulator preview card conversation instagram sandbox chat phone',
       content: <Console initial={review} preview={{ save: mockSave, page: 'Editor', item: saved }} />,
     },
   ],
@@ -323,7 +413,7 @@ const groups = {
       name: 'Automation details',
       reset: true,
       keywords:
-        'AutomationDetails name color picker palette starts per follower limit unlimited reply window timeout days',
+        'AutomationDetails name color picker palette max conversations per person limit unlimited days to wait for a reply',
       content: <DetailsExample />,
     },
     {
@@ -367,6 +457,37 @@ const groups = {
       reset: true,
       keywords: 'StepInspector ReplyFields After DM received contains email toggle',
       content: <InspectorExample source={3} />,
+    },
+  ],
+  'Saved workflow components': [
+    {
+      name: 'Saved header',
+      keywords:
+        'SavedHeader version handle trigger summary max conversations per person reply timeout activation close edit',
+      content: (
+        <SavedHeader
+          automation={saved}
+          tenant={tenants[0]}
+          busy={false}
+          close={() => document.getElementById('automations')?.scrollIntoView()}
+          edit={() => document.getElementById('workflow-editor')?.scrollIntoView()}
+        />
+      ),
+    },
+    {
+      name: 'Conversation simulator',
+      reset: true,
+      keywords: 'Conversation simulation sandbox sample reply approve phone instagram post comments chat inbox',
+      content: (
+        <Conversation
+          example={() => {}}
+          tenant={tenants[0]}
+          items={review.automations}
+          item={saved}
+          busy={false}
+          approve={() => {}}
+        />
+      ),
     },
   ],
   'Workflow components': [

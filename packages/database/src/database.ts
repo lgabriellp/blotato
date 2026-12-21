@@ -3,6 +3,7 @@ import { newAutomation, updateAutomation } from '@bloatato/domain/review'
 import type { ColumnType, Generated, Kysely, Transaction as KyselyTransaction, Selectable } from 'kysely'
 import { readConfig, type StoredConfig, upgradeInput } from './legacy.ts'
 import { lockProfile, type RuntimeTables } from './runtime.ts'
+import { type SandboxEvent, type SandboxSession, sandboxTenant } from './sandbox.ts'
 
 export type Audit = { created_at: Generated<Date>; updated_at: Generated<Date> }
 type LifecycleDate = ColumnType<Date | null, string | null | undefined, string | null>
@@ -21,7 +22,13 @@ type Profile = Omit<Tenant, 'test'> &
     test: ColumnType<boolean, boolean | undefined, never>
     instagram_account_id: Generated<string | null>
   }
-type Tables = RuntimeTables & { tenants: Profile; automations: StoredAutomation }
+type Tables = RuntimeTables & {
+  tenants: Profile
+  automations: StoredAutomation
+  sandbox_sessions: SandboxSession
+  sandbox_events: SandboxEvent
+  sandbox_results: SandboxEvent & { outcome: RuntimeTables['interactions']['outcome'] }
+}
 export type Database = Kysely<Tables>
 export type Transaction = KyselyTransaction<Tables>
 
@@ -45,10 +52,16 @@ export async function readConsole(db: Database) {
   const tenants = await db
     .selectFrom('tenants')
     .select(['tenant_id', 'name', 'handle', 'test'])
+    .where('tenant_id', '!=', sandboxTenant)
     .orderBy('test')
     .orderBy('name')
     .execute()
-  const rows = await db.selectFrom('automations').selectAll().orderBy('id', 'desc').execute()
+  const rows = await db
+    .selectFrom('automations')
+    .selectAll()
+    .where('tenant_id', '!=', sandboxTenant)
+    .orderBy('id', 'desc')
+    .execute()
   return { tenants, automations: rows.map(asAutomation) }
 }
 
@@ -118,6 +131,7 @@ async function applyChange(db: Database, tenant_id: string, change: Change) {
 export async function commit(db: Database, input: unknown) {
   const change = validate(upgradeInput(input))
   const tenant_id = change.tenant_id ?? crypto.randomUUID()
+  if (tenant_id.toLowerCase() === sandboxTenant) throw new InputError('This profile is reserved for testing.')
   const automationId = await applyChange(db, tenant_id, change).catch((error: unknown) => {
     if (error instanceof Error && 'code' in error) {
       if (change.type === 'removeTenant' && (error.code === '23503' || error.code === '23001')) {

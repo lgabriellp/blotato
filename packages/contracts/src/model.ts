@@ -40,7 +40,7 @@ const defaultReplyDays = 7
 export const defaults: Config = {
   name: '',
   cover: 0,
-  maxStarts: null,
+  maxConversationsPerPerson: null,
   replyDays: defaultReplyDays,
   steps: [],
 }
@@ -66,7 +66,7 @@ function text(label: string, max = 500) {
 
 export const automationName = text('Automation name', 80)
 export const replyWindow = z.int().min(1).max(365)
-export const startLimit = z.int().positive().nullable()
+export const conversationLimit = z.int().positive().nullable()
 const handle = text('Instagram handle', 31)
   .transform((s) => s.replace(/^@/, '').toLowerCase())
   .pipe(
@@ -146,15 +146,46 @@ const stepsSchema = z.array(z.discriminatedUnion('kind', [triggerSchema, actionS
 })
 const configSchema = z.strictObject({
   name: automationName,
-  maxStarts: startLimit.default(null),
+  maxConversationsPerPerson: conversationLimit.default(null),
   replyDays: replyWindow.default(defaultReplyDays),
   cover: z.int().min(0, 'Choose a workflow color.').lt(workflowColors.length, 'Choose a workflow color.'),
   steps: stepsSchema,
 })
-const sampleSchema = z.object({ input: text('Test message'), replies: z.array(text('Follower reply')) })
+const sampleSchema = z.object({ input: text('Test message'), replies: z.array(text('Reply')) })
 const id = z.guid('Invalid ID.')
 const revision = z.int().positive('Invalid revision.')
 const key = { tenant_id: id, id, revision }
+
+export const sandboxMessage = z.strictObject({
+  tenant_id: id.toLowerCase(),
+  automation_id: id.toLowerCase(),
+  revision,
+  session_id: z.uuid().toLowerCase(),
+  event_id: z.uuid().toLowerCase(),
+  username: handle,
+  step_index: z.int().nonnegative(),
+  type: z.enum(triggerEvents),
+  text: text('Test message'),
+})
+export type SandboxMessage = z.infer<typeof sandboxMessage>
+export type TestConversation = {
+  automation_id: string
+  session_id: string
+  conversation_id: string | null
+  name: string
+  revision: number
+  username: string
+  status: string
+  next: Trigger | null
+  events: {
+    at: string
+    type: Step['type']
+    status: string
+    step: number
+    rule?: Trigger | null
+    reply?: string | null
+  }[]
+}
 
 const changeSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tenant'), tenant_id: id.optional(), name: text('Profile name', 60), handle }),
@@ -181,7 +212,7 @@ const changeSchema = z.discriminatedUnion('type', [
           return run
         }, sampleSchema),
       )
-      .length(1, 'Complete one simulation for this workflow.'),
+      .length(1, 'Complete one test conversation for this automation.'),
   }),
 ])
 

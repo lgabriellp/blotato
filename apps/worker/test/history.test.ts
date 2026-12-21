@@ -1,5 +1,5 @@
 import { commit } from '@bloatato/database'
-import { actions, ageHistoryCheck, executions, seedProfile, setAttempt } from '@bloatato/database/fixtures'
+import { actions, ageHistoryCheck, conversations, seedProfile, setAttempt } from '@bloatato/database/fixtures'
 import { openConsole } from '@bloatato/database/local'
 import { claimAction, finishAction, receiveEvent } from '@bloatato/database/runtime'
 import { type DeliveryLookup, instagramGraph } from '@bloatato/instagram'
@@ -40,7 +40,7 @@ function receive(tenant_id: string, input: Parameters<typeof receiveEvent>[1]) {
 }
 
 function actionKey(run: { tenant_id: string; id: string; step_index: number }) {
-  return { tenant_id: run.tenant_id, execution_id: run.id, step_index: run.step_index }
+  return { tenant_id: run.tenant_id, conversation_id: run.id, step_index: run.step_index }
 }
 async function enable(tenant_id: string, steps = [trigger, reply, dm, wait, link]) {
   const { automationId } = await commit(db, {
@@ -107,7 +107,7 @@ test('recovers a comment and a lost private reply from history, then routes the 
     'GET /v27.0/thread',
     'GET /v27.0/prompt',
   ])
-  const [waiting] = await executions(db, tenant_id)
+  const [waiting] = await conversations(db, tenant_id)
   expect(waiting).toMatchObject({ status: 'waiting', step_index: 3, expires_at: pending?.expires_at })
   const [resumed] = await receive(tenant_id, { ...message, replyTo: 'prompt' })
   expect(resumed).toMatchObject({ step_index: 4, id: run.id })
@@ -148,7 +148,7 @@ test('rechecks missing, ambiguous or inaccessible history without sending again 
   }
   expect(lookups).toHaveLength(4)
   expect(lookups[0]).toEqual({ type: 'dm.send', contactId: message.contactId, text: dm.text, attemptedAt: stale })
-  expect(await executions(db, tenant_id)).toMatchObject([{ status: 'completed' }])
+  expect(await conversations(db, tenant_id)).toMatchObject([{ status: 'completed' }])
 })
 
 test('history results cannot advance cancelled work, race a receipt or advance twice', async ({ tenant }) => {
@@ -174,7 +174,7 @@ test('history results cannot advance cancelled work, race a receipt or advance t
     if (race === 'workers') checks.push(reconcileDeliveries(db, client))
     const results = (await Promise.all(checks)).flat()
     expect(results).toHaveLength(advances)
-    const records = (await actions(db, tenant_id)).filter((action) => action.execution_id === run.id)
+    const records = (await actions(db, tenant_id)).filter((action) => action.conversation_id === run.id)
     expect(records).toHaveLength(count)
     expect(records[0].result_id).toBe(receipt)
   }

@@ -119,7 +119,7 @@ hash configured the endpoint is disabled. Live and missing tenants return 404.
 The worker expires overdue waits and drains that tenant's inbox and outbox,
 including any follow-up work. It returns 202 while delayed, leased or remaining
 jobs exist. The script retries until it gets 200 with zero pending jobs or
-the 100-second budget expires. Waiting for a follower is an idle state.
+the 100-second budget expires. Waiting for a person is an idle state.
 Checks never enqueue synthetic conversations or contact Meta. A failed
 check fails the release job. Restore affected Worker versions manually
 and keep the committed migration.

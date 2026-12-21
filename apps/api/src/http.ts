@@ -1,9 +1,17 @@
 import { Buffer } from 'node:buffer'
-import { createHash, timingSafeEqual } from 'node:crypto'
-import { InputError } from '@bloatato/contracts'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { InputError, type SandboxMessage, sandboxMessage } from '@bloatato/contracts'
 import { log, type Settings } from '@bloatato/contracts/settings'
 import { commit, type Database, readConsole } from '@bloatato/database'
 import { enqueueEvents, queuesReady } from '@bloatato/database/queue'
+import {
+  enqueueTest,
+  prepareTest,
+  sandboxAccount,
+  sandboxTenant,
+  testHistory,
+  testResult,
+} from '@bloatato/database/sandbox'
 import { instagramEvents } from '@bloatato/instagram'
 import { Hono } from 'hono'
 import { z } from 'zod'
@@ -25,7 +33,7 @@ api.onError((_error, c) => {
   return c.body(null, 500)
 })
 
-api.on('ALL', ['/console', '/test-tenants/:id/drain'], (c, next) => {
+api.on('ALL', ['/console', '/sandbox', '/test-tenants/:id/drain'], (c, next) => {
   if (c.env.consoleAllowed) return next()
   return c.notFound()
 })
@@ -46,11 +54,73 @@ api.all('/health', (c) => {
   return c.body(null, 405, { Allow: 'GET' })
 })
 
-api.on('ALL', ['/console', '/instagram'], (c, next) => {
+api.on('ALL', ['/console', '/sandbox', '/instagram'], (c, next) => {
   if (c.req.method === 'GET' || c.req.method === 'POST') return next()
   return c.body(null, 405, { Allow: 'GET, POST' })
 })
 api.all('/instagram', (c) => webhook(c.req.raw, c.env.settings, c.env.withDatabase, c.env.wake))
+
+api.get('/sandbox', async (c) => {
+  const query = z
+    .object({ tenant_id: z.guid(), session_id: z.uuid().optional(), conversation_id: z.uuid().optional() })
+    .safeParse(c.req.query())
+  if (!query.success) return c.body(null, 400)
+  const { tenant_id, session_id, conversation_id } = query.data
+  return c.json(await c.env.withConsole((db) => testHistory(db, tenant_id, session_id, conversation_id)), 200, {
+    'Cache-Control': 'no-store',
+  })
+})
+
+function testPayload({ session_id, event_id, type, text }: SandboxMessage) {
+  const id = sandboxAccount
+  const from = { id: session_id }
+  if (type === 'comment.received')
+    return { id, changes: [{ field: 'comments', value: { id: event_id, from, media: { id: 'sandbox-post' }, text } }] }
+  return {
+    id,
+    messaging: [{ sender: from, recipient: { id }, timestamp: Date.now(), message: { mid: event_id, text } }],
+  }
+}
+
+api.post('/sandbox', async (c) => {
+  if (c.req.header('content-type')?.split(';')[0] !== 'application/json') return c.body(null, 415)
+  const parsed = sandboxMessage.safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) return c.json({ error: 'Check the test message and try again.' }, 400)
+  const message = parsed.data
+  try {
+    await c.env.withConsole((db) => prepareTest(db, message))
+    // Exercise the signed webhook handler with a one-use key and a test-only queue destination.
+    const secret = crypto.randomUUID()
+    const body = JSON.stringify({ object: 'instagram', entry: [testPayload(message)] })
+    const signature = createHmac('sha256', secret).update(body).digest('hex')
+    const request = new Request(new URL('/api/instagram', c.req.url), {
+      method: 'POST',
+      body,
+      headers: { 'X-Hub-Signature-256': `sha256=${signature}` },
+    })
+    const accepted = await webhook(
+      request,
+      { INSTAGRAM_APP_SECRET: secret, INSTAGRAM_VERIFY_TOKEN: secret },
+      c.env.withDatabase,
+      () => {},
+      enqueueTest,
+    )
+    if (!accepted.ok) return c.body(null, 502)
+    const drained = await c.env.drain(sandboxTenant)
+    if (!drained.ok) return c.body(null, 503)
+    const result = await c.env.withConsole(async (db) => {
+      const outcome = await testResult(db, message)
+      if (!outcome) return
+      const [test] = await testHistory(db, message.tenant_id, message.session_id)
+      return { ...outcome, test }
+    })
+    if (!result) return c.json({ error: 'Your test is still processing. Try again.' }, 503)
+    return c.json(result)
+  } catch (error) {
+    if (error instanceof InputError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
 
 api.get('/console', async (c) => {
   return c.json(await c.env.withConsole(readConsole), 200, { 'Cache-Control': 'no-store' })
@@ -99,7 +169,13 @@ function parseEvents(raw: ArrayBuffer) {
   }
 }
 
-export async function webhook(request: Request, env: Settings, withDatabase: WithDatabase, wake: () => void) {
+export async function webhook(
+  request: Request,
+  env: Settings,
+  withDatabase: WithDatabase,
+  wake: () => void,
+  enqueue = enqueueEvents,
+) {
   // Without both Meta secrets the integration is off: the endpoint does not exist.
   if (!env.INSTAGRAM_VERIFY_TOKEN || !env.INSTAGRAM_APP_SECRET) {
     log('instagram.disabled')
@@ -122,7 +198,7 @@ export async function webhook(request: Request, env: Settings, withDatabase: Wit
   const events = parseEvents(raw)
   if (!events) return new Response(null, { status: 400 })
   if (!events.length) return new Response('OK')
-  const count = await withDatabase((db) => enqueueEvents(db, events))
+  const count = await withDatabase((db) => enqueue(db, events))
   log('webhook.enqueued', { count })
   if (count) wake()
   return new Response('OK')

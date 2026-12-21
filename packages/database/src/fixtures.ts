@@ -19,7 +19,11 @@ export async function smokeSession() {
   try {
     await pglite.exec('create role api; create role console; create role worker')
     await migratePostgres(query, true)
-    const profile = await db.selectFrom('tenants').selectAll().where('test', '=', true).executeTakeFirstOrThrow()
+    const profile = await db
+      .selectFrom('tenants')
+      .selectAll()
+      .where('instagram_account_id', '=', 'test:smoke')
+      .executeTakeFirstOrThrow()
     return {
       db,
       profile,
@@ -50,8 +54,8 @@ export function actions(db: Database, tenant_id: string) {
   return db.selectFrom('actions').selectAll().where('tenant_id', '=', tenant_id).orderBy('step_index').execute()
 }
 
-export function executions(db: Database, tenant_id: string) {
-  return db.selectFrom('executions').selectAll().where('tenant_id', '=', tenant_id).execute()
+export function conversations(db: Database, tenant_id: string) {
+  return db.selectFrom('conversations').selectAll().where('tenant_id', '=', tenant_id).execute()
 }
 
 export function interactions(db: Database, tenant_id: string) {
@@ -81,9 +85,9 @@ export function ageHistoryCheck(db: Database, tenant_id: string, step: number) {
     .execute()
 }
 
-export function expireExecutions(db: Database, tenant_id: string) {
+export function expireConversations(db: Database, tenant_id: string) {
   return db
-    .updateTable('executions')
+    .updateTable('conversations')
     .set({ expires_at: new Date(0) })
     .where('tenant_id', '=', tenant_id)
     .execute()

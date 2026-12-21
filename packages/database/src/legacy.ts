@@ -141,7 +141,7 @@ export function readConfig(config: StoredConfig): LoadedConfig {
     return {
       ...config,
       replyDays: config.replyDays ?? defaults.replyDays,
-      maxStarts: config.maxStarts ?? defaults.maxStarts,
+      maxConversationsPerPerson: config.maxConversationsPerPerson ?? defaults.maxConversationsPerPerson,
     }
   const { name, cover } = config
   const sequences = legacyFlows(config).flatMap(paths)

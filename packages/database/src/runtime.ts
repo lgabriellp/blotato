@@ -1,18 +1,20 @@
 import { InputError, type Step, validateConfig } from '@bloatato/contracts'
-import { advance } from '@bloatato/domain/execution'
+import { advance } from '@bloatato/domain/conversation'
 import { type HistoryResult, type InstagramEvent, sendWindowMs } from '@bloatato/instagram'
 import { type Generated, Transaction as KyselyTransaction, type NotNull, type Selectable, sql } from 'kysely'
 import type { Audit, Database, Transaction } from './database.ts'
 import { readConfig } from './legacy.ts'
 import { type InboxContext, publish } from './queue.ts'
+import { sandboxTenant } from './sandbox.ts'
 
 const maxRetries = 3
 const deadline = sql<Date>`statement_timestamp() + make_interval(days => reply_days)`
-type Execution = Audit & {
+type Conversation = Audit & {
   finished_at: Generated<Date | null>
   tenant_id: string
   id: string
   automation_id: string
+  sandbox_session_id: Generated<string | null>
   automation_revision: number | null
   reply_days: Generated<number>
   contact_id: string
@@ -24,34 +26,39 @@ type Execution = Audit & {
   status: 'running' | 'waiting' | 'completed' | 'expired' | 'failed' | 'cancelled'
   expires_at: Date | null
 }
-type Run = Selectable<Execution>
+type Run = Selectable<Conversation>
 type ActionRecord = Audit & {
   history_checked_at: Generated<Date | null>
   history_status: Generated<HistoryResult['status'] | 'unavailable' | null>
   retried_at: Generated<Date | null>
   attempted_at: Generated<Date | null>
   tenant_id: string
-  execution_id: string
+  conversation_id: string
   step_index: number
   status: 'pending' | 'sending' | 'accepted' | 'unknown' | 'failed' | 'cancelled'
   attempts: number
   result_id: string | null
 }
+type Outcome = 'matched' | 'unmatched' | 'denied' | 'deferred' | 'ignored'
+type Denial = 'conversation_active' | 'conversation_limit'
 export type RuntimeTables = {
   dead_letters: ActionKey & Audit & { attempts: number; reason: string; resolved_at: Generated<Date | null> }
-  executions: Execution
+  conversations: Conversation
   actions: ActionRecord
   interactions: Audit &
     Pick<Run, 'tenant_id' | 'event_type' | 'event_id'> & {
       occurred_at: Date | null
       contact_id: Generated<string | null>
-      denied_reason: Generated<'conversation_active' | 'start_limit' | null>
+      conversation_id: Generated<string | null>
+      step_index: Generated<number | null>
+      outcome: Generated<Outcome | null>
+      denied_reason: Generated<Denial | null>
     }
 }
 
 export async function expireWaits(db: Database, tenant_id?: string, contact?: string, trx?: Transaction) {
   let expired = (trx ?? db)
-    .updateTable('executions')
+    .updateTable('conversations')
     .set({ status: 'expired', expires_at: null })
     .where('status', 'in', ['running', 'waiting'])
     .where('expires_at', '<=', sql<Date>`statement_timestamp()`)
@@ -80,7 +87,7 @@ export async function linkInstagramAccount(db: Database, tenant_id: string, acco
   if (!result.numUpdatedRows) throw new InputError('Profile is missing or already linked to another account.')
 }
 
-// Administrative changes take an exclusive profile lock. Routing shares it across followers.
+// Administrative changes take an exclusive profile lock. Routing shares it across contacts.
 export async function lockProfile(db: Database, tenant_id: string, trx?: Transaction) {
   const profile = await (trx ?? db)
     .selectFrom('tenants')
@@ -92,7 +99,7 @@ export async function lockProfile(db: Database, tenant_id: string, trx?: Transac
   return profile?.instagram_account_id
 }
 
-async function lockFollower(db: Database, tenant_id: string, contact: string, trx?: Transaction) {
+async function lockContact(db: Database, tenant_id: string, contact: string, trx?: Transaction) {
   await sql`select pg_advisory_xact_lock(hashtextextended(${`${tenant_id}:${contact}`},0))`.execute(trx ?? db)
   await expireWaits(db, tenant_id, contact, trx)
 }
@@ -104,13 +111,13 @@ async function lockAction(db: Database, key: ActionKey, trx?: Transaction) {
     .forShare()
     .executeTakeFirst()
   const owner = await (trx ?? db)
-    .selectFrom('executions')
+    .selectFrom('conversations')
     .select('contact_id')
     .where('tenant_id', '=', key.tenant_id)
-    .where('id', '=', key.execution_id)
+    .where('id', '=', key.conversation_id)
     .executeTakeFirst()
   if (!owner) return
-  await lockFollower(db, key.tenant_id, owner.contact_id, trx)
+  await lockContact(db, key.tenant_id, owner.contact_id, trx)
   return profile?.instagram_account_id
 }
 
@@ -126,7 +133,7 @@ async function enqueue(db: Database, run: Run, trx?: Transaction) {
     .insertInto('actions')
     .values({
       tenant_id: run.tenant_id,
-      execution_id: run.id,
+      conversation_id: run.id,
       step_index: run.step_index,
       status: 'pending',
       attempts: 0,
@@ -138,7 +145,7 @@ async function enqueue(db: Database, run: Run, trx?: Transaction) {
     'outbox',
     {
       tenant_id: run.tenant_id,
-      execution_id: run.id,
+      conversation_id: run.id,
       step_index: run.step_index,
       attempts: 0,
     },
@@ -149,7 +156,7 @@ async function enqueue(db: Database, run: Run, trx?: Transaction) {
 
 function conversation(db: Database, tenant: string, contact: string, trx?: Transaction) {
   return (trx ?? db)
-    .selectFrom('executions')
+    .selectFrom('conversations')
     .selectAll()
     .where('tenant_id', '=', tenant)
     .where('contact_id', '=', contact)
@@ -171,7 +178,7 @@ async function move(
     return { status: 'waiting', expires_at: deadline } as const
   }
   const updated = await (trx ?? db)
-    .updateTable('executions')
+    .updateTable('conversations')
     .set({
       step_index,
       last_comment_id: options.commentId,
@@ -228,7 +235,7 @@ export async function receiveEvent(
       if (queued && queued.tenant_id !== profile?.tenant_id) return []
       if (!profile) throw new InputError('Instagram account is not linked to a profile.')
       const { tenant_id } = profile
-      await lockFollower(db, tenant_id, event.contactId, trx)
+      await lockContact(db, tenant_id, event.contactId, trx)
       const key = { tenant_id, event_type: event.type, event_id: event.eventId }
       const inserted = await trx
         .insertInto('interactions')
@@ -240,12 +247,31 @@ export async function receiveEvent(
         .onConflict((c) => c.doNothing())
         .returning('event_id')
         .executeTakeFirst()
-      if (!inserted && !queued?.prompt) return []
+      if (!inserted) {
+        if (!queued?.prompt) return []
+        const pending = await trx
+          .selectFrom('interactions')
+          .select('event_id')
+          .where('tenant_id', '=', tenant_id)
+          .where('event_type', '=', event.type)
+          .where('event_id', '=', event.eventId)
+          .where('contact_id', '=', event.contactId)
+          .where('outcome', '=', 'deferred')
+          .where('conversation_id', '=', queued.prompt.conversation_id)
+          .where('step_index', '=', queued.prompt.step_index + 1)
+          .executeTakeFirst()
+        if (!pending) return []
+      }
 
-      async function deny(reason: 'conversation_active' | 'start_limit'): Promise<Run[]> {
+      async function record(
+        outcome: Outcome,
+        step_index?: number,
+        conversation_id?: string,
+        denied_reason?: Denial,
+      ): Promise<Run[]> {
         await trx
           .updateTable('interactions')
-          .set({ denied_reason: reason })
+          .set({ outcome, step_index, conversation_id, denied_reason })
           .where('tenant_id', '=', tenant_id)
           .where('event_type', '=', event.type)
           .where('event_id', '=', event.eventId)
@@ -254,24 +280,25 @@ export async function receiveEvent(
       }
 
       const current = await conversation(db, tenant_id, event.contactId, trx).executeTakeFirst()
-      if (queued?.active_id && queued.active_id !== current?.id) return deny('conversation_active')
-      if (queued?.prompt && current?.id !== queued.prompt.execution_id) return []
+      if (queued?.active_conversation_id && queued.active_conversation_id !== current?.id)
+        return record('denied', undefined, undefined, 'conversation_active')
+      if (queued?.prompt && current?.id !== queued.prompt.conversation_id) return record('ignored')
       if (current) {
         const { sending, promptIndex, delay } = replyPrompt(current)
-        if (queued?.prompt && promptIndex !== queued.prompt.step_index) return []
+        if (queued?.prompt && promptIndex !== queued.prompt.step_index) return record('ignored')
         if (!current.expires_at || current.steps[promptIndex + 1]?.type !== event.type)
-          return deny('conversation_active')
+          return record('denied', undefined, current.id, 'conversation_active')
         const replyTo = event.type === 'dm.received' && event.replyTo
-        if (replyTo && current.steps[promptIndex].type !== 'dm.send') return []
+        if (replyTo && current.steps[promptIndex].type !== 'dm.send') return record('ignored')
         const prompt = await trx
           .selectFrom('actions')
           .select(['result_id', 'attempted_at', 'retried_at'])
           .where('tenant_id', '=', tenant_id)
-          .where('execution_id', '=', current.id)
+          .where('conversation_id', '=', current.id)
           .where('step_index', '=', promptIndex)
           .executeTakeFirst()
         const sent = prompt?.retried_at ?? prompt?.attempted_at
-        if (sent && event.occurredAt !== null && event.occurredAt < sent.getTime()) return []
+        if (sent && event.occurredAt !== null && event.occurredAt < sent.getTime()) return record('ignored')
         // A queued reply can only resume this prompt, even if the conversation ends before redelivery.
         if (queued && (sending || (replyTo && !prompt?.result_id))) {
           await publish(
@@ -280,21 +307,23 @@ export async function receiveEvent(
             {
               tenant_id,
               event,
-              prompt: { execution_id: current.id, step_index: promptIndex },
+              prompt: { conversation_id: current.id, step_index: promptIndex },
             },
             delay,
             trx,
           )
-          return []
+          return record('deferred', promptIndex + 1, current.id)
         }
         if (sending) throw new Error('Prompt delivery is unresolved. Defer this event.')
         if (replyTo) {
           if (!prompt?.result_id) throw new Error('Missing legacy prompt receipt. Defer this event for reconciliation.')
-          if (replyTo !== prompt.result_id) return []
+          if (replyTo !== prompt.result_id) return record('ignored')
         }
-        if (!replyTo && !sent && event.occurredAt !== null && event.occurredAt < current.updated_at.getTime()) return []
+        if (!replyTo && !sent && event.occurredAt !== null && event.occurredAt < current.updated_at.getTime())
+          return record('ignored')
         const step_index = advance(current.steps, current.step_index, event)
-        if (step_index === current.step_index) return []
+        if (step_index === current.step_index) return record('unmatched', current.step_index, current.id)
+        await record('matched', current.step_index, current.id)
         return [await move(db, current, step_index, replyContext(event), trx)]
       }
 
@@ -303,16 +332,17 @@ export async function receiveEvent(
         event.replyTo &&
         (await trx
           .selectFrom('actions')
-          .select('execution_id')
+          .select('conversation_id')
           .where('tenant_id', '=', tenant_id)
           .where('result_id', '=', event.replyTo)
           .executeTakeFirst())
       )
-        return []
+        return record('ignored')
 
       const enabled = await trx
         .selectFrom('automations')
         .select(['id', 'active_revision', 'active_config'])
+        .$if(tenant_id === sandboxTenant, (q) => q.where('id', '=', event.contactId))
         .where('tenant_id', '=', tenant_id)
         .where('active_config', 'is not', null)
         .$narrowType<{ active_config: NotNull }>()
@@ -323,25 +353,29 @@ export async function receiveEvent(
       for (const item of enabled) {
         const config = readConfig(item.active_config)
         if (config.repair) continue
-        const { steps, maxStarts, replyDays } = validateConfig(config)
+        const { steps, maxConversationsPerPerson, replyDays } = validateConfig(config)
         const step_index = advance(steps, 0, event)
         if (!step_index) continue
-        // Holding the follower lock makes this check and the new start atomic across revisions.
-        if (maxStarts !== null) {
-          const starts = await trx
-            .selectFrom('executions')
+        // Holding the contact lock makes this check and the new start atomic across revisions.
+        if (maxConversationsPerPerson !== null) {
+          const count = await trx
+            .selectFrom('conversations')
             .select((eb) => eb.fn.countAll().as('total'))
             .where('tenant_id', '=', tenant_id)
             .where('contact_id', '=', event.contactId)
             .where('automation_id', '=', item.id)
             .executeTakeFirstOrThrow()
-          if (Number(starts.total) >= maxStarts) return deny('start_limit')
+          if (Number(count.total) >= maxConversationsPerPerson)
+            return record('denied', 0, undefined, 'conversation_limit')
         }
+        let sandboxSession: string | null = null
+        if (tenant_id === sandboxTenant) sandboxSession = item.id
         const run = await trx
-          .insertInto('executions')
+          .insertInto('conversations')
           .values({
             ...key,
             id: crypto.randomUUID(),
+            sandbox_session_id: sandboxSession,
             automation_id: item.id,
             automation_revision: item.active_revision,
             contact_id: event.contactId,
@@ -353,26 +387,27 @@ export async function receiveEvent(
           })
           .returningAll()
           .executeTakeFirstOrThrow()
+        await record('matched', 0, run.id)
         await enqueue(db, run, trx)
         return [run]
       }
-      return []
+      return record('unmatched', 0)
     },
     transaction,
   )
 }
 
-type ActionKey = Pick<ActionRecord, 'tenant_id' | 'execution_id' | 'step_index'>
+type ActionKey = Pick<ActionRecord, 'tenant_id' | 'conversation_id' | 'step_index'>
 
 // Only a verified delivery record can establish which prompt an old reply belongs to.
 export async function restorePromptReceipt(db: Database, key: ActionKey, result_id: string) {
   return atomic(db, async (trx) => {
     const accountId = await lockAction(db, key, trx)
     const run = await trx
-      .selectFrom('executions')
+      .selectFrom('conversations')
       .select('steps')
       .where('tenant_id', '=', key.tenant_id)
-      .where('id', '=', key.execution_id)
+      .where('id', '=', key.conversation_id)
       .where('step_index', '=', key.step_index + 1)
       .where('status', '=', 'waiting')
       .executeTakeFirst()
@@ -383,7 +418,7 @@ export async function restorePromptReceipt(db: Database, key: ActionKey, result_
       .insertInto('actions')
       .values({
         tenant_id: key.tenant_id,
-        execution_id: key.execution_id,
+        conversation_id: key.conversation_id,
         step_index: key.step_index,
         status: 'accepted',
         result_id,
@@ -395,10 +430,10 @@ export async function restorePromptReceipt(db: Database, key: ActionKey, result_
 
 function pendingRun(db: Database, key: ActionKey, trx?: Transaction) {
   return (trx ?? db)
-    .selectFrom('executions')
+    .selectFrom('conversations')
     .selectAll()
     .where('tenant_id', '=', key.tenant_id)
-    .where('id', '=', key.execution_id)
+    .where('id', '=', key.conversation_id)
     .where('step_index', '=', key.step_index)
     .where('status', '=', 'running')
     .executeTakeFirst()
@@ -423,7 +458,7 @@ export async function claimAction(db: Database, key: ActionKey & { attempts?: nu
           retried_at: sql`case when attempts > 0 then statement_timestamp() end`,
         })
         .where('tenant_id', '=', run.tenant_id)
-        .where('execution_id', '=', run.id)
+        .where('conversation_id', '=', run.id)
         .where('step_index', '=', run.step_index)
         .where('status', '=', 'pending')
         .where('attempts', '<=', maxRetries)
@@ -433,7 +468,7 @@ export async function claimAction(db: Database, key: ActionKey & { attempts?: nu
       if (!claimed) return
       if (prompt)
         await trx
-          .updateTable('executions')
+          .updateTable('conversations')
           .set({ expires_at: deadline })
           .where('tenant_id', '=', run.tenant_id)
           .where('id', '=', run.id)
@@ -457,7 +492,7 @@ function deliveryResult(result: Result, attempts: number) {
   return { status: 'failed', result_id: null } as const
 }
 
-function executionStatus(status: ActionRecord['status']) {
+function conversationStatus(status: ActionRecord['status']) {
   if (status === 'failed') return 'failed'
   return 'running'
 }
@@ -481,7 +516,7 @@ export async function finishAction(
         .updateTable('actions')
         .set({ status, result_id })
         .where('tenant_id', '=', run.tenant_id)
-        .where('execution_id', '=', run.id)
+        .where('conversation_id', '=', run.id)
         .where('step_index', '=', run.step_index)
         .where('status', '=', 'sending')
         .where('attempts', '=', claim.attempts)
@@ -491,8 +526,8 @@ export async function finishAction(
       if (result_id)
         return move(db, run, advance(run.steps, run.step_index, { type: step.type, resultId: result_id }), {}, trx)
       if (status === 'unknown') return run
-      const { tenant_id, execution_id, step_index, attempts } = claim
-      const action = { tenant_id, execution_id, step_index, attempts }
+      const { tenant_id, conversation_id, step_index, attempts } = claim
+      const action = { tenant_id, conversation_id, step_index, attempts }
       if (status === 'pending') {
         const base = 2 ** attempts
         await publish(db, 'outbox', action, base + Math.floor(Math.random() * base), trx)
@@ -504,8 +539,8 @@ export async function finishAction(
           .execute()
       }
       return trx
-        .updateTable('executions')
-        .set({ status: executionStatus(status), expires_at: null })
+        .updateTable('conversations')
+        .set({ status: conversationStatus(status), expires_at: null })
         .where('tenant_id', '=', run.tenant_id)
         .where('id', '=', run.id)
         .returningAll()
@@ -527,10 +562,10 @@ export async function deliveryCandidates(db: Database, accountId: string) {
   await expireWaits(db, tenant_id)
   return db
     .selectFrom('actions as a')
-    .innerJoin('executions as e', (join) =>
+    .innerJoin('conversations as e', (join) =>
       join
         .onRef('e.tenant_id', '=', 'a.tenant_id')
-        .onRef('e.id', '=', 'a.execution_id')
+        .onRef('e.id', '=', 'a.conversation_id')
         .onRef('e.step_index', '=', 'a.step_index'),
     )
     .selectAll('a')
@@ -555,7 +590,7 @@ export async function recordDeliveryHistory(
   candidate: Awaited<ReturnType<typeof deliveryCandidates>>[number],
   observation: HistoryResult | { status: 'unavailable' },
 ) {
-  const { tenant_id, execution_id, step_index, attempts } = candidate
+  const { tenant_id, conversation_id, step_index, attempts } = candidate
   return db.transaction().execute(async (trx) => {
     if ((await lockAction(db, candidate, trx)) !== accountId) return
     const run = await pendingRun(db, candidate, trx)
@@ -565,7 +600,7 @@ export async function recordDeliveryHistory(
       if (observation.status !== 'matched') return { ...unresolved, history_status: observation.status }
       const used = await trx
         .selectFrom('actions')
-        .select('execution_id')
+        .select('conversation_id')
         .where('tenant_id', '=', tenant_id)
         .where('result_id', '=', observation.resultId)
         .executeTakeFirst()
@@ -580,7 +615,7 @@ export async function recordDeliveryHistory(
         history_checked_at: sql`statement_timestamp()`,
       })
       .where('tenant_id', '=', tenant_id)
-      .where('execution_id', '=', execution_id)
+      .where('conversation_id', '=', conversation_id)
       .where('step_index', '=', step_index)
       .where('attempts', '=', attempts)
       .where('status', '=', candidate.status)

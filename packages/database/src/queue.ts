@@ -4,13 +4,13 @@ import type { Database, Transaction } from './database.ts'
 
 export type InboxContext = {
   tenant_id: string
-  active_id?: string
-  prompt?: { execution_id: string; step_index: number }
+  active_conversation_id?: string
+  prompt?: { conversation_id: string; step_index: number }
 }
 
 type Entry = {
   inbox: InboxContext & { event: InstagramEvent }
-  outbox: { tenant_id: string; execution_id: string; step_index: number; attempts: number }
+  outbox: { tenant_id: string; conversation_id: string; step_index: number; attempts: number }
 }
 type Queue = keyof Entry
 
@@ -70,14 +70,14 @@ export function enqueueEvents(db: Database, events: InstagramEvent[]) {
       if (!tenant_id) continue
       // Preserve ownership if a queue delay outlasts this conversation.
       const active = await trx
-        .selectFrom('executions')
+        .selectFrom('conversations')
         .select('id')
         .where('tenant_id', '=', tenant_id)
         .where('contact_id', '=', event.contactId)
         .where('finished_at', 'is', null)
         .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', sql<Date>`statement_timestamp()`)]))
         .executeTakeFirst()
-      await publish(db, 'inbox', { tenant_id, event, active_id: active?.id }, 0, trx)
+      await publish(db, 'inbox', { tenant_id, event, active_conversation_id: active?.id }, 0, trx)
       accepted++
     }
     return accepted
