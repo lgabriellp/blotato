@@ -1,0 +1,35 @@
+{
+  "name": "@bloatato/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node src/server.ts",
+    "start": "node src/server.ts",
+    "admin": "node admin.mjs",
+    "build": "tsc --noEmit",
+    "build:edge": "node ../../scripts/build-edge.mjs api",
+    "check:edge": "node --run build:edge && cd .edge && cf deploy --dry-run",
+    "deploy:edge": "node --run build:edge && cd .edge && cf deploy --no-provision",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bloatato/contracts": "workspace:*",
+    "@bloatato/database": "workspace:*",
+    "@bloatato/instagram": "workspace:*",
+    "@bloatato/worker": "workspace:*",
+    "kysely": "0.29.9",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@bloatato/testing": "workspace:*",
+    "@electric-sql/pglite": "0.3.15",
+    "@types/node": "24.10.1",
+    "@types/pg": "8.23.1",
+    "cf": "1.2.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12",
+    "wrangler": "4.173.1"
+  }
+}

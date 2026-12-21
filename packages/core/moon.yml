@@ -1,6 +1,0 @@
-tasks:
-  test:
-    command: 'node --run test'
-    inputs:
-      - '**/*'
-      - '/pnpm-lock.yaml'

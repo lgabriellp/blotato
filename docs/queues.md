@@ -11,9 +11,9 @@ is slow. Both share the database's capacity.
   `tenant_id`, `execution_id`, `step_index` and the prior attempt count. Enqueue it in the same
   transaction that creates the pending action.
 
-The [migration](../apps/web/lib/migrate.ts) installs the
+The [migration](../packages/database/src/migrate.ts) installs the
 [PGMQ 1.13.1 SQL distribution](https://github.com/pgmq/pgmq/blob/v1.13.1/pgmq-extension/sql/pgmq.sql)
-when PGMQ is absent. The SQL and its [license](../apps/web/vendor/pgmq/LICENSE)
+when PGMQ is absent. The SQL and its [license](../packages/database/vendor/pgmq/LICENSE)
 are bundled for offline PGlite tests and PostgreSQL installations. Upgrades
 require an explicit migration. The application tables own deduplication,
 attempt counts and delivery status across redeliveries.
@@ -62,7 +62,7 @@ immutable step sequence and one pending step. The worker must supply the expecte
 `step_index` on completion. Only a successful update permits scheduling the next
 step. A pending trigger waits for input without scheduling a send.
 
-The [queue workers](../apps/web/lib/jobs.ts) use these transactions.
+The [queue workers](../apps/worker/src/jobs.ts) use these transactions.
 
 1. The inbox worker reads a message, inserts its unique interaction key, advances
    the execution, enqueues the action ID, and deletes the inbox message in one

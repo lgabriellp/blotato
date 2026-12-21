@@ -211,15 +211,26 @@ The [matching rules](../README.md#recovering-interrupted-sends) require the corr
 
 | Evidence | Result |
 | --- | --- |
-| [Instagram history tests](../packages/core/test/history.test.ts) | Four passed. Covered paginated replies, wrong authors and recipients, time and text mismatches, duplicate matches and truncated history. |
-| [Execution tests](../apps/web/test/studio.test.ts) | Three focused tests passed. Covered DEL-08 and DEL-11 through DEL-13 with PGlite and simulated Instagram responses. |
+| [Instagram history tests](../packages/instagram/test/history.test.ts) | Four passed. Covered paginated replies, wrong authors and recipients, time and text mismatches, duplicate matches and truncated history. |
+| [Execution tests](../packages/database/test/console.test.ts) | Three focused tests passed. Covered DEL-08 and DEL-11 through DEL-13 with PGlite and simulated Instagram responses. |
+| [Queue tests](../apps/api/test/queues.test.ts) | All 18 passed locally. The PostgreSQL 18 run exercised 17 cases with PGMQ and a connection pool. DEL-05 always closes and reopens an on-disk PGlite database after the fake accepts a public reply. |
 | Separate restart check | Reopened a saved `sending` DM with mocked Instagram history. The startup worker made three GET requests, recovered the message ID and completed the execution with one send attempt. |
 
-Run the seven automated checks from the repository root with dependencies installed.
+The [Instagram fake](../packages/testing/src/fake-instagram.ts) stores accepted sends separately from the worker database. It builds comment and DM history from those records. The tests compare recovered IDs and delivery counts, simulate unavailable and delayed history, and verify that two identical DMs leave the action unresolved. Tests move timestamps and queue visibility forward or back to exercise timeouts without sleeping.
+
+Run the automated checks from the repository root with dependencies installed.
 
 ```sh
-(cd packages/core && node --run test -- test/history.test.ts)
-(cd apps/web && node --run test -- test/studio.test.ts -t 'recovers a comment|rechecks missing|history results')
+(cd packages/instagram && node --run test -- test/history.test.ts)
+(cd packages/database && node --run test -- test/console.test.ts -t 'recovers a comment|rechecks missing|history results')
+(cd apps/api && node --run test -- test/queues.test.ts)
+```
+
+To exercise competing PostgreSQL sessions, set `TEST_POSTGRES_URL` to an empty disposable database. The migration installs the bundled PGMQ functions. The tests leave profiles and queue records in that database. With the variable unset, the queue suite uses PGlite.
+
+```sh
+(cd apps/api && DATABASE_URL="${TEST_POSTGRES_URL:?Set a disposable database URL}" node --run admin -- migrate &&
+  TEST_POSTGRES_URL="$TEST_POSTGRES_URL" node --run test -- test/queues.test.ts)
 ```
 
 **Live Instagram validation remains open.** On a controlled test account, repeat DEL-11 and DEL-08 with a public reply, private prompt and follow-up DM. Interrupt processing after Instagram accepts each send and before the receipt is saved. Compare each recovered `result_id` with the original Instagram ID, verify one visible copy and one send attempt, and confirm that recovery issued only GET requests. Record the outcome for each send type before marking live validation complete.

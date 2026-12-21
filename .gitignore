@@ -7,7 +7,7 @@ node_modules/
 .DS_Store
 .next/
 next-env.d.ts
-apps/web/.data/
+.data/
 *.tsbuildinfo
 .wrangler/
 .edge/

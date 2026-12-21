@@ -1,0 +1,14 @@
+tasks:
+  test:
+    command: 'node --run test'
+    inputs:
+      - 'src/**/*'
+      - 'test/**/*'
+      - 'package.json'
+      - '/pnpm-lock.yaml'
+      - '/packages/*/src/**/*'
+      - 'app/**/*'
+      - 'ui/**/*'
+      - 'edge.ts'
+      - 'vitest.config.ts'
+      - '/packages/database/vendor/**/*'

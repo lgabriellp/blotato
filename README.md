@@ -1,7 +1,7 @@
 # bloatato
 
 See the [backend engineering assignment](docs/assignment.md).
-Start with the [end-to-end pricing story](docs/pricing_guide.md) or browse [all user stories](docs/studio.md).
+Start with the [end-to-end pricing story](docs/pricing_guide.md) or browse [all user stories](docs/console.md).
 
 Each feature test starts from its document’s shared **Arrange**. Apply the
 scenario’s own setup, then follow each **Act** and **Assert** in order.
@@ -10,13 +10,24 @@ being rejected, and keep the scenario ID in the test name.
 
 ## Architecture
 
-The web app accepts signed Instagram notifications and wakes a background
+| Workspace | Responsibilities |
+| --- | --- |
+| [apps/console](apps/console) | Next.js frontend, workflow editor, simulator and design system |
+| [apps/api](apps/api) | HTTP requests, Instagram webhook verification, health checks and admin CLI |
+| [apps/worker](apps/worker) | Queue processing, outbound messages, reconciliation and expiration |
+| [packages/contracts](packages/contracts) | Shared Zod schemas, types and validation |
+| [packages/domain](packages/domain) | State transitions, workflow editing rules, simulation and approval |
+| [packages/database](packages/database) | Kysely queries, migrations, PGMQ, transactional execution and locking |
+| [packages/instagram](packages/instagram) | Webhook normalization, Graph API client and delivery history |
+| [packages/testing](packages/testing) | Shared pricing fixtures and a PGlite-backed fake Instagram transport |
+
+The API accepts signed Instagram notifications and wakes a background
 worker after the database commits. PostgreSQL owns execution state and both
 queues. The simulator shares the same transition function and never sends
 an Instagram request.
 
 ```text
-Admin → Next.js studio → /api/studio → saved and active definitions
+Admin → Next.js console → /api/console → saved and active definitions
 Instagram → /api/instagram → PGMQ inbox → execution → PGMQ outbox → Instagram
                                              ↑                          │
                                              └──── receipt or history ──┘
@@ -26,7 +37,7 @@ See [deployment](docs/deployment.md) for the Cloudflare and Neon setup,
 [operations](docs/operations.md) for migrations, account linking and recovery,
 and [queues](docs/queues.md) for the transaction boundaries.
 
-## Run the studio
+## Run the console
 
 Use Node.js 24+ and pnpm.
 
@@ -35,7 +46,17 @@ pnpm install
 pnpm dev
 ```
 
-Open [the local studio](http://127.0.0.1:3000). Create a profile with a
+This starts the Next.js console on port 3000 and the Node.js API on port
+3001. Next.js forwards `/api/*` to the API. Set `API_PORT` before development
+or before both `pnpm build` and `pnpm start` to change the API port.
+The local API runs the worker in process so they share one PGlite connection.
+On Cloudflare, each app runs in a separate Worker.
+
+To run one project, use `pnpm --dir apps/console dev` or
+`pnpm --dir apps/api dev`. Use `pnpm --dir apps/worker test` to exercise
+background processing offline.
+
+Open [the local console](http://127.0.0.1:3000). Create a profile with a
 sample Instagram username, then create an automation. Enter an automation
 name and choose **Comment received** or **DM received** under **Trigger type**.
 Enter a keyword for comments. DM keywords are optional. **Send comment**
@@ -163,11 +184,11 @@ The simulator uses the same rules with synthetic receipts.
 | 10 | Keep interaction metadata, executions and delivery records without scheduled pruning. | History grows over time. The inbox temporarily holds message text until consumption. |
 | 12 | Recheck uncertain sends automatically while the run is open, without manual escalation. | An unresolved send without a deadline can block a follower indefinitely. |
 | 13 | Emit structured logs and expose database and queue readiness at `GET /api/health`. | The endpoint never contacts Instagram. |
-| 14 | Deploy separate web and background Workers, with immediate wakeups and a 15-minute recovery sweep. | If an immediate wakeup fails, work can wait until the next sweep. |
+| 14 | Deploy separate console, API and background Workers, with immediate wakeups and a 15-minute recovery sweep. | If an immediate wakeup fails, work can wait until the next sweep. |
 
 ### Execution rules
 
-The [runtime](apps/web/lib/runtime.ts) processes verified, normalized events.
+The [runtime](packages/database/src/runtime.ts) processes verified, normalized events.
 It stores the interaction key so redelivery cannot replay a run. A shared
 profile lock coordinates with activation and cancellation. A transaction-scoped
 advisory lock serializes each follower’s transitions. A partial unique index allows one open
@@ -199,8 +220,8 @@ Set `INSTAGRAM_TOKENS` to a server-side JSON object mapping professional
 account IDs to access tokens for sending and checking deliveries. For
 history-only access use `INSTAGRAM_HISTORY_TOKENS`. Keep tokens secret.
 
-The [recovery pass](apps/web/lib/jobs.ts) runs on a 15-minute schedule.
-Next.js also runs it at startup when tokens are configured. Each pass checks
+The [recovery pass](apps/worker/src/jobs.ts) runs on a 15-minute schedule.
+The local API also runs it at startup when tokens are configured. Each pass checks
 up to 20 unresolved actions per account. A `sending` or `unknown` action
 becomes eligible one minute after its most recent attempt. History reads
 run outside the database transaction.
@@ -234,7 +255,7 @@ next action transactionally, just like a direct receipt.
 
 ### Database
 
-The [schema](apps/web/lib/schema.ts) upgrades the local database in one
+The [schema](packages/database/src/schema.ts) upgrades the local database in one
 transaction on first open. All six application tables have `created_at` and `updated_at`.
 The database preserves the creation time and stamps each update.
 
@@ -279,7 +300,7 @@ Only a verified original message ID can restore a legacy receipt through
 ### Validation
 
 The editor, design system and API share Zod schemas in
-`apps/web/lib/model.ts`. The API rechecks the stored workflow before
+`packages/contracts/src/model.ts`. The API rechecks the stored workflow before
 approval and activation. Older linear workflows load as typed steps.
 For older branches, **Fix workflow** lets you select one path before saving.
 The other paths are omitted from the new revision.
@@ -299,9 +320,12 @@ sample follow-up comments and DMs to the local API for validation. Neither is st
 simulator never contacts Instagram. Enabling a flow does not connect it
 to a live account.
 
-By default Next.js stores data in `apps/web/.data/` using Kysely and PGlite.
-Run one app process at a time with that directory. Set `DATABASE_URL` to use
-a migrated PostgreSQL database. The studio and its API have no built-in
+By default the local API stores data in `apps/api/.data/` using Kysely and PGlite.
+Only one process may open that directory at a time. If upgrading from the
+previous layout, stop the old server and move its `.data` directory to
+`apps/api/.data` before starting the API, or set `PGLITE_DIR` to the original
+absolute path. Set `DATABASE_URL` to use
+a migrated PostgreSQL database. The console and its API have no built-in
 authentication. Keep them local or behind Cloudflare Access.
 Each profile maps to a tenant in the database. A profile that owns any
 automations, including archived ones, cannot be deleted.
@@ -316,7 +340,7 @@ trigger, action, and reply settings. Each settings example has a live miniature.
 Browse the catalog or search by name in the left drawer. Press
 Enter to jump to the first match. On small screens, choose **Browse components**
 to open the drawer. Screen examples use the same React components as the
-studio and have independent sample data. **Copy name** copies the displayed
+console and have independent sample data. **Copy name** copies the displayed
 component name. **Reset** restores one interactive example. In **Interaction
 cards**, changing a trigger or action also updates the miniature above the editor.
 Run `pnpm design-system` after editing the UI to regenerate the file.
@@ -340,7 +364,7 @@ Moon runs the Vitest suites concurrently. Tests use distinct tenants in PGlite.
 ## Instagram adapter
 
 `instagramEvents` accepts a verified webhook payload and extracts text comments
-and DMs as `comment.received` and `dm.received`. The [webhook handler](apps/web/lib/http.ts) verifies [Meta’s payload
+and DMs as `comment.received` and `dm.received`. The [webhook handler](apps/api/src/http.ts) verifies [Meta’s payload
 signature](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/)
 against the raw request body before parsing it. The runtime deduplicates by tenant, event type and event ID.
 The normalized `eventId` is the comment ID or the
@@ -348,7 +372,7 @@ DM's message ID. Each execution keeps its starting `event_id` even when a
 later DM advances it. Each `instagramGraph(accountId, accessToken, request)`
 client handles one professional account. Pass `fetch` for live requests.
 
-The concurrent Vitest suite injects a [fake transport](packages/core/test/fake-instagram.ts)
+The concurrent Vitest suite injects a [fake transport](packages/testing/src/fake-instagram.ts)
 that records requests through Kysely in a shared in-memory PGlite database.
 Each test gets its own UUID tenant. Reads, writes, and the one-private-reply
 constraint all use `tenant_id`, so tests can reuse Instagram IDs safely.

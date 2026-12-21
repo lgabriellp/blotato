@@ -1,0 +1,151 @@
+import type { Automation, Tenant, Trigger } from '@bloatato/contracts'
+import { conflicts } from '@bloatato/domain/review'
+import { type ReactNode, useEffect, useId, useRef } from 'react'
+import { Icon } from './art'
+
+export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  useEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog ref={ref} aria-labelledby={titleId} onCancel={close}>
+      <header>
+        <h2 id={titleId}>{title}</h2>
+        <button type="button" aria-label="Close" onClick={close}>
+          <Icon name="close" />
+        </button>
+      </header>
+      {children}
+    </dialog>
+  )
+}
+
+export function Avatar({ tenant }: { tenant: Tenant }) {
+  return (
+    <span className="avatar" data-tone={tenant.handle.charCodeAt(0) % 3} aria-hidden="true">
+      {tenant.name
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0])
+        .join('')
+        .toUpperCase()}
+    </span>
+  )
+}
+
+export function Toggle({
+  enabled,
+  name,
+  change,
+  busy,
+}: {
+  enabled: boolean
+  name: string
+  change: () => void
+  busy?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      className="toggle"
+      role="switch"
+      aria-label={name}
+      aria-checked={enabled}
+      disabled={busy}
+      onClick={change}
+    >
+      <span />
+      {enabled ? 'Enabled' : 'Disabled'}
+    </button>
+  )
+}
+
+export function ProfileForm({
+  tenant,
+  save,
+  close,
+  busy,
+}: {
+  tenant?: Tenant
+  save: (name: string, handle: string) => void
+  close: () => void
+  busy: boolean
+}) {
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const data = new FormData(e.currentTarget)
+        save(String(data.get('name')), String(data.get('handle')))
+      }}
+    >
+      <label>
+        Profile name
+        <input
+          required
+          // biome-ignore lint/a11y/noAutofocus: Focus the first field when opening the profile dialog.
+          autoFocus
+          name="name"
+          maxLength={60}
+          defaultValue={tenant?.name}
+          placeholder="Enter a profile name"
+        />
+      </label>
+      <label>
+        Instagram username
+        <input
+          required
+          name="handle"
+          maxLength={31}
+          defaultValue={tenant?.handle}
+          placeholder="Enter your Instagram username"
+        />
+      </label>
+      <footer>
+        <button type="button" className="button" onClick={close}>
+          Cancel
+        </button>
+        <button type="submit" className="button primary" disabled={busy}>
+          {tenant ? 'Save changes' : 'Create profile'}
+        </button>
+      </footer>
+    </form>
+  )
+}
+
+export function ConflictNotice({
+  items,
+  tenant,
+  id,
+  trigger,
+  input,
+}: {
+  items: Automation[]
+  tenant: Tenant
+  id?: string
+  trigger: Trigger
+  input?: string
+}) {
+  const matches = conflicts(items, tenant.tenant_id, id, trigger, input)
+  if (!matches.length) return null
+  return (
+    <div className="warning" role="status">
+      <strong>Possible trigger conflict</strong>
+      <ul>
+        {matches.map(({ name, keyword, enabled }, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: These read-only warnings can have identical names and keywords.
+          <li key={i}>
+            {name} · “{keyword}” · {enabled ? 'Enabled' : 'Disabled'}
+          </li>
+        ))}
+      </ul>
+      Only the earliest enabled matching automation starts. An existing conversation always takes priority.
+    </div>
+  )
+}

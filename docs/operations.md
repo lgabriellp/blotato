@@ -19,13 +19,13 @@ It installs the bundled PGMQ SQL when the functions are absent. If migration
 fails, correct the reported problem and run the command again.
 
 The other commands use `DATABASE_URL` when set. Without it they open
-`apps/web/.data` in PGlite and apply migrations automatically. Stop the local
+`apps/api/.data` in PGlite and apply migrations automatically. Stop the local
 app before using that directory. Set `PGLITE_DIR` to an absolute path to
 inspect a different local data directory.
 
 ## Link a verified Instagram account
 
-Create the profile in the studio. Verify ownership of the professional
+Create the profile in the console. Verify ownership of the professional
 account independently and confirm the numeric Instagram account ID.
 Use `profiles` to find the profile’s `tenant_id`. Check the target database
 and both IDs carefully because the binding is permanent.

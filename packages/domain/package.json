@@ -1,0 +1,23 @@
+{
+  "name": "@bloatato/domain",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./execution": "./src/execution.ts",
+    "./interactions": "./src/interactions.ts",
+    "./review": "./src/review.ts",
+    "./simulation": "./src/simulation.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bloatato/contracts": "workspace:*",
+    "@bloatato/instagram": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}
