@@ -17,12 +17,61 @@ import consoleEdge from '../edge'
 vi.mock('@bloatato/database/postgres', () => ({ connect: vi.fn() }))
 vi.mock('node:timers/promises', { spy: true })
 
+test('release smoke checks reach the console, API and worker and wait for delayed jobs', async () => {
+  const env = new TestEnv()
+
+  await env.runReleaseSmoke()
+
+  expect(env.getInboxError()).toMatchObject({ code: '42501' })
+  expect(env.getProfileError()).toMatchObject({ code: '42501' })
+  expect(env.getMadeVisible()).toEqual([1])
+  expect(env.getConnections()).toEqual(['api', 'console', 'worker', 'worker'])
+  expect(env.getRequests()).toEqual([
+    'GET /',
+    'GET /api/health 200',
+    'GET /api/console 200',
+    `${env.getDrain()} 202`,
+    `${env.getDrain()} 200`,
+  ])
+  expect(env.getPendingJobs()).toBe(0)
+  expect(env.getActions()).toMatchObject([{ status: 'accepted' }])
+  expect(env.getInteractions()).toMatchObject([{ event_id: 'smoke' }])
+})
+
+class TestEnv {
+  private runReleaseSmokeResult!: Awaited<ReturnType<typeof runReleaseSmoke>>
+  async runReleaseSmoke() {
+    this.runReleaseSmokeResult = await runReleaseSmoke()
+  }
+  getDrain = () => this.runReleaseSmokeResult.drain
+  getInboxError = () => this.runReleaseSmokeResult.inboxError
+  getProfileError = () => this.runReleaseSmokeResult.profileError
+  getMadeVisible = () => this.runReleaseSmokeResult.madeVisible
+  getConnections = () => this.runReleaseSmokeResult.connections
+  getRequests = () => this.runReleaseSmokeResult.requests
+  getPendingJobs = () => this.runReleaseSmokeResult.pendingJobs
+  getActions = () => this.runReleaseSmokeResult.actions
+  getInteractions = () => this.runReleaseSmokeResult.interactions
+}
+
 function requestRole(pathname: string) {
   if (pathname === '/api/console') return 'console'
   return 'api'
 }
 
-test('release smoke checks reach the console, API and worker and wait for delayed jobs', async () => {
+async function rejection(operation: Promise<unknown>) {
+  try {
+    await operation
+  } catch (error) {
+    if (error instanceof Error) return error
+    throw error
+  }
+  throw new Error('Expected the operation to reject')
+}
+
+async function runReleaseSmoke() {
+  const madeVisible: number[] = []
+
   const { db, profile, setRole, readInbox, changeTestFlag } = await smokeSession()
   const host = 'console.example.org'
   const token = randomBytes(32).toString('hex')
@@ -51,9 +100,9 @@ test('release smoke checks reach the console, API and worker and wait for delaye
     const key = { tenant_id, id: automationId, revision: 1 }
     await commit(db, { ...key, type: 'approve', input: 'hi' })
     await commit(db, { ...key, type: 'toggle', enabled: true })
-    await expect(readInbox()).rejects.toMatchObject({ code: '42501' })
+    const inboxError = await rejection(readInbox())
     await setRole('api')
-    await expect(changeTestFlag()).rejects.toMatchObject({ code: '42501' })
+    const profileError = await rejection(changeTestFlag())
     await publish(
       db,
       'inbox',
@@ -79,7 +128,7 @@ test('release smoke checks reach the console, API and worker and wait for delaye
     vi.mocked(wait)
       .mockRejectedValue(new Error('Unexpected retry'))
       .mockImplementationOnce(async () => {
-        expect(await makeVisible(db, tenant_id, 'inbox')).toBe(1)
+        madeVisible.push(await makeVisible(db, tenant_id, 'inbox'))
       })
     const requests: string[] = []
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -105,16 +154,28 @@ test('release smoke checks reach the console, API and worker and wait for delaye
     })
 
     await runSmoke()
-    expect(vi.mocked(connect).mock.calls.flat()).toEqual(['api', 'console', 'worker', 'worker'])
+    const connections = vi.mocked(connect).mock.calls.flat()
     const drain = `POST /api/test-tenants/${tenant_id}/drain`
-    expect(requests).toEqual(['GET /', 'GET /api/health 200', 'GET /api/console 200', `${drain} 202`, `${drain} 200`])
-    expect(await pendingJobs(db, tenant_id)).toBe(0)
-    expect(await actions(db, tenant_id)).toMatchObject([{ status: 'accepted' }])
-    expect(await interactions(db, tenant_id)).toMatchObject([{ event_id: 'smoke' }])
+
+    const observedPendingJobs = await pendingJobs(db, tenant_id)
+    const observedActions = await actions(db, tenant_id)
+    const observedInteractions = await interactions(db, tenant_id)
+
+    return {
+      drain,
+      inboxError,
+      profileError,
+      madeVisible,
+      connections,
+      requests,
+      pendingJobs: observedPendingJobs,
+      actions: observedActions,
+      interactions: observedInteractions,
+    }
   } finally {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
     vi.restoreAllMocks()
     await db.destroy()
   }
-})
+}

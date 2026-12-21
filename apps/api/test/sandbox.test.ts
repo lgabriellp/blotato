@@ -8,6 +8,114 @@ import { expect, test } from 'vitest'
 import { api, type WithDatabase } from '../src/http.ts'
 
 test('sandbox HTTP requests run the saved revision in isolation and keep a separate history per conversation', async () => {
+  const env = new TestEnv()
+
+  await env.previewSavedRevision()
+
+  expect(env.getHistoryStatuses()).toEqual(Array(5).fill(200))
+  expect(env.getInvalidFilters()).toEqual(Array(3).fill(400))
+  expect(env.getStaleRevision()).toBe(400)
+  expect(env.getWrongStep()).toBe(400)
+  expect(env.getMissedComment()).toMatchObject({
+    index: 0,
+    test: { session_id: env.getSessionId(), conversation_id: null },
+  })
+  expect(env.getOpeningAttempts()).toMatchObject(Array(2).fill({ index: 3 }))
+  expect(env.getInvalidEmail()).toMatchObject({ index: 3 })
+  expect(env.getAcceptedEmail()).toMatchObject({ index: 5 })
+  expect(env.getFreshSession()).toMatchObject({ index: 3 })
+  expect(env.getRecent()).toHaveLength(2)
+  expect(env.getLatest()).toMatchObject({ status: 'waiting', next: { containsEmail: true } })
+  expect(env.getLatestKeyword()).toBe('pricing')
+  expect(env.getForeignHistory()).toEqual([])
+  expect(env.getSelected()).toHaveLength(1)
+  expect(env.getConversationId()).toBeTruthy()
+  expect(env.getConversationId()).not.toBe(env.getSessionId())
+  expect(env.getByConversation()).toEqual(env.getSelected())
+  expect(env.getForeignConversation()).toEqual([])
+  expect(env.getSelectedSession()).toMatchObject({
+    automation_id: env.getAutomationId(),
+    name: 'Pricing',
+    status: 'completed',
+    username: 'mia.chen',
+    events: [
+      { status: 'unmatched' },
+      { status: 'matched' },
+      { type: 'comment.send', status: 'accepted', reply: 'Sent!' },
+      { type: 'dm.send', status: 'accepted' },
+      { status: 'unmatched' },
+      { status: 'matched' },
+      { type: 'dm.send', status: 'accepted' },
+    ],
+  })
+  expect(env.getSerializedHistory()).not.toContain('mia@example.org')
+  expect(env.getAutomations()).toMatchObject([{ id: env.getAutomationId(), approved_at: null, enabled_at: null }])
+  expect(env.getSandboxInteractions()).toHaveLength(5)
+  expect(env.getSaved()).toHaveLength(2)
+  expect(env.getSaved()).toContainEqual(expect.objectContaining({ id: env.getConversationId() }))
+  expect(env.getSandboxActions()).toHaveLength(5)
+  expect(env.getLiveInteractions()).toEqual([])
+  expect(env.getApprovals()).toEqual(Array(2).fill(true))
+  expect(env.getEnabledFlags()).toEqual([false, true])
+  expect(env.getPreviews()).toMatchObject(Array(2).fill({ index: 3 }))
+  expect(env.getCompletions()).toMatchObject(Array(2).fill({ test: { status: 'completed' } }))
+  expect(env.getConsoleAfterPreview()).toEqual(env.getBeforePreviews())
+  expect(env.getLiveConversations()).toEqual([])
+  expect(env.getLiveActions()).toEqual([])
+})
+
+class TestEnv {
+  private previewSavedRevisionResult!: Awaited<ReturnType<typeof previewSavedRevision>>
+  async previewSavedRevision() {
+    this.previewSavedRevisionResult = await previewSavedRevision()
+  }
+  getSessionId = () => this.previewSavedRevisionResult.sessionId
+  getAutomationId = () => this.previewSavedRevisionResult.automationId
+  getBeforePreviews = () => this.previewSavedRevisionResult.beforePreviews
+  getHistoryStatuses = () => this.previewSavedRevisionResult.historyStatuses
+  getInvalidFilters = () => this.previewSavedRevisionResult.invalidFilters
+  getStaleRevision = () => this.previewSavedRevisionResult.staleRevision
+  getWrongStep = () => this.previewSavedRevisionResult.wrongStep
+  getMissedComment = () => this.previewSavedRevisionResult.missedComment
+  getOpeningAttempts = () => this.previewSavedRevisionResult.openingAttempts
+  getInvalidEmail = () => this.previewSavedRevisionResult.invalidEmail
+  getAcceptedEmail = () => this.previewSavedRevisionResult.acceptedEmail
+  getFreshSession = () => this.previewSavedRevisionResult.freshSession
+  getRecent = () => this.previewSavedRevisionResult.recent
+  getLatest = () => this.previewSavedRevisionResult.latest
+  getLatestKeyword = () => this.previewSavedRevisionResult.latestKeyword
+  getForeignHistory = () => this.previewSavedRevisionResult.foreignHistory
+  getSelected = () => this.previewSavedRevisionResult.selected
+  getConversationId = () => this.previewSavedRevisionResult.conversationId
+  getByConversation = () => this.previewSavedRevisionResult.byConversation
+  getForeignConversation = () => this.previewSavedRevisionResult.foreignConversation
+  getSelectedSession = () => this.previewSavedRevisionResult.selectedSession
+  getSerializedHistory = () => this.previewSavedRevisionResult.serializedHistory
+  getAutomations = () => this.previewSavedRevisionResult.automations
+  getSandboxInteractions = () => this.previewSavedRevisionResult.sandboxInteractions
+  getSaved = () => this.previewSavedRevisionResult.saved
+  getSandboxActions = () => this.previewSavedRevisionResult.sandboxActions
+  getLiveInteractions = () => this.previewSavedRevisionResult.liveInteractions
+  getApprovals = () => this.previewSavedRevisionResult.approvals
+  getEnabledFlags = () => this.previewSavedRevisionResult.enabledFlags
+  getPreviews = () => this.previewSavedRevisionResult.previews
+  getCompletions = () => this.previewSavedRevisionResult.completions
+  getConsoleAfterPreview = () => this.previewSavedRevisionResult.consoleAfterPreview
+  getLiveConversations = () => this.previewSavedRevisionResult.liveConversations
+  getLiveActions = () => this.previewSavedRevisionResult.liveActions
+}
+
+async function previewSavedRevision() {
+  const historyStatuses: number[] = []
+  const invalidFilters = []
+  const openingAttempts = []
+  const approvals = []
+  const enabledFlags = []
+  const previews = []
+  const completions = []
+  const consoleAfterPreview = []
+  const beforePreviews = []
+
   const { db, setRole } = await smokeSession()
   const connect =
     (role: 'api' | 'worker' | 'console'): WithDatabase =>
@@ -73,79 +181,101 @@ test('sandbox HTTP requests run the saved revision in isolation and keep a separ
     }
     async function history(id: string, filter = '') {
       const res = await fetch(`http://127.0.0.1:${port}/api/sandbox?tenant_id=${id}${filter}`)
-      expect(res.status).toBe(200)
+      historyStatuses.push(res.status)
       return res.json()
     }
-    expect((await post({ revision: 2 })).status).toBe(400)
-    expect((await post({ step_index: 3, type: 'dm.received' })).status).toBe(400)
-    expect(await (await post({ text: 'hello' })).json()).toMatchObject({
-      index: 0,
-      test: { session_id, conversation_id: null },
-    })
+    for (const query of [
+      'tenant_id=invalid',
+      `tenant_id=${tenant_id}&session_id=invalid`,
+      `tenant_id=${tenant_id}&conversation_id=invalid`,
+    ]) {
+      invalidFilters.push((await fetch(`http://127.0.0.1:${port}/api/sandbox?${query}`)).status)
+    }
+    const staleRevision = (await post({ revision: 2 })).status
+    const wrongStep = (await post({ step_index: 3, type: 'dm.received' })).status
+    const missedComment = await (await post({ text: 'hello' })).json()
     const event_id = crypto.randomUUID()
-    for (let i = 0; i < 2; i++) expect(await (await post({ event_id })).json()).toMatchObject({ index: 3 })
+    for (let i = 0; i < 2; i++) openingAttempts.push(await (await post({ event_id })).json())
     const dm = { type: 'dm.received', step_index: 3 }
-    expect(await (await post({ ...dm, text: 'oops' })).json()).toMatchObject({ index: 3 })
-    expect(await (await post({ ...dm, text: 'mia@example.org' })).json()).toMatchObject({ index: 5 })
-    expect(await (await post({ session_id: crypto.randomUUID() })).json()).toMatchObject({ index: 3 })
+    const invalidEmail = await (await post({ ...dm, text: 'oops' })).json()
+    const acceptedEmail = await (await post({ ...dm, text: 'mia@example.org' })).json()
+    const freshSession = await (await post({ session_id: crypto.randomUUID() })).json()
     const recent = await history(tenant_id)
-    expect(recent).toHaveLength(2)
-    expect(recent[0]).toMatchObject({ status: 'waiting', next: { containsEmail: true } })
-    expect(recent[0].events[0].rule.keyword).toBe('pricing')
-    expect(await history(crypto.randomUUID())).toEqual([])
+
+    const latest = recent[0]
+    const latestKeyword = recent[0].events[0].rule.keyword
+    const foreignHistory = await history(crypto.randomUUID())
     const selected = await history(tenant_id, `&session_id=${session_id}`)
-    expect(selected).toHaveLength(1)
+
     const { conversation_id } = selected[0]
-    expect(conversation_id).toBeTruthy()
-    expect(conversation_id).not.toBe(session_id)
-    expect(await history(tenant_id, `&conversation_id=${conversation_id}`)).toEqual(selected)
-    expect(await history(crypto.randomUUID(), `&conversation_id=${conversation_id}`)).toEqual([])
-    expect(selected[0]).toMatchObject({
-      automation_id: automationId,
-      name: 'Pricing',
-      status: 'completed',
-      username: 'mia.chen',
-      events: [
-        { status: 'unmatched' },
-        { status: 'matched' },
-        { type: 'comment.send', status: 'accepted', reply: 'Sent!' },
-        { type: 'dm.send', status: 'accepted' },
-        { status: 'unmatched' },
-        { status: 'matched' },
-        { type: 'dm.send', status: 'accepted' },
-      ],
-    })
-    expect(JSON.stringify(selected)).not.toContain('mia@example.org')
-    expect((await readConsole(db)).automations).toMatchObject([
-      { id: automationId, approved_at: null, enabled_at: null },
-    ])
+
+    const byConversation = await history(tenant_id, `&conversation_id=${conversation_id}`)
+    const foreignConversation = await history(crypto.randomUUID(), `&conversation_id=${conversation_id}`)
+    const selectedSession = selected[0]
+    const serializedHistory = JSON.stringify(selected)
+    const observedAutomations = (await readConsole(db)).automations
     await setRole('worker')
-    expect(await interactions(db, sandboxTenant)).toHaveLength(5)
+    const sandboxInteractions = await interactions(db, sandboxTenant)
     const saved = await conversations(db, sandboxTenant)
-    expect(saved).toHaveLength(2)
-    expect(saved).toContainEqual(expect.objectContaining({ id: conversation_id }))
-    expect(await actions(db, sandboxTenant)).toHaveLength(5)
-    expect(await interactions(db, tenant_id)).toEqual([])
+
+    const sandboxActions = await actions(db, sandboxTenant)
+    const liveInteractions = await interactions(db, tenant_id)
     await setRole('console')
     const key = { tenant_id, id: automationId, revision: 1 }
     await commit(db, { ...key, type: 'approve', runs: [{ input: 'pricing', replies: ['mia@example.org'] }] })
     for (const enabled of [false, true]) {
       if (enabled) await commit(db, { ...key, type: 'toggle', enabled })
       const before = await readConsole(db)
-      expect(before.automations[0].approved_at).toBeTruthy()
-      expect(!!before.automations[0].enabled_at).toBe(enabled)
+      beforePreviews.push(before)
+      approvals.push(Boolean(before.automations[0].approved_at))
+      enabledFlags.push(!!before.automations[0].enabled_at)
       const session_id = crypto.randomUUID()
-      expect(await (await post({ session_id })).json()).toMatchObject({ index: 3 })
-      expect(await (await post({ session_id, ...dm, text: 'mia@example.org' })).json()).toMatchObject({
-        test: { status: 'completed' },
-      })
-      expect(await readConsole(db)).toEqual(before)
+      previews.push(await (await post({ session_id })).json())
+      completions.push(await (await post({ session_id, ...dm, text: 'mia@example.org' })).json())
+      consoleAfterPreview.push(await readConsole(db))
     }
     await setRole('worker')
-    expect(await conversations(db, tenant_id)).toEqual([])
-    expect(await actions(db, tenant_id)).toEqual([])
+    const liveConversations = await conversations(db, tenant_id)
+    const liveActions = await actions(db, tenant_id)
+
+    return {
+      sessionId: session_id,
+      automationId,
+      beforePreviews,
+      historyStatuses,
+      invalidFilters,
+      staleRevision,
+      wrongStep,
+      missedComment,
+      openingAttempts,
+      invalidEmail,
+      acceptedEmail,
+      freshSession,
+      recent,
+      latest,
+      latestKeyword,
+      foreignHistory,
+      selected,
+      conversationId: conversation_id,
+      byConversation,
+      foreignConversation,
+      selectedSession,
+      serializedHistory,
+      automations: observedAutomations,
+      sandboxInteractions,
+      saved,
+      sandboxActions,
+      liveInteractions,
+      approvals,
+      enabledFlags,
+      previews,
+      completions,
+      consoleAfterPreview,
+      liveConversations,
+      liveActions,
+    }
   } finally {
     server.close()
     await db.destroy()
   }
-})
+}

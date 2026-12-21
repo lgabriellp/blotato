@@ -21,7 +21,114 @@ const { projects }: { projects: Project[] } = JSON.parse(
 const manifests = globSync('{apps,packages}/*/package.json', { cwd: root })
 
 test('Moon resolves every workspace into an acyclic graph matching the dependsOn allowlist', () => {
-  expect(projects.map((p) => join(p.source, 'package.json')).sort()).toEqual([...manifests].sort())
+  const env = new TestEnv()
+
+  env.resolveDependencies()
+
+  expect(env.getManifests()).toEqual([...manifests].sort())
+  expect(env.getMismatches()).toEqual([])
+})
+
+test.each(manifests)('%s respects Moon dependsOn', (file) => {
+  const env = new TestEnv()
+
+  env.checkManifest({ file })
+
+  expect(env.getForbiddenRuntime()).toEqual([])
+  expect(env.getForbiddenDevelopment()).toEqual([])
+})
+
+test('workspace repositories follow the transaction and module conventions', { timeout: 30000 }, () => {
+  const env = new TestEnv()
+
+  env.checkRepositories()
+
+  expect(env.getFiles()).toContain(join(src, 'database.ts'))
+  expect(env.getErrors()).toEqual([])
+})
+
+test('only direct Moon dependencies are allowed, with development dependencies limited to tests', () => {
+  const env = new TestEnv()
+
+  env.inspectImports()
+
+  expect(env.getImportErrors()).toHaveLength(2)
+  expect(env.getProductionError()).toContain('imports.ts:1:')
+  expect(env.getProductionError()).toContain('@bloatato/database/queue')
+  expect(env.getTestError()).toContain('@bloatato/instagram')
+})
+
+test('relative module paths cannot cross workspace boundaries', () => {
+  const env = new TestEnv()
+
+  env.inspectPaths()
+
+  expect(env.getPathErrors()).toHaveLength(4)
+  expect(env.getPathErrors()).toEqual(Array(4).fill(expect.stringContaining('workspace-import:')))
+})
+
+test('repository transaction parameters and forwarding are checked by type', () => {
+  const env = new TestEnv()
+
+  env.inspectTransactions()
+
+  expect(env.getViolations()).toEqual([
+    'transaction-last:',
+    'transaction-optional:',
+    'transaction-type:',
+    'transaction-forwarding:',
+    'transaction-bypass:',
+    'transaction-last:',
+  ])
+})
+
+class TestEnv {
+  private resolveDependenciesResult!: ReturnType<typeof resolveDependencies>
+  resolveDependencies() {
+    this.resolveDependenciesResult = resolveDependencies()
+  }
+  getManifests = () => this.resolveDependenciesResult.manifests
+  getMismatches = () => this.resolveDependenciesResult.mismatches
+
+  private checkManifestResult!: ReturnType<typeof checkManifest>
+  checkManifest(options: { file: string }) {
+    this.checkManifestResult = checkManifest(options)
+  }
+  getForbiddenRuntime = () => this.checkManifestResult.forbiddenRuntime
+  getForbiddenDevelopment = () => this.checkManifestResult.forbiddenDevelopment
+
+  private checkRepositoriesResult!: ReturnType<typeof checkRepositories>
+  checkRepositories() {
+    this.checkRepositoriesResult = checkRepositories()
+  }
+  getFiles = () => this.checkRepositoriesResult.files
+  getErrors = () => this.checkRepositoriesResult.errors
+
+  private inspectImportsResult!: ReturnType<typeof inspectImports>
+  inspectImports() {
+    this.inspectImportsResult = inspectImports()
+  }
+  getImportErrors = () => this.inspectImportsResult.errors
+  getProductionError = () => this.inspectImportsResult.productionError
+  getTestError = () => this.inspectImportsResult.testError
+
+  private inspectPathsResult!: ReturnType<typeof inspectPaths>
+  inspectPaths() {
+    this.inspectPathsResult = inspectPaths()
+  }
+  getPathErrors = () => this.inspectPathsResult.errors
+
+  private inspectTransactionsResult!: ReturnType<typeof inspectTransactions>
+  inspectTransactions() {
+    this.inspectTransactionsResult = inspectTransactions()
+  }
+  getViolations = () => this.inspectTransactionsResult.violations
+}
+
+function resolveDependencies() {
+  const mismatches = []
+
+  const observedManifests = projects.map((p) => join(p.source, 'package.json')).sort()
   const graph = new Map<string, Dependency[]>()
   for (const { id, config, dependencies = [] } of projects) {
     const expected = (config.dependsOn ?? []).map((dep) => {
@@ -29,7 +136,7 @@ test('Moon resolves every workspace into an acyclic graph matching the dependsOn
       return `${dep.id}:${dep.scope}`
     })
     const actual = dependencies.map((dep) => `${dep.id}:${dep.scope}`)
-    expect(actual.sort(), `${id} dependencies`).toEqual(expected.sort())
+    if (JSON.stringify(actual.sort()) !== JSON.stringify(expected.sort())) mismatches.push(id)
     graph.set(id, dependencies)
   }
 
@@ -44,7 +151,108 @@ test('Moon resolves every workspace into an acyclic graph matching the dependsOn
     visited.add(id)
   }
   for (const id of graph.keys()) visit(id, [])
-})
+
+  return { manifests: observedManifests, mismatches }
+}
+
+function checkManifest({ file }: { file: string }) {
+  const { dependencies, devDependencies, peerDependencies, optionalDependencies } = JSON.parse(
+    readFileSync(join(root, file), 'utf8'),
+  )
+  const workspace = dirname(file).split(sep).join('/')
+  const runtime = Object.keys({ ...dependencies, ...peerDependencies, ...optionalDependencies })
+  const forbiddenRuntime = runtime.filter((name) => !allowed(workspace, name, false))
+  const forbiddenDevelopment = Object.keys(devDependencies ?? {}).filter((name) => !allowed(workspace, name, true))
+
+  return { forbiddenRuntime, forbiddenDevelopment }
+}
+
+function checkRepositories() {
+  const files = ts.sys.readDirectory(root, ['.ts', '.tsx', '.mjs', '.js'], undefined, [
+    'packages/*/src/**/*',
+    'packages/*/test/**/*',
+    'apps/*/src/**/*',
+    'apps/*/test/**/*',
+    'apps/*/app/**/*',
+    'apps/*/ui/**/*',
+    'apps/*/*.*',
+  ])
+
+  const errors = checkArchitecture(files)
+
+  return { files, errors }
+}
+
+function inspectImports() {
+  const dir = mkdtempSync(join(root, 'apps/console/boundary-'))
+  try {
+    const prod = join(dir, 'imports.ts')
+    const spec = join(dir, 'imports.test.ts')
+    writeFileSync(prod, "import '@bloatato/contracts'; export * from '@bloatato/database/queue'")
+    writeFileSync(spec, "import('@bloatato/database/queue'); require('@bloatato/instagram')")
+    const errors = checkArchitecture([prod, spec])
+
+    const productionError = errors[0]
+
+    const testError = errors[1]
+
+    return { errors, productionError, testError }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function inspectPaths() {
+  const dir = mkdtempSync(join(root, 'packages', 'domain', 'boundary-'))
+  try {
+    const file = join(dir, 'imports.ts')
+    writeFileSync(
+      file,
+      `
+      import '../src/review.ts'
+      export * from '../../database/src/queue.ts'
+      import('../../../apps/console/edge.ts')
+      require('../../contracts/src/model.ts')
+      type T = import('../../contracts/src/model.ts').Tenant
+    `,
+    )
+    const errors = checkArchitecture([file])
+
+    return { errors }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function inspectTransactions() {
+  const dir = mkdtempSync(join(tmpdir(), 'repository-check-'))
+  try {
+    const file = join(dir, 'repo.ts')
+    const model = join(src, 'database.ts')
+    writeFileSync(
+      file,
+      `
+      import type { Database, Transaction as Session } from ${JSON.stringify(model)}
+      declare const db: Database
+      function find(id: string, trx?: Session) { return (trx ?? db).selectFrom('tenants') }
+      declare function read(db: Database): void
+      class Profiles {
+        required(session: Session, id: string) { return find(id, session) }
+        wrong(trx?: Database) {}
+        skipped(trx?: Session) { return find('a') }
+        bypass(trx?: Session) { return db.selectFrom('tenants') }
+        first(session?: Session) { if (session) read(session) }
+        valid(session?: Session) { return find('a', session) }
+      }
+    `,
+    )
+    const violations = checkArchitecture([file]).map((error) => error.match(/transaction-[a-z]+:/)?.[0])
+
+    return { violations }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
 
 function allowed(workspace: string, name: string, development: boolean) {
   if (!name.startsWith('@bloatato/')) return true
@@ -59,16 +267,6 @@ function allowed(workspace: string, name: string, development: boolean) {
     ) ?? false
   )
 }
-
-test.each(manifests)('%s respects Moon dependsOn', (file) => {
-  const { dependencies, devDependencies, peerDependencies, optionalDependencies } = JSON.parse(
-    readFileSync(join(root, file), 'utf8'),
-  )
-  const workspace = dirname(file).split(sep).join('/')
-  const runtime = Object.keys({ ...dependencies, ...peerDependencies, ...optionalDependencies })
-  expect(runtime.filter((name) => !allowed(workspace, name, false))).toEqual([])
-  expect(Object.keys(devDependencies ?? {}).filter((name) => !allowed(workspace, name, true))).toEqual([])
-})
 
 function checkArchitecture(files: string[]) {
   const program = ts.createProgram([join(src, 'database.ts'), ...files], {
@@ -197,91 +395,3 @@ function checkArchitecture(files: string[]) {
   }
   return errors
 }
-
-test('workspace repositories follow the transaction and module conventions', { timeout: 30000 }, () => {
-  const files = ts.sys.readDirectory(root, ['.ts', '.tsx', '.mjs', '.js'], undefined, [
-    'packages/*/src/**/*',
-    'packages/*/test/**/*',
-    'apps/*/src/**/*',
-    'apps/*/test/**/*',
-    'apps/*/app/**/*',
-    'apps/*/ui/**/*',
-    'apps/*/*.*',
-  ])
-  expect(files).toContain(join(src, 'database.ts'))
-  expect(checkArchitecture(files)).toEqual([])
-})
-
-test('only direct Moon dependencies are allowed, with development dependencies limited to tests', () => {
-  const dir = mkdtempSync(join(root, 'apps/console/boundary-'))
-  try {
-    const prod = join(dir, 'imports.ts')
-    const spec = join(dir, 'imports.test.ts')
-    writeFileSync(prod, "import '@bloatato/contracts'; export * from '@bloatato/database/queue'")
-    writeFileSync(spec, "import('@bloatato/database/queue'); require('@bloatato/instagram')")
-    const errors = checkArchitecture([prod, spec])
-    expect(errors).toHaveLength(2)
-    expect(errors[0]).toContain('imports.ts:1:')
-    expect(errors[0]).toContain('@bloatato/database/queue')
-    expect(errors[1]).toContain('@bloatato/instagram')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('relative module paths cannot cross workspace boundaries', () => {
-  const dir = mkdtempSync(join(root, 'packages', 'domain', 'boundary-'))
-  try {
-    const file = join(dir, 'imports.ts')
-    writeFileSync(
-      file,
-      `
-      import '../src/review.ts'
-      export * from '../../database/src/queue.ts'
-      import('../../../apps/console/edge.ts')
-      require('../../contracts/src/model.ts')
-      type T = import('../../contracts/src/model.ts').Tenant
-    `,
-    )
-    const errors = checkArchitecture([file])
-    expect(errors).toHaveLength(4)
-    for (const error of errors) expect(error).toContain('workspace-import:')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('repository transaction parameters and forwarding are checked by type', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'repository-check-'))
-  try {
-    const file = join(dir, 'repo.ts')
-    const model = join(src, 'database.ts')
-    writeFileSync(
-      file,
-      `
-      import type { Database, Transaction as Session } from ${JSON.stringify(model)}
-      declare const db: Database
-      function find(id: string, trx?: Session) { return (trx ?? db).selectFrom('tenants') }
-      declare function read(db: Database): void
-      class Profiles {
-        required(session: Session, id: string) { return find(id, session) }
-        wrong(trx?: Database) {}
-        skipped(trx?: Session) { return find('a') }
-        bypass(trx?: Session) { return db.selectFrom('tenants') }
-        first(session?: Session) { if (session) read(session) }
-        valid(session?: Session) { return find('a', session) }
-      }
-    `,
-    )
-    expect(checkArchitecture([file]).map((error) => error.match(/transaction-[a-z]+:/)?.[0])).toEqual([
-      'transaction-last:',
-      'transaction-optional:',
-      'transaction-type:',
-      'transaction-forwarding:',
-      'transaction-bypass:',
-      'transaction-last:',
-    ])
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})

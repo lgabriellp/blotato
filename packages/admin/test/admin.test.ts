@@ -13,6 +13,49 @@ import { expect, test } from 'vitest'
 test.concurrent('admin links a verified account and resolves only its exhausted failure without replay', {
   timeout: 30000,
 }, async () => {
+  const env = new TestEnv()
+
+  await env.resolveDeadLetter()
+
+  expect(env.getLinked()).toEqual({ tenant_id: env.getTenantId(), instagram_account_id: env.getAccountId() })
+  expect(env.getDuplicateLink()).toMatchObject({ message: expect.stringContaining('already linked') })
+  expect(env.getDeadLetters()).toMatchObject([
+    { ...env.getAction(), attempts: 4, reason: 'transient_retries_exhausted' },
+  ])
+  expect(env.getForeignResolution()).toMatchObject({ message: expect.stringContaining('No matching unresolved') })
+  expect(env.getResolution()).toMatchObject({ ...env.getAction(), resolved_at: expect.any(String) })
+  expect(env.getActions()).toMatchObject([{ status: 'failed', attempts: 4 }])
+  expect(env.getConversations()).toMatchObject([{ status: 'failed' }])
+})
+
+class TestEnv {
+  private resolveDeadLetterResult!: Awaited<ReturnType<typeof resolveDeadLetter>>
+  async resolveDeadLetter() {
+    this.resolveDeadLetterResult = await resolveDeadLetter()
+  }
+  getAction = () => this.resolveDeadLetterResult.action
+  getTenantId = () => this.resolveDeadLetterResult.tenantId
+  getAccountId = () => this.resolveDeadLetterResult.accountId
+  getLinked = () => this.resolveDeadLetterResult.linked
+  getDuplicateLink = () => this.resolveDeadLetterResult.duplicateLink
+  getDeadLetters = () => this.resolveDeadLetterResult.deadLetters
+  getForeignResolution = () => this.resolveDeadLetterResult.foreignResolution
+  getResolution = () => this.resolveDeadLetterResult.resolution
+  getActions = () => this.resolveDeadLetterResult.actions
+  getConversations = () => this.resolveDeadLetterResult.conversations
+}
+
+async function rejection(operation: Promise<unknown>) {
+  try {
+    await operation
+  } catch (error) {
+    if (error instanceof Error) return error
+    throw error
+  }
+  throw new Error('Expected the operation to reject')
+}
+
+async function resolveDeadLetter() {
   const dir = await mkdtemp(join(tmpdir(), 'bloatato-admin-'))
   const admin = async (...args: string[]) => {
     const { stdout } = await promisify(execFile)(
@@ -30,8 +73,8 @@ test.concurrent('admin links a verified account and resolves only its exhausted 
     const { tenant_id: other } = await commit(db, { type: 'tenant', name: 'South', handle: 'south' })
     await db.destroy()
     const accountId = '17841400000000001'
-    expect(await admin('link', tenant_id, accountId)).toEqual({ tenant_id, instagram_account_id: accountId })
-    await expect(admin('link', other, accountId)).rejects.toThrow('already linked')
+    const observedLinked = await admin('link', tenant_id, accountId)
+    const duplicateLink = await rejection(admin('link', other, accountId))
     db = await openConsole(dir)
     const draft_config = {
       ...defaults,
@@ -60,16 +103,27 @@ test.concurrent('admin links a verified account and resolves only its exhausted 
       await finishAction(db, claim!, { error: 'transient' })
     }
     await db.destroy()
-    expect(await admin('dead-letters', tenant_id)).toMatchObject([
-      { ...action, attempts: 4, reason: 'transient_retries_exhausted' },
-    ])
-    await expect(admin('resolve', other, run.id, '1')).rejects.toThrow('No matching unresolved')
-    expect(await admin('resolve', tenant_id, run.id, '1')).toMatchObject({ ...action, resolved_at: expect.any(String) })
+    const deadLetters = await admin('dead-letters', tenant_id)
+    const foreignResolution = await rejection(admin('resolve', other, run.id, '1'))
+    const resolution = await admin('resolve', tenant_id, run.id, '1')
     db = await openConsole(dir)
-    expect(await actions(db, tenant_id)).toMatchObject([{ status: 'failed', attempts: 4 }])
-    expect(await conversations(db, tenant_id)).toMatchObject([{ status: 'failed' }])
+    const observedActions = await actions(db, tenant_id)
+    const observedConversations = await conversations(db, tenant_id)
+
+    return {
+      action,
+      tenantId: tenant_id,
+      accountId,
+      linked: observedLinked,
+      duplicateLink,
+      deadLetters,
+      foreignResolution,
+      resolution,
+      actions: observedActions,
+      conversations: observedConversations,
+    }
   } finally {
     await db.destroy()
     await rm(dir, { recursive: true, force: true })
   }
-})
+}

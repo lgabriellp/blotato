@@ -15,6 +15,97 @@ vi.mocked(connect).mockImplementation((url) => {
   return db
 })
 
+test('edge routes reject unsupported methods and disabled webhooks before opening a database', async () => {
+  const env = new TestEnv()
+
+  await env.postToDisabledRoutes()
+
+  expect(env.getHealthStatus()).toBe(405)
+  expect(env.getHealthMethods()).toBe('GET')
+  expect(env.getWebhookStatus()).toBe(404)
+  expect(env.getConsoleStatus()).toBe(404)
+  expect(env.getDispatchCount()).toBe(0)
+})
+
+test('Only the configured hostname reaches the console and the API rejects unscoped job dispatch', async () => {
+  const env = new TestEnv()
+
+  await env.routeConsoleRequests()
+
+  expect(env.getUnconfiguredStatus()).toBe(404)
+  expect(env.getWrongHostStatus()).toBe(404)
+  expect(env.getDrainStatus()).toBe(404)
+  expect(env.getUnauthorizedConnections()).toHaveLength(0)
+  expect(env.getAllowedStatus()).toBe(200)
+  expect(env.getAuthorizedConnections()).toContainEqual([env.getDbConnection()])
+  expect(env.getCloseCount()).toBe(1)
+})
+
+test('the edge isolates test profiles from Instagram and only forwards authorized, scoped drains', async () => {
+  const env = new TestEnv()
+
+  await env.dispatchTestDrain()
+
+  expect(env.getSignedWebhookStatus()).toBe(200)
+  expect(env.getPendingJobs()).toBe(0)
+  expect(env.getBackgroundTasks()).toBe(0)
+  expect(env.getDisabledStatus()).toBe(404)
+  expect(env.getWrongDrainHost()).toBe(404)
+  expect(env.getInvalidId()).toBe(404)
+  expect(env.getDrainReadStatus()).toBe(405)
+  expect(env.getAnonymousStatus()).toBe(401)
+  expect(env.getInvalidToken()).toBe(401)
+  expect(env.getUnauthorizedCalls()).toBe(0)
+  expect(env.getForwardedResponse()).toBe(env.getResponse())
+  expect(env.getDispatches()).toEqual([
+    [`https://internal/test-tenants/${env.getTenantId()}/drain`, { method: 'POST' }],
+  ])
+})
+
+class TestEnv {
+  private postToDisabledRoutesResult!: Awaited<ReturnType<typeof postToDisabledRoutes>>
+  async postToDisabledRoutes() {
+    this.postToDisabledRoutesResult = await postToDisabledRoutes()
+  }
+  getHealthStatus = () => this.postToDisabledRoutesResult.healthStatus
+  getHealthMethods = () => this.postToDisabledRoutesResult.healthMethods
+  getWebhookStatus = () => this.postToDisabledRoutesResult.webhookStatus
+  getConsoleStatus = () => this.postToDisabledRoutesResult.consoleStatus
+  getDispatchCount = () => this.postToDisabledRoutesResult.dispatchCount
+
+  private routeConsoleRequestsResult!: Awaited<ReturnType<typeof routeConsoleRequests>>
+  async routeConsoleRequests() {
+    this.routeConsoleRequestsResult = await routeConsoleRequests()
+  }
+  getDbConnection = () => this.routeConsoleRequestsResult.dbConnection
+  getUnconfiguredStatus = () => this.routeConsoleRequestsResult.unconfiguredStatus
+  getWrongHostStatus = () => this.routeConsoleRequestsResult.wrongHostStatus
+  getDrainStatus = () => this.routeConsoleRequestsResult.drainStatus
+  getUnauthorizedConnections = () => this.routeConsoleRequestsResult.unauthorizedConnections
+  getAllowedStatus = () => this.routeConsoleRequestsResult.allowedStatus
+  getAuthorizedConnections = () => this.routeConsoleRequestsResult.authorizedConnections
+  getCloseCount = () => this.routeConsoleRequestsResult.closeCount
+
+  private dispatchTestDrainResult!: Awaited<ReturnType<typeof dispatchTestDrain>>
+  async dispatchTestDrain() {
+    this.dispatchTestDrainResult = await dispatchTestDrain()
+  }
+  getTenantId = () => this.dispatchTestDrainResult.tenantId
+  getResponse = () => this.dispatchTestDrainResult.response
+  getSignedWebhookStatus = () => this.dispatchTestDrainResult.webhookStatus
+  getPendingJobs = () => this.dispatchTestDrainResult.pendingJobs
+  getBackgroundTasks = () => this.dispatchTestDrainResult.backgroundTasks
+  getDisabledStatus = () => this.dispatchTestDrainResult.disabledStatus
+  getWrongDrainHost = () => this.dispatchTestDrainResult.wrongHostStatus
+  getInvalidId = () => this.dispatchTestDrainResult.invalidId
+  getDrainReadStatus = () => this.dispatchTestDrainResult.getStatus
+  getAnonymousStatus = () => this.dispatchTestDrainResult.anonymousStatus
+  getInvalidToken = () => this.dispatchTestDrainResult.invalidToken
+  getUnauthorizedCalls = () => this.dispatchTestDrainResult.unauthorizedCalls
+  getForwardedResponse = () => this.dispatchTestDrainResult.forwardedResponse
+  getDispatches = () => this.dispatchTestDrainResult.dispatches
+}
+
 async function openTestConnection() {
   const connectionString = crypto.randomUUID()
   const db = await openConsole()
@@ -32,20 +123,23 @@ async function openTestConnection() {
   }
 }
 
-test('edge routes reject unsupported methods and disabled webhooks before opening a database', async () => {
+async function postToDisabledRoutes() {
   const env = { JOBS: { fetch: vi.fn() } }
   const ctx = { waitUntil: vi.fn() }
   const post = (path: string) => api.fetch(new Request(`https://example.org/api/${path}`, { method: 'POST' }), env, ctx)
   const health = await post('health')
-  expect(health.status).toBe(405)
-  expect(health.headers.get('Allow')).toBe('GET')
-  expect((await post('instagram')).status).toBe(404)
-  expect((await post('console')).status).toBe(404)
-  expect(env.JOBS.fetch).not.toHaveBeenCalled()
-})
+  const healthStatus = health.status
+  const healthMethods = health.headers.get('Allow')
+  const webhookStatus = (await post('instagram')).status
+  const consoleStatus = (await post('console')).status
+  const dispatchCount = env.JOBS.fetch.mock.calls.length
 
-test('Only the configured hostname reaches the console and the API rejects unscoped job dispatch', async () => {
+  return { healthStatus, healthMethods, webhookStatus, consoleStatus, dispatchCount }
+}
+
+async function routeConsoleRequests() {
   const { DB, close, destroy } = await openTestConnection()
+  const dbConnection = DB.connectionString
   const env = { CONSOLE_DB: DB, JOBS: { fetch: vi.fn() }, CONSOLE_HOST: 'console.example.org' }
   const ctx = { waitUntil: vi.fn() }
   const request = new Request('https://console.example.org/api/console', {
@@ -54,19 +148,30 @@ test('Only the configured hostname reaches the console and the API rejects unsco
     body: JSON.stringify({ type: 'tenant', name: 'Shop', handle: `shop_${crypto.randomUUID().slice(0, 8)}` }),
   })
   try {
-    expect((await api.fetch(request, { ...env, CONSOLE_HOST: undefined }, ctx)).status).toBe(404)
-    expect((await api.fetch(new Request('https://example.org/api/console'), env, ctx)).status).toBe(404)
-    expect((await api.fetch(new Request('https://example.org/drain', { method: 'POST' }), env, ctx)).status).toBe(404)
-    expect(connect).not.toHaveBeenCalledWith(DB.connectionString)
-    expect((await api.fetch(request, env, ctx)).status).toBe(200)
-    expect(connect).toHaveBeenCalledWith(DB.connectionString)
-    expect(close).toHaveBeenCalledOnce()
+    const unconfiguredStatus = (await api.fetch(request, { ...env, CONSOLE_HOST: undefined }, ctx)).status
+    const wrongHostStatus = (await api.fetch(new Request('https://example.org/api/console'), env, ctx)).status
+    const drainStatus = (await api.fetch(new Request('https://example.org/drain', { method: 'POST' }), env, ctx)).status
+    const unauthorizedConnections = vi.mocked(connect).mock.calls.filter(([url]) => url === DB.connectionString)
+    const allowedStatus = (await api.fetch(request, env, ctx)).status
+    const authorizedConnections = vi.mocked(connect).mock.calls.filter(([url]) => url === DB.connectionString)
+    const closeCount = close.mock.calls.length
+
+    return {
+      dbConnection,
+      unconfiguredStatus,
+      wrongHostStatus,
+      drainStatus,
+      unauthorizedConnections,
+      allowedStatus,
+      authorizedConnections,
+      closeCount,
+    }
   } finally {
     await destroy()
   }
-})
+}
 
-test('the edge isolates test profiles from Instagram and only forwards authorized, scoped drains', async () => {
+async function dispatchTestDrain() {
   const { DB, db, destroy } = await openTestConnection()
   const tenant_id = crypto.randomUUID()
   const account = `ig_${tenant_id}`
@@ -98,21 +203,36 @@ test('the edge isolates test profiles from Instagram and only forwards authorize
       headers: { 'X-Hub-Signature-256': `sha256=${signature}` },
       body,
     })
-    expect((await api.fetch(webhook, env, ctx)).status).toBe(200)
-    expect(await pendingJobs(db, tenant_id)).toBe(0)
-    expect(ctx.waitUntil).not.toHaveBeenCalled()
-    expect((await api.fetch(request(), { ...env, SMOKE_TOKEN_HASH: undefined }, ctx)).status).toBe(404)
-    expect((await api.fetch(request(`https://example.org${path}`), env, ctx)).status).toBe(404)
-    expect((await api.fetch(request('/api/test-tenants/no-id/drain'), env, ctx)).status).toBe(404)
-    expect((await api.fetch(request(path, '', 'GET'), env, ctx)).status).toBe(405)
-    expect((await api.fetch(request(path, ''), env, ctx)).status).toBe(401)
-    expect((await api.fetch(request(path, 'Bearer wrong'), env, ctx)).status).toBe(401)
-    expect(env.JOBS.fetch).not.toHaveBeenCalled()
-    expect(await api.fetch(request(), env, ctx)).toBe(response)
-    expect(env.JOBS.fetch).toHaveBeenCalledExactlyOnceWith(`https://internal/test-tenants/${tenant_id}/drain`, {
-      method: 'POST',
-    })
+    const webhookStatus = (await api.fetch(webhook, env, ctx)).status
+    const observedPendingJobs = await pendingJobs(db, tenant_id)
+    const backgroundTasks = ctx.waitUntil.mock.calls.length
+    const disabledStatus = (await api.fetch(request(), { ...env, SMOKE_TOKEN_HASH: undefined }, ctx)).status
+    const wrongHostStatus = (await api.fetch(request(`https://example.org${path}`), env, ctx)).status
+    const invalidId = (await api.fetch(request('/api/test-tenants/no-id/drain'), env, ctx)).status
+    const getStatus = (await api.fetch(request(path, '', 'GET'), env, ctx)).status
+    const anonymousStatus = (await api.fetch(request(path, ''), env, ctx)).status
+    const invalidToken = (await api.fetch(request(path, 'Bearer wrong'), env, ctx)).status
+    const unauthorizedCalls = env.JOBS.fetch.mock.calls.length
+    const forwardedResponse = await api.fetch(request(), env, ctx)
+    const dispatches = env.JOBS.fetch.mock.calls
+
+    return {
+      tenantId: tenant_id,
+      response,
+      webhookStatus,
+      pendingJobs: observedPendingJobs,
+      backgroundTasks,
+      disabledStatus,
+      wrongHostStatus,
+      invalidId,
+      getStatus,
+      anonymousStatus,
+      invalidToken,
+      unauthorizedCalls,
+      forwardedResponse,
+      dispatches,
+    }
   } finally {
     await destroy()
   }
-})
+}

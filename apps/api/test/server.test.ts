@@ -9,6 +9,90 @@ import { expect, test, vi } from 'vitest'
 import { localApi } from '../src/server.ts'
 
 test('malformed JSON is a client error but internal syntax errors reach Hono', async () => {
+  const env = new TestEnv()
+
+  await env.postInvalidJson()
+
+  expect(env.getMalformedStatus()).toBe(400)
+  expect(env.getDatabaseCalls()).toBe(0)
+  expect(env.getInternalStatus()).toBe(500)
+  expect(env.getInternalBody()).not.toContain('private internal failure')
+})
+
+test('local drain requires a bearer token and processes only the selected test profile', async () => {
+  const env = new TestEnv()
+
+  await env.drainProfiles()
+
+  expect(env.getInvalidId()).toBe(404)
+  expect(env.getWrongToken()).toBe(401)
+  expect(env.getUnauthorizedCalls()).toBe(0)
+  expect(env.getLiveStatus()).toBe(404)
+  expect(env.getQueuedJobs()).toBe(1)
+  expect(env.getDrainResult()).toEqual({ tenant_id: env.getTestId(), pending: 0 })
+  expect(env.getPendingLiveJobs()).toBe(1)
+})
+
+test('local API preserves signed webhook bytes and wakes the worker on the console database', async () => {
+  const env = new TestEnv()
+
+  await env.sendSignedWebhook()
+
+  expect(env.getPrivateDrain()).toBe(404)
+  expect(env.getDeleteStatus()).toBe(405)
+  expect(env.getHeadStatus()).toBe(405)
+  expect(env.getMalformedBodyStatus()).toBe(400)
+  expect(env.getAllowedMethods()).toBe('GET')
+  expect(env.getHealth()).toEqual({ status: 'ok' })
+  expect(env.getConsole()).toMatchObject({ tenants: [{ tenant_id: env.getTenantId() }] })
+  expect(env.getChallenge()).toBe('123')
+  expect(env.getTamperedStatus()).toBe(403)
+  expect(env.getSignedStatus()).toBe(200)
+  expect(env.getInteractions()).toMatchObject([{ event_id: 'comment' }])
+})
+
+class TestEnv {
+  private postInvalidJsonResult!: Awaited<ReturnType<typeof postInvalidJson>>
+  async postInvalidJson() {
+    this.postInvalidJsonResult = await postInvalidJson()
+  }
+  getMalformedStatus = () => this.postInvalidJsonResult.malformedStatus
+  getDatabaseCalls = () => this.postInvalidJsonResult.databaseCalls
+  getInternalStatus = () => this.postInvalidJsonResult.internalStatus
+  getInternalBody = () => this.postInvalidJsonResult.internalBody
+
+  private drainProfilesResult!: Awaited<ReturnType<typeof drainProfiles>>
+  async drainProfiles() {
+    this.drainProfilesResult = await drainProfiles()
+  }
+  getTestId = () => this.drainProfilesResult.testId
+  getInvalidId = () => this.drainProfilesResult.invalidId
+  getWrongToken = () => this.drainProfilesResult.wrongToken
+  getUnauthorizedCalls = () => this.drainProfilesResult.unauthorizedCalls
+  getLiveStatus = () => this.drainProfilesResult.liveStatus
+  getQueuedJobs = () => this.drainProfilesResult.queuedJobs
+  getDrainResult = () => this.drainProfilesResult.drainResult
+  getPendingLiveJobs = () => this.drainProfilesResult.pendingLiveJobs
+
+  private sendSignedWebhookResult!: Awaited<ReturnType<typeof sendSignedWebhook>>
+  async sendSignedWebhook() {
+    this.sendSignedWebhookResult = await sendSignedWebhook()
+  }
+  getTenantId = () => this.sendSignedWebhookResult.tenantId
+  getPrivateDrain = () => this.sendSignedWebhookResult.privateDrain
+  getDeleteStatus = () => this.sendSignedWebhookResult.deleteStatus
+  getHeadStatus = () => this.sendSignedWebhookResult.headStatus
+  getMalformedBodyStatus = () => this.sendSignedWebhookResult.malformedStatus
+  getAllowedMethods = () => this.sendSignedWebhookResult.allowedMethods
+  getHealth = () => this.sendSignedWebhookResult.health
+  getConsole = () => this.sendSignedWebhookResult.console
+  getChallenge = () => this.sendSignedWebhookResult.challenge
+  getTamperedStatus = () => this.sendSignedWebhookResult.tamperedStatus
+  getSignedStatus = () => this.sendSignedWebhookResult.signedStatus
+  getInteractions = () => this.sendSignedWebhookResult.interactions
+}
+
+async function postInvalidJson() {
   const get = vi.fn(async (): Promise<never> => {
     throw new SyntaxError('private internal failure')
   })
@@ -22,14 +106,16 @@ test('malformed JSON is a client error but internal syntax errors reach Hono', a
       }),
     )
   }
-  expect((await post('{')).status).toBe(400)
-  expect(get).not.toHaveBeenCalled()
+  const malformedStatus = (await post('{')).status
+  const databaseCalls = get.mock.calls.length
   const response = await post('{}')
-  expect(response.status).toBe(500)
-  expect(await response.text()).not.toContain('private internal failure')
-})
+  const internalStatus = response.status
+  const internalBody = await response.text()
 
-test('local drain requires a bearer token and processes only the selected test profile', async () => {
+  return { malformedStatus, databaseCalls, internalStatus, internalBody }
+}
+
+async function drainProfiles() {
   const db = await openConsole()
   const get = vi.fn(async () => db)
   const token = crypto.randomUUID()
@@ -62,18 +148,21 @@ test('local drain requires a bearer token and processes only the selected test p
         },
       })
     }
-    expect((await drain(testId, 'wrong')).status).toBe(401)
-    expect(get).not.toHaveBeenCalled()
-    expect((await drain(liveId)).status).toBe(404)
-    expect(await pendingJobs(db, testId)).toBe(1)
-    expect(await (await drain(testId)).json()).toEqual({ tenant_id: testId, pending: 0 })
-    expect(await pendingJobs(db, liveId)).toBe(1)
+    const invalidId = (await drain('invalid')).status
+    const wrongToken = (await drain(testId, 'wrong')).status
+    const unauthorizedCalls = get.mock.calls.length
+    const liveStatus = (await drain(liveId)).status
+    const queuedJobs = await pendingJobs(db, testId)
+    const drainResult = await (await drain(testId)).json()
+    const pendingLiveJobs = await pendingJobs(db, liveId)
+
+    return { testId, invalidId, wrongToken, unauthorizedCalls, liveStatus, queuedJobs, drainResult, pendingLiveJobs }
   } finally {
     await db.destroy()
   }
-})
+}
 
-test('local API preserves signed webhook bytes and wakes the worker on the console database', async () => {
+async function sendSignedWebhook() {
   const db = await openConsole()
   const env = { INSTAGRAM_APP_SECRET: 'test-secret', INSTAGRAM_VERIFY_TOKEN: 'test-token' }
   const server = serve({
@@ -106,19 +195,19 @@ test('local API preserves signed webhook bytes and wakes the worker on the conso
       }
       return fetch(`http://127.0.0.1:${port}${url}`, init)
     }
-    expect((await request('/drain', 'POST')).status).toBe(404)
-    expect((await request('/api/console', 'DELETE')).status).toBe(405)
-    expect((await request('/api/console', 'HEAD')).status).toBe(405)
-    expect((await request('/api/console', 'POST', '{')).status).toBe(400)
-    expect((await request('/api/health', 'POST')).headers.get('allow')).toBe('GET')
-    expect(await (await request('/api/health')).json()).toEqual({ status: 'ok' })
+    const privateDrain = (await request('/drain', 'POST')).status
+    const deleteStatus = (await request('/api/console', 'DELETE')).status
+    const headStatus = (await request('/api/console', 'HEAD')).status
+    const malformedStatus = (await request('/api/console', 'POST', '{')).status
+    const allowedMethods = (await request('/api/health', 'POST')).headers.get('allow')
+    const observedHealth = await (await request('/api/health')).json()
     const profile = { type: 'tenant', name: 'North', handle: `north_${crypto.randomUUID().slice(0, 8)}` }
     const { tenant_id } = await (await request('/api/console', 'POST', JSON.stringify(profile))).json()
-    expect(await (await request('/api/console')).json()).toMatchObject({ tenants: [{ tenant_id }] })
+    const observedConsole = await (await request('/api/console')).json()
     const account = `account-${tenant_id}`
     await linkInstagramAccount(db, tenant_id, account)
     const challenge = await request('/api/instagram?hub.mode=subscribe&hub.verify_token=test-token&hub.challenge=123')
-    expect(await challenge.text()).toBe('123')
+    const observedChallenge = await challenge.text()
     const value = { id: 'comment', from: { id: 'mia' }, media: { id: 'post' }, text: 'pricing ☕' }
     const body = JSON.stringify(
       { object: 'instagram', entry: [{ id: account, changes: [{ field: 'comments', value }] }] },
@@ -126,13 +215,29 @@ test('local API preserves signed webhook bytes and wakes the worker on the conso
       2,
     )
     const signature = `sha256=${createHmac('sha256', env.INSTAGRAM_APP_SECRET).update(body).digest('hex')}`
-    expect((await request('/api/instagram', 'POST', `${body} `, signature)).status).toBe(403)
-    expect((await request('/api/instagram', 'POST', body, signature)).status).toBe(200)
-    await vi.waitFor(async () => {
-      expect(await interactions(db, tenant_id)).toMatchObject([{ event_id: 'comment' }])
+    const tamperedStatus = (await request('/api/instagram', 'POST', `${body} `, signature)).status
+    const signedStatus = (await request('/api/instagram', 'POST', body, signature)).status
+    const observedInteractions = await vi.waitUntil(async () => {
+      const rows = await interactions(db, tenant_id)
+      if (rows.length) return rows
     })
+
+    return {
+      tenantId: tenant_id,
+      privateDrain,
+      deleteStatus,
+      headStatus,
+      malformedStatus,
+      allowedMethods,
+      health: observedHealth,
+      console: observedConsole,
+      challenge: observedChallenge,
+      tamperedStatus,
+      signedStatus,
+      interactions: observedInteractions,
+    }
   } finally {
     server.close()
     await db.destroy()
   }
-})
+}
