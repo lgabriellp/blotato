@@ -4,6 +4,7 @@ import type { ColumnType, Generated, Kysely, Transaction as KyselyTransaction, S
 import { readConfig, type StoredConfig, upgradeInput } from './legacy.ts'
 import { lockProfile, type RuntimeTables } from './runtime.ts'
 import { type SandboxEvent, type SandboxSession, sandboxTenant } from './sandbox.ts'
+import { atomic } from './transaction.ts'
 
 export type Audit = { created_at: Generated<Date>; updated_at: Generated<Date> }
 type LifecycleDate = ColumnType<Date | null, string | null | undefined, string | null>
@@ -107,7 +108,7 @@ async function applyChange(db: Database, tenant_id: string, change: Change) {
   }
   const { id } = change
   if (!id) throw new InputError('Missing automation ID.')
-  await db.transaction().execute(async (trx) => {
+  await atomic(db, async (trx) => {
     await lockProfile(db, tenant_id, trx)
     const row = await trx
       .selectFrom('automations')

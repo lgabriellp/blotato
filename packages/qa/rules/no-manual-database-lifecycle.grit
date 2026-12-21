@@ -1,0 +1,32 @@
+language js
+
+or {
+  JsModuleSource() as $module where { $module <: r"^['\x22]@bloatato/database/postgres['\x22]$" },
+  JsImport() as $imp where {
+    $imp <: contains JsModuleSource() as $source,
+    or {
+      and {
+        $source <: r"^['\x22]@bloatato/database/local['\x22]$",
+        $filename <: not r".*apps/api/src/server\.ts$",
+        $imp <: not r"(?s)^import\s*\{\s*withLocalDatabase(?:\s+as\s+\w+)?\s*,?\s*\}\s*from\s+.*"
+      },
+      and { $source <: r"^['\x22]@bloatato/database/connection['\x22]$", $imp <: r"(?s).*\busingDatabase\b.*" }
+    }
+  },
+  JsIdentifierExpression() as $name where { $name <: r"^openConsole$" },
+  JsNewExpression(callee=$type) where { $type <: r"^(?:Kysely|PGlite|pg\.(?:Pool|Client))$" },
+  or {
+    JsStaticMemberExpression(object=$object, member=$method),
+    JsComputedMemberExpression(object=$object, member=$method)
+  } where {
+    or {
+      $method <: r"^['\x22]?(?:openConsole|usingDatabase)['\x22]?$",
+      and {
+        $object <: r"(?i)^(?:.*\.)?(?:\w*db|database|pg|pglite|postgres|pool|client|trx|connection)$",
+        $method <: r"^['\x22]?(?:connect|destroy|close|release|end)['\x22]?$"
+      }
+    }
+  }
+} as $operation where {
+  register_diagnostic(span=$operation, message="Manage database lifetimes in packages/database. Use withDatabase or withLocalDatabase.", severity="error")
+}

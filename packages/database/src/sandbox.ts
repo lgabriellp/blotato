@@ -4,6 +4,7 @@ import { type Generated, sql } from 'kysely'
 import type { Audit, Database } from './database.ts'
 import { readConfig } from './legacy.ts'
 import { publish } from './queue.ts'
+import { atomic } from './transaction.ts'
 
 export const sandboxTenant = '48607c3d-4979-4d99-950c-dc6f4682b4ca'
 export const sandboxAccount = 'test:sandbox'
@@ -16,7 +17,7 @@ export type SandboxEvent = Audit &
 export function prepareTest(db: Database, message: SandboxMessage) {
   const { tenant_id, automation_id, revision, username, session_id, step_index, event_id, type } = message
   if (tenant_id.toLowerCase() === sandboxTenant) throw new InputError('Choose a saved automation.')
-  return db.transaction().execute(async (trx) => {
+  return atomic(db, async (trx) => {
     await sql`select pg_advisory_xact_lock(hashtextextended(${session_id},0))`.execute(trx)
     const source = await trx
       .selectFrom('automations')
@@ -88,7 +89,7 @@ export function prepareTest(db: Database, message: SandboxMessage) {
 export function enqueueTest(db: Database, events: InstagramEvent[]) {
   const [event] = events
   if (events.length !== 1 || event.accountId !== sandboxAccount) throw new InputError('Invalid sandbox event.')
-  return db.transaction().execute(async (trx) => {
+  return atomic(db, async (trx) => {
     const profile = await trx
       .selectFrom('tenants')
       .select('tenant_id')

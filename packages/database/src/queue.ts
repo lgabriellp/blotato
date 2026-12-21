@@ -1,6 +1,7 @@
 import type { InstagramEvent } from '@bloatato/instagram'
 import { sql } from 'kysely'
 import type { Database, Transaction } from './database.ts'
+import { atomic } from './transaction.ts'
 
 export type InboxContext = {
   tenant_id: string
@@ -56,7 +57,7 @@ export async function queuesReady(db: Database) {
 }
 
 export function enqueueEvents(db: Database, events: InstagramEvent[]) {
-  return db.transaction().execute(async (trx) => {
+  return atomic(db, async (trx) => {
     const profiles = await trx
       .selectFrom('tenants')
       .select(['tenant_id', 'instagram_account_id'])

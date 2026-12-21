@@ -33,6 +33,8 @@ test('private dispatch and the scheduled sweep both drain committed inbox events
     await jobs.scheduled({}, env)
     expect(await interactions(db, tenant_id)).toHaveLength(2)
     expect(close).toHaveBeenCalledTimes(2)
+    await expect(jobs.scheduled({}, { ...env, INSTAGRAM_TOKENS: '{' })).rejects.toThrow(SyntaxError)
+    expect(close).toHaveBeenCalledTimes(3)
   } finally {
     await destroy()
   }

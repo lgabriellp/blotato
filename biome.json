@@ -23,7 +23,9 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "complexity": { "noUselessCatch": "error" },
       "style": {
+        "useErrorCause": "error",
         "noCommonJs": "error",
         "noTernary": "error",
         "useConst": "error"
@@ -46,6 +48,53 @@
     "./packages/qa/rules/service-endpoints.grit"
   ],
   "overrides": [
+    {
+      "includes": ["apps/api/src/**", "apps/worker/src/**", "packages/*/src/**"],
+      "plugins": ["./packages/qa/rules/no-silent-catch.grit"],
+      "linter": { "rules": { "suspicious": { "noEmptyBlockStatements": "error" } } }
+    },
+    {
+      "includes": [
+        "apps/api/src/**",
+        "apps/worker/src/edge.ts",
+        "!apps/api/src/server.ts",
+        "!apps/api/src/edge.ts",
+        "!apps/api/src/request.ts"
+      ],
+      "plugins": ["./packages/qa/rules/no-route-catch.grit", "./packages/qa/rules/no-route-cleanup.grit"]
+    },
+    {
+      "includes": ["packages/domain/src/**"],
+      "plugins": ["./packages/qa/rules/no-domain-catch.grit"]
+    },
+    {
+      "includes": [
+        "**",
+        "!**/test/**",
+        "!**/*.test.*",
+        "!packages/database/src/connection.ts",
+        "!packages/database/src/local.ts",
+        "!packages/database/src/postgres.ts",
+        "!packages/database/src/admin.ts",
+        "!packages/database/src/fixtures.ts",
+        "!packages/database/src/graph-fixture.ts"
+      ],
+      "plugins": ["./packages/qa/rules/no-manual-database-lifecycle.grit"]
+    },
+    {
+      "includes": [
+        "**",
+        "!packages/database/src/transaction.ts",
+        "!packages/database/src/local.ts",
+        "!packages/database/src/migrate.ts",
+        "!packages/database/test/**"
+      ],
+      "plugins": ["./packages/qa/rules/no-manual-transactions.grit"]
+    },
+    {
+      "includes": ["**", "!apps/worker/src/recovery.ts"],
+      "plugins": ["./packages/qa/rules/no-unmanaged-timers.grit"]
+    },
     {
       "includes": [
         "**",

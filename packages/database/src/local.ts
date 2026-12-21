@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite'
 import { Kysely, PGliteDialect } from 'kysely'
+import { usingDatabase, withDatabase } from './connection.ts'
 import type { Database } from './database.ts'
 import { migrate } from './migrate.ts'
 import { connect } from './postgres.ts'
@@ -15,6 +16,15 @@ export async function openConsole(path?: string): Promise<Database> {
     await pglite.close()
     throw error
   }
+}
+
+export async function withLocalDatabase<T>(
+  url: string | undefined,
+  directory: string,
+  run: (db: Database) => Promise<T>,
+) {
+  if (url) return withDatabase({ DATABASE_URL: url }, run)
+  return usingDatabase(await openConsole(directory), run)
 }
 
 // The local API and its background jobs must share one PGlite instance.

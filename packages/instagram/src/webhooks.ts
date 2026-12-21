@@ -49,10 +49,12 @@ const dm = z.object({
   }),
 })
 
+export class InvalidWebhook extends Error {}
+
 /** Normalize supported text events after the HTTP layer verifies the signature. */
 export function instagramEvents(payload: unknown): InstagramEvent[] {
   const result = webhook.safeParse(payload, { error: () => 'Invalid Instagram webhook' })
-  if (!result.success) throw new Error(result.error.issues[0].message)
+  if (!result.success) throw new InvalidWebhook(result.error.issues[0].message, { cause: result.error })
   const events: InstagramEvent[] = []
   for (const { id: accountId, time, changes, messaging } of result.data.entry) {
     for (const change of changes ?? []) {

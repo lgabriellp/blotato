@@ -1,11 +1,14 @@
 import { InputError, type Step, validateConfig } from '@bloatato/contracts'
 import { advance } from '@bloatato/domain/conversation'
 import { type HistoryResult, type InstagramEvent, sendWindowMs } from '@bloatato/instagram'
-import { type Generated, Transaction as KyselyTransaction, type NotNull, type Selectable, sql } from 'kysely'
+import { type Generated, type NotNull, type Selectable, sql } from 'kysely'
 import type { Audit, Database, Transaction } from './database.ts'
 import { readConfig } from './legacy.ts'
 import { type InboxContext, publish } from './queue.ts'
 import { sandboxTenant } from './sandbox.ts'
+import { atomic } from './transaction.ts'
+
+export { atomic } from './transaction.ts'
 
 const maxRetries = 3
 const deadline = sql<Date>`statement_timestamp() + make_interval(days => reply_days)`
@@ -119,13 +122,6 @@ async function lockAction(db: Database, key: ActionKey, trx?: Transaction) {
   if (!owner) return
   await lockContact(db, key.tenant_id, owner.contact_id, trx)
   return profile?.instagram_account_id
-}
-
-// Queue consumers commit the acknowledgement in the same transaction as the transition.
-export function atomic<T>(db: Database, work: (trx: Transaction) => Promise<T>, trx?: Transaction) {
-  const connection = trx ?? db
-  if (connection instanceof KyselyTransaction) return work(connection)
-  return connection.transaction().execute(work)
 }
 
 async function enqueue(db: Database, run: Run, trx?: Transaction) {
@@ -591,7 +587,7 @@ export async function recordDeliveryHistory(
   observation: HistoryResult | { status: 'unavailable' },
 ) {
   const { tenant_id, conversation_id, step_index, attempts } = candidate
-  return db.transaction().execute(async (trx) => {
+  return atomic(db, async (trx) => {
     if ((await lockAction(db, candidate, trx)) !== accountId) return
     const run = await pendingRun(db, candidate, trx)
     if (!run) return

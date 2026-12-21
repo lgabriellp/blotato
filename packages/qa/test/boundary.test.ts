@@ -157,6 +157,90 @@ test('runtime ternaries are forbidden but conditional types and optional access 
   ).toEqual([1])
 })
 
+test.each(['apps/api/src', 'packages/domain/src'])('%s lets errors propagate', (workspace) => {
+  expect(
+    lint(workspace, [
+      'try { act() } catch (error) { report(error) }',
+      'work().catch(report)',
+      "work()['catch'](report)",
+      'await work()',
+    ]),
+  ).toEqual([1, 2, 3])
+})
+
+test('routes delegate cleanup and use Hono for errors', () => {
+  expect(
+    lint('apps/api/src', [
+      "api.get('/', async c => { try { return await run(c) } finally { cleanup() } })",
+      'work().finally(cleanup)',
+      'resource.close()',
+      'db.destroy()',
+      'api.onError(handleError)',
+      "api.post('/', c => c.env.withConsole(save))",
+    ]),
+  ).toEqual([1, 2, 3, 4])
+})
+
+test('backend catches must handle failures and preserve translated causes', () => {
+  expect(
+    lint('apps/worker/src', [
+      'work().catch(() => null)',
+      'work().catch(() => undefined)',
+      'work().catch(() => false)',
+      'work().catch(() => [])',
+      'function read() { try { return load() } catch { return null } }',
+      'use(read)',
+      'try { work() } catch (error) { throw error }',
+      'try { work() } catch { throw new Error("failed") }',
+      'try { work() } catch (cause) { throw new Error("failed", { cause }) }',
+      'work().catch(report)',
+      'try { work() } finally { release() }',
+    ]),
+  ).toEqual([1, 2, 3, 4, 5, 7, 8])
+})
+
+test('only database owners open connections and start transactions', () => {
+  expect(
+    lint('packages/admin/src', [
+      "import '@bloatato/database/postgres'",
+      "import { openConsole as open } from '@bloatato/database/local'",
+      'open()',
+      'db.destroy()',
+      "pool['end']()",
+      'new PGlite()',
+      'withLocalDatabase(url, dir, run)',
+      "import { database as raw } from '@bloatato/database/local'",
+      'raw()',
+    ]),
+  ).toEqual([1, 2, 4, 5, 6, 8])
+  expect(
+    lint('packages/database/src', [
+      'db.transaction().execute(work)',
+      "db['startTransaction']()",
+      'trx.commit()',
+      'trx.rollback()',
+      'atomic(db, work)',
+      "query('BEGIN')",
+      "query('rollback;')",
+      'startTransaction(db)',
+      'commit(db, change)',
+    ]),
+  ).toEqual([1, 2, 3, 4, 6, 7, 8])
+})
+
+test('backend timers stay in the recovery scheduler', () => {
+  expect(
+    lint('apps/worker/src', [
+      'setInterval(work, 100)',
+      'globalThis.setTimeout(work, 100)',
+      "globalThis['setInterval'](work, 100)",
+      "import { setInterval as repeat } from 'node:timers'",
+      'repeat(work, 100)',
+      'AbortSignal.timeout(100)',
+    ]),
+  ).toEqual([1, 2, 3, 4])
+})
+
 test('database, network and workspace restrictions apply together', () => {
   expect(
     lint('packages/domain', [

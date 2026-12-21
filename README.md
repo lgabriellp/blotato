@@ -36,6 +36,17 @@ Biome and the [GritQL rules](packages/qa/rules) enforce additional boundaries.
 
 - Keep SQL and query builders in `packages/database`. Use its public functions and
   `@bloatato/database/fixtures` for integration test setup and assertions.
+- Let route and domain errors propagate. Hono's `api.onError` handles HTTP errors.
+  Translate malformed input in `apps/api/src/request.ts`. Keep unexpected failures
+  visible and preserve the cause when wrapping an error. Backend code must
+  handle a failure explicitly before returning a fallback.
+- Keep cleanup with the resource owner. Use `withDatabase` for a request or job,
+  `withLocalDatabase` for a CLI command and `atomic` for a transaction. Routes
+  borrow connections and leave cleanup to these helpers. The local server shares
+  one connection across requests and jobs. Tests can manage isolated fixtures
+  directly to exercise startup, shutdown and recovery.
+- Keep recurring timers in `apps/worker/src/recovery.ts`. Use
+  `AbortSignal.timeout` for request deadlines.
 - Keep Instagram API endpoints and SDKs in `packages/instagram`. Workers use
   `instagramGraph` from `@bloatato/instagram` for delivery and history lookups.
 - Keep outbound HTTP in integration packages. The console can call `/api/` routes.

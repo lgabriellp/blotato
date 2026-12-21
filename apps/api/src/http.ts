@@ -3,7 +3,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { InputError, type SandboxMessage, sandboxMessage } from '@bloatato/contracts'
 import { log, type Settings } from '@bloatato/contracts/settings'
 import { commit, type Database, readConsole } from '@bloatato/database'
-import { enqueueEvents, queuesReady } from '@bloatato/database/queue'
+import { enqueueEvents } from '@bloatato/database/queue'
 import {
   enqueueTest,
   prepareTest,
@@ -12,9 +12,9 @@ import {
   testHistory,
   testResult,
 } from '@bloatato/database/sandbox'
-import { instagramEvents } from '@bloatato/instagram'
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { parseEvents, readJson, ready } from './request.ts'
 
 export type WithDatabase = <T>(run: (db: Database) => Promise<T>) => Promise<T>
 type Bindings = {
@@ -28,8 +28,9 @@ type Bindings = {
 
 export const api = new Hono<{ Bindings: Bindings }>().basePath('/api')
 api.notFound((c) => c.body(null, 404))
-api.onError((_error, c) => {
-  log('api.request_failed')
+api.onError((error, c) => {
+  if (error instanceof InputError) return c.json({ error: error.message }, 400)
+  log('api.request_failed', { status: error.name })
   return c.body(null, 500)
 })
 
@@ -84,42 +85,37 @@ function testPayload({ session_id, event_id, type, text }: SandboxMessage) {
 
 api.post('/sandbox', async (c) => {
   if (c.req.header('content-type')?.split(';')[0] !== 'application/json') return c.body(null, 415)
-  const parsed = sandboxMessage.safeParse(await c.req.json().catch(() => null))
+  const parsed = sandboxMessage.safeParse(readJson(await c.req.text(), 'Check the test message and try again.'))
   if (!parsed.success) return c.json({ error: 'Check the test message and try again.' }, 400)
   const message = parsed.data
-  try {
-    await c.env.withConsole((db) => prepareTest(db, message))
-    // Exercise the signed webhook handler with a one-use key and a test-only queue destination.
-    const secret = crypto.randomUUID()
-    const body = JSON.stringify({ object: 'instagram', entry: [testPayload(message)] })
-    const signature = createHmac('sha256', secret).update(body).digest('hex')
-    const request = new Request(new URL('/api/instagram', c.req.url), {
-      method: 'POST',
-      body,
-      headers: { 'X-Hub-Signature-256': `sha256=${signature}` },
-    })
-    const accepted = await webhook(
-      request,
-      { INSTAGRAM_APP_SECRET: secret, INSTAGRAM_VERIFY_TOKEN: secret },
-      c.env.withDatabase,
-      () => {},
-      enqueueTest,
-    )
-    if (!accepted.ok) return c.body(null, 502)
-    const drained = await c.env.drain(sandboxTenant)
-    if (!drained.ok) return c.body(null, 503)
-    const result = await c.env.withConsole(async (db) => {
-      const outcome = await testResult(db, message)
-      if (!outcome) return
-      const [test] = await testHistory(db, message.tenant_id, message.session_id)
-      return { ...outcome, test }
-    })
-    if (!result) return c.json({ error: 'Your test is still processing. Try again.' }, 503)
-    return c.json(result)
-  } catch (error) {
-    if (error instanceof InputError) return c.json({ error: error.message }, 400)
-    throw error
-  }
+  await c.env.withConsole((db) => prepareTest(db, message))
+  // Exercise the signed webhook handler with a one-use key and a test-only queue destination.
+  const secret = crypto.randomUUID()
+  const body = JSON.stringify({ object: 'instagram', entry: [testPayload(message)] })
+  const signature = createHmac('sha256', secret).update(body).digest('hex')
+  const request = new Request(new URL('/api/instagram', c.req.url), {
+    method: 'POST',
+    body,
+    headers: { 'X-Hub-Signature-256': `sha256=${signature}` },
+  })
+  const accepted = await webhook(
+    request,
+    { INSTAGRAM_APP_SECRET: secret, INSTAGRAM_VERIFY_TOKEN: secret },
+    c.env.withDatabase,
+    () => undefined,
+    enqueueTest,
+  )
+  if (!accepted.ok) return c.body(null, 502)
+  const drained = await c.env.drain(sandboxTenant)
+  if (!drained.ok) return c.body(null, 503)
+  const result = await c.env.withConsole(async (db) => {
+    const outcome = await testResult(db, message)
+    if (!outcome) return
+    const [test] = await testHistory(db, message.tenant_id, message.session_id)
+    return { ...outcome, test }
+  })
+  if (!result) return c.json({ error: 'Your test is still processing. Try again.' }, 503)
+  return c.json(result)
 })
 
 api.get('/console', async (c) => {
@@ -128,26 +124,13 @@ api.get('/console', async (c) => {
 api.post('/console', async (c) => {
   if (c.req.header('content-type')?.split(';')[0] !== 'application/json')
     return c.json({ error: 'Expected JSON.' }, 415)
-  try {
-    const change = await c.req.json()
-    return c.json(await c.env.withConsole((db) => commit(db, change)))
-  } catch (error) {
-    if (error instanceof InputError || error instanceof SyntaxError) return c.json({ error: error.message }, 400)
-    throw error
-  }
+  const change = readJson(await c.req.text(), 'Expected valid JSON.')
+  return c.json(await c.env.withConsole((db) => commit(db, change)))
 })
 
 export async function health(withDatabase: WithDatabase) {
-  async function ready() {
-    try {
-      return await withDatabase(queuesReady)
-    } catch {
-      log('health.unavailable')
-      return false
-    }
-  }
   const headers = { 'Cache-Control': 'no-store' }
-  if (await ready()) return Response.json({ status: 'ok' }, { headers })
+  if (await ready(withDatabase)) return Response.json({ status: 'ok' }, { headers })
   return Response.json({ status: 'unavailable' }, { status: 503, headers })
 }
 
@@ -159,14 +142,6 @@ async function verify(body: ArrayBuffer, signature: string | null, secret: strin
     'verify',
   ])
   return crypto.subtle.verify('HMAC', key, bytes, body)
-}
-
-function parseEvents(raw: ArrayBuffer) {
-  try {
-    return instagramEvents(JSON.parse(new TextDecoder().decode(raw)))
-  } catch {
-    return null
-  }
 }
 
 export async function webhook(

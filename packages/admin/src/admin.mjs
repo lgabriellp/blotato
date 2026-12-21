@@ -1,8 +1,7 @@
 import { resolve } from 'node:path'
 import { InputError } from '@bloatato/contracts'
 import { listProfiles, migrateDatabase, openDeadLetters, resolveDeadLetter } from '@bloatato/database/admin'
-import { openConsole } from '@bloatato/database/local'
-import { connect } from '@bloatato/database/postgres'
+import { withLocalDatabase } from '@bloatato/database/local'
 import { linkInstagramAccount } from '@bloatato/database/runtime'
 import { z } from 'zod'
 
@@ -33,23 +32,17 @@ async function run() {
     await migrateDatabase(connectionString, tenant === '--runtime-roles')
     return { status: 'migrated' }
   }
-  async function openDatabase() {
-    if (connectionString) return connect(connectionString)
-    return openConsole(resolve(import.meta.dirname, '../../../apps/api', process.env.PGLITE_DIR || '.data'))
-  }
-  const db = await openDatabase()
-  try {
-    if (action === 'profiles') return await listProfiles(db)
+  const directory = resolve(import.meta.dirname, '../../../apps/api', process.env.PGLITE_DIR || '.data')
+  return withLocalDatabase(connectionString, directory, async (db) => {
+    if (action === 'profiles') return listProfiles(db)
     if (action === 'link') {
       await linkInstagramAccount(db, tenant, id)
       return { tenant_id: tenant, instagram_account_id: id }
     }
 
-    if (action === 'dead-letters') return await openDeadLetters(db, tenant)
-    return await resolveDeadLetter(db, tenant, id, step)
-  } finally {
-    await db.destroy()
-  }
+    if (action === 'dead-letters') return openDeadLetters(db, tenant)
+    return resolveDeadLetter(db, tenant, id, step)
+  })
 }
 
 function reportError(error) {

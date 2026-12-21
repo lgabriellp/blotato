@@ -8,6 +8,27 @@ import { serve } from '@hono/node-server'
 import { expect, test, vi } from 'vitest'
 import { localApi } from '../src/server.ts'
 
+test('malformed JSON is a client error but internal syntax errors reach Hono', async () => {
+  const get = vi.fn(async (): Promise<never> => {
+    throw new SyntaxError('private internal failure')
+  })
+  const api = localApi(get)
+  function post(body: string) {
+    return api(
+      new Request('http://localhost/api/console', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      }),
+    )
+  }
+  expect((await post('{')).status).toBe(400)
+  expect(get).not.toHaveBeenCalled()
+  const response = await post('{}')
+  expect(response.status).toBe(500)
+  expect(await response.text()).not.toContain('private internal failure')
+})
+
 test('local drain requires a bearer token and processes only the selected test profile', async () => {
   const db = await openConsole()
   const get = vi.fn(async () => db)
