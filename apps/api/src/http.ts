@@ -66,11 +66,15 @@ async function verify(body: ArrayBuffer, signature: string | null, secret: strin
 }
 
 export async function webhook(request: Request, env: Settings, get: () => Promise<Database>, wake: () => void) {
+  // Without both Meta secrets the integration is off: the endpoint does not exist.
+  if (!env.INSTAGRAM_VERIFY_TOKEN || !env.INSTAGRAM_APP_SECRET) {
+    log('instagram.disabled')
+    return new Response(null, { status: 404 })
+  }
   if (request.method === 'GET') {
     const params = new URL(request.url).searchParams
     const challenge = params.get('hub.challenge')
     if (
-      env.INSTAGRAM_VERIFY_TOKEN &&
       challenge &&
       params.get('hub.mode') === 'subscribe' &&
       params.get('hub.verify_token') === env.INSTAGRAM_VERIFY_TOKEN
@@ -79,7 +83,6 @@ export async function webhook(request: Request, env: Settings, get: () => Promis
     return new Response(null, { status: 403 })
   }
   if (request.method !== 'POST') return new Response(null, { status: 405 })
-  if (!env.INSTAGRAM_APP_SECRET) return new Response(null, { status: 503 })
   const raw = await request.arrayBuffer()
   if (!(await verify(raw, request.headers.get('x-hub-signature-256'), env.INSTAGRAM_APP_SECRET)))
     return new Response(null, { status: 403 })

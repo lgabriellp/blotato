@@ -128,6 +128,18 @@ test('verify Meta challenges and reject forged, malformed or unlinked notificati
   expect((await route(post({ object: 'page' }))).status).toBe(400)
   expect(get).not.toHaveBeenCalled()
   expect((await route(post(delivery('unlinked', 'c', 'pricing')))).status).toBe(200)
+  // Missing either Meta secret turns the endpoint off before any database access.
+  const partial = [
+    {},
+    { INSTAGRAM_APP_SECRET: secrets.INSTAGRAM_APP_SECRET },
+    { INSTAGRAM_VERIFY_TOKEN: secrets.INSTAGRAM_VERIFY_TOKEN },
+  ]
+  for (const env of partial) {
+    const off = vi.fn(async () => db)
+    expect((await webhook(challenge.clone(), env, off, wake)).status).toBe(404)
+    expect((await webhook(post(delivery(shop.accountId, 'c', 'pricing')), env, off, wake)).status).toBe(404)
+    expect(off).not.toHaveBeenCalled()
+  }
   expect(wake).not.toHaveBeenCalled()
   expect(await shop.incoming()).toBe(false)
   expect((await health(get)).status).toBe(200)

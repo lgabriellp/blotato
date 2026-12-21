@@ -64,6 +64,7 @@ test('the edge isolates test profiles from Instagram and only forwards authorize
     JOBS: { fetch: vi.fn().mockResolvedValue(response) },
     CONSOLE_HOST: 'console.example.org',
     INSTAGRAM_APP_SECRET: 'test-secret',
+    INSTAGRAM_VERIFY_TOKEN: 'test-token',
     SMOKE_TOKEN_HASH: createHash('sha256').update(token).digest('hex'),
   }
   const ctx = { waitUntil: vi.fn() }

@@ -9,7 +9,7 @@ import { runJobs } from '../src/jobs.ts'
 
 vi.mock('@bloatato/database/postgres', () => ({ connect: vi.fn() }))
 
-async function scenario() {
+async function scenario(test = true) {
   const db = await openConsole()
   const tenant_id = crypto.randomUUID()
   const accountId = `test:${tenant_id}`
@@ -17,7 +17,7 @@ async function scenario() {
     .insertInto('tenants')
     .values({
       tenant_id,
-      test: true,
+      test,
       name: 'Smoke',
       handle: 'smoke',
       instagram_account_id: accountId,
@@ -128,6 +128,35 @@ test('DEL-18 scheduled recovery never sends to Meta or looks up delivery history
       .where('status', '=', 'accepted')
       .execute()
     expect(sent).toHaveLength(2)
+  } finally {
+    await db.destroy()
+  }
+})
+
+test('DEL-19 without Instagram credentials the jobs worker never calls Meta and keeps live deliveries queued', async () => {
+  const { db, tenant_id, comment } = await scenario(false)
+  try {
+    const [run] = await receiveEvent(db, comment)
+    await claimAction(db, { tenant_id, execution_id: run.id, step_index: run.step_index })
+    // An interrupted send would trigger a history lookup if credentials existed.
+    await db
+      .updateTable('actions')
+      .set({ attempted_at: new Date(0) })
+      .where('tenant_id', '=', tenant_id)
+      .execute()
+    await publish(db, 'inbox', { tenant_id, event: { ...comment, eventId: 'second', contactId: 'leo' } })
+    const request = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected Meta call'))
+    await runJobs(db, {}, true, request)
+    await runJobs(db, { INSTAGRAM_TOKENS: '', INSTAGRAM_HISTORY_TOKENS: '' }, false, request)
+    expect(request).not.toHaveBeenCalled()
+    const accepted = await db
+      .selectFrom('actions')
+      .select('result_id')
+      .where('tenant_id', '=', tenant_id)
+      .where('status', '=', 'accepted')
+      .execute()
+    expect(accepted).toHaveLength(0)
+    expect(await pendingJobs(db, tenant_id)).toBeGreaterThan(0)
   } finally {
     await db.destroy()
   }

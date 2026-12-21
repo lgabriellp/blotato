@@ -136,6 +136,14 @@ and keep the committed migration.
 | API | `CONSOLE_DATABASE_URL` | Pooled TLS URL for `console` when its Hyperdrive binding is omitted |
 | Jobs | `DATABASE_URL` | Pooled TLS URL for `worker` when its Hyperdrive binding is omitted |
 
+The Instagram secrets are optional. Without both Meta secrets, `/api/instagram`
+returns 404 for every request and never opens the database. Without an access
+token for an account, the jobs Worker never calls the Graph API for it: its
+deliveries stay queued and are logged as `delivery.unconfigured`, and recovery
+skips its history lookups. The console, health checks and smoke drain work
+without them. Once the secrets are added, the next sweep retries the queued
+deliveries whose conversations have not expired.
+
 ## Upgrade from two Workers
 
 Keep the configured public hostname. Deploy `apps/worker` and
