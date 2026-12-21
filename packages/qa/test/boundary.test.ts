@@ -185,6 +185,92 @@ test('runtime ternaries are forbidden but conditional types and optional access 
   expect(env.getErrorLines({ workspace: 'packages/domain' })).toEqual([1])
 })
 
+test.each(['apps/api/src', 'apps/worker/src'])('%s requires one explicit HTTP method per route', (workspace) => {
+  const env = new TestEnv()
+  env.lint({
+    workspace,
+    lines: [
+      "api.all('/health', handler)",
+      "router['all'](path, handler)",
+      "api.on('ALL', ['/console', '/sandbox'], guard)",
+      "api.on(['GET', 'all'], path, handler)",
+      "api['on']('*', path, handler)",
+      'api.on(method, path, handler)',
+      "api.on(['GET', method], path, handler)",
+      "api.use('/console', guard)",
+      "api.get('/health', handler)",
+      'api.post(path, handler)',
+      "api.on(['GET', 'POST'], '/instagram', handler)",
+      "api.on('GET', path, () => list('ALL'))",
+      'Promise.all(tasks)',
+      "stream.on('data', receive)",
+    ],
+  })
+
+  expect(env.getErrorLines({ workspace })).toEqual([1, 2, 3, 4, 5, 6, 7, 11])
+})
+
+test('API handlers and helpers leave HTTP method checks to middleware', () => {
+  const env = new TestEnv()
+  const workspace = 'apps/api/src'
+  env.lint({
+    workspace,
+    lines: [
+      "export function webhook(request) { if (request.method === 'GET') return challenge(); return receive() }",
+      "api.get(path, c => c.req.method === 'GET' && challenge())",
+      "api.post(path, c => handlers[c.req.raw['method']](c))",
+      'export function dispatch(req) { const { method } = req; return handlers[method]() }',
+      'api.get(path, c => { if (methods.includes(c.req.method)) return challenge() })',
+      "export function handle(r: Request) { if (r.method === 'GET') return challenge() }",
+      "api.use(path, (c, next) => { if (c.req.method !== 'POST') return denied(); return next() })",
+      "const guard: MiddlewareHandler = (c, next) => { if (c.req.method === 'GET') return next() }",
+      'api.use(path, guard)',
+      'api.get(path, c => log(c.req.method))',
+      "api.post(path, c => pay(c.req, payment.method === 'card'))",
+    ],
+  })
+
+  expect(env.getErrorLines({ workspace })).toEqual([1, 2, 3, 4, 5, 6])
+})
+
+test.each(['apps/api', 'apps/worker'])('%s parses shared schemas without building new ones', (app) => {
+  const env = new TestEnv()
+  env.lint({ workspace: app, lines: ["import 'zod'", "import 'zod/v4'", "import 'zod/mini'"] })
+  env.lint({
+    workspace: `${app}/src`,
+    lines: [
+      "import { z as schema } from 'zod'",
+      "import { sandboxMessage, entityId as id } from '@bloatato/contracts'",
+      "api.get('/', c => schema.uuid().safeParse(c.req.param('id')))",
+      "api.get('/', c => sandboxMessage.pick({ tenant_id: true }).safeParse(c.req.query()))",
+      "api.get('/', c => id.optional().parse(c.req.param('id')))",
+      "api.get('/', c => id.safeParse(c.req.param('id')))",
+      "api.post('/', async c => sandboxMessage.parse(await c.req.json()))",
+      'other.pick({})',
+      'JSON.parse(raw)',
+      "import * as contracts from '@bloatato/contracts'",
+      "api.post('/', c => contracts.sandboxMessage.extend({}).parse(c.req.query()))",
+    ],
+  })
+
+  expect(env.getErrorLines({ workspace: app })).toEqual([1, 2, 3])
+  expect(env.getErrorLines({ workspace: `${app}/src` })).toEqual([1, 4, 5, 11])
+})
+
+test('contracts can declare and compose Zod schemas', () => {
+  const env = new TestEnv()
+  env.lint({
+    workspace: 'packages/contracts/src',
+    lines: [
+      "import { z } from 'zod'",
+      'const query = z.object({ id: z.uuid() })',
+      'export const filter = query.partial()',
+    ],
+  })
+
+  expect(env.getErrorLines({ workspace: 'packages/contracts/src' })).toEqual([])
+})
+
 test.each(['apps/api/src', 'packages/domain/src'])('%s lets errors propagate', (workspace) => {
   const env = new TestEnv()
   env.lint({

@@ -34,8 +34,15 @@ Each workspace lists its allowed direct `@bloatato/*` dependencies in
 
 Biome and the [GritQL rules](packages/qa/rules) enforce additional boundaries.
 
+- Define request and settings schemas in `packages/contracts`. API and worker
+  handlers use `schema.parse(...)` or `schema.safeParse(...)`. Keep Zod imports
+  and schema composition such as `.pick()` and `.extend()` out of both apps.
 - Keep SQL and query builders in `packages/database`. Use its public functions and
   `@bloatato/database/fixtures` for integration test setup and assertions.
+- Register one HTTP method per Hono route. Split GET and POST implementations
+  even when they share a path. Keep shared checks in `.use()` middleware.
+  Biome rejects `.all()`, method arrays and dynamic methods in `.on()`, and
+  method dispatch inside API handlers.
 - Let route and domain errors propagate. Hono's `api.onError` handles HTTP errors.
   Translate malformed input in `apps/api/src/request.ts`. Keep unexpected failures
   visible and preserve the cause when wrapping an error. Backend code must
@@ -446,14 +453,17 @@ every workspace, then runs the Vitest suites concurrently through Moon.
 Use `pnpm check:fix` for safe fixes. Regenerate the excluded design system HTML
 after formatting its sources.
 
-Integration tests use distinct tenants in PGlite. The suite also runs the
+All backend integration tests use PGlite with the application migrations.
+The queue tests run the bundled PGMQ functions. Restart tests use temporary
+on-disk databases. No PostgreSQL server or database URL is required.
+The suite also runs the
 [deployment smoke script](packages/qa/src/smoke.mjs) offline.
 Run just that test with `pnpm --dir apps/console exec vitest run test/smoke.test.tsx`.
 
 ## Instagram adapter
 
 `instagramEvents` accepts a verified webhook payload and extracts text comments
-and DMs as `comment.received` and `dm.received`. The [webhook handler](apps/api/src/http.ts) verifies [Meta’s payload
+and DMs as `comment.received` and `dm.received`. The [webhook handler](apps/api/src/webhook.ts) verifies [Meta’s payload
 signature](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/)
 against the raw request body before parsing it. The runtime deduplicates by tenant, event type and event ID.
 The normalized `eventId` is the comment ID or the

@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Settings } from '@bloatato/contracts/settings'
 import { commit } from '@bloatato/database'
 import {
   ageHistoryCheck,
@@ -16,7 +17,6 @@ import {
 } from '@bloatato/database/fixtures'
 import { createGraphDatabase } from '@bloatato/database/graph-fixture'
 import { openConsole } from '@bloatato/database/local'
-import { connect } from '@bloatato/database/postgres'
 import { enqueueEvents, pendingJobs, publish, read } from '@bloatato/database/queue'
 import {
   atomic,
@@ -31,9 +31,9 @@ import { type InstagramEvent, instagramGraph } from '@bloatato/instagram'
 import { createFakeGraph } from '@bloatato/instagram/testing'
 import { processInbox, processOutbox, reconcileDeliveries, runJobs } from '@bloatato/worker/jobs'
 import { afterAll, expect, test, vi } from 'vitest'
-import { health, type WithDatabase, webhook } from '../src/http.ts'
+import { api, type WithDatabase } from '../src/http.ts'
 
-const db = await testDatabase()
+const db = await openConsole()
 const withDatabase: WithDatabase = (run) => run(db)
 const instagram = await createGraphDatabase()
 afterAll(() => db.destroy())
@@ -922,10 +922,6 @@ class TestEnv {
   getRestoredJobs = () => this.restartAfterAcceptanceResult.pendingJobs
 }
 
-async function testDatabase() {
-  if (process.env.TEST_POSTGRES_URL) return connect(process.env.TEST_POSTGRES_URL)
-  return openConsole()
-}
 async function createShop(
   db: Awaited<ReturnType<typeof openConsole>>,
   maxConversationsPerPerson: number | null = null,
@@ -983,6 +979,17 @@ async function createShop(
   }
   return { tenant_id, accountId, comment, key, incoming, outgoing, run, actions, graph, sentAt, recover, answer }
 }
+function requestApi(request: Request, settings: Settings, withDatabase: WithDatabase, wake: () => void) {
+  return api.fetch(request, {
+    settings,
+    withDatabase,
+    withConsole: withDatabase,
+    consoleAllowed: false,
+    drain: vi.fn(),
+    wake,
+  })
+}
+
 function post(payload: unknown, secret = secrets.INSTAGRAM_APP_SECRET) {
   const body = JSON.stringify(payload)
   const mac = createHmac('sha256', secret).update(body).digest('hex')
@@ -1020,7 +1027,7 @@ async function checkWebhookAccess(shop: Shop) {
 
   const wake = vi.fn()
   const get = vi.fn(() => db)
-  const route = (req: Request) => webhook(req, secrets, (run) => run(get()), wake)
+  const route = (req: Request) => requestApi(req, secrets, (run) => run(get()), wake)
   const challenge = new Request(`${url}?hub.mode=subscribe&hub.verify_token=challenge-token&hub.challenge=12345`)
   const observedChallenge = await (await route(challenge)).text()
   const missingToken = (await route(new Request(url))).status
@@ -1038,12 +1045,15 @@ async function checkWebhookAccess(shop: Shop) {
     const off = vi.fn(() => {
       throw new Error('Unexpected database access')
     })
-    disabledChallenges.push((await webhook(challenge.clone(), env, off, wake)).status)
-    disabledNotifications.push((await webhook(post(delivery(shop.accountId, 'c', 'pricing')), env, off, wake)).status)
+    disabledChallenges.push((await requestApi(challenge.clone(), env, off, wake)).status)
+    disabledNotifications.push(
+      (await requestApi(post(delivery(shop.accountId, 'c', 'pricing')), env, off, wake)).status,
+    )
     disabledDbCalls.push(off.mock.calls.length)
   }
   const wakeCount = wake.mock.calls.length
   const hasInboxJob = await shop.incoming()
+  const health = (connect: WithDatabase) => requestApi(new Request(new URL('/api/health', url)), {}, connect, wake)
   const healthyStatus = (await health(withDatabase)).status
   const offlineStatus = (
     await health(async () => {
@@ -1074,7 +1084,7 @@ async function deliverGuide(shop: Shop) {
 
   const wake = vi.fn()
   const notify = async (id: string, text: string, dm = false) => {
-    const response = await webhook(post(delivery(shop.accountId, id, text, dm)), secrets, withDatabase, wake)
+    const response = await requestApi(post(delivery(shop.accountId, id, text, dm)), secrets, withDatabase, wake)
     notificationStatuses.push(response.status)
     consumedNotifications.push(await shop.incoming())
   }
@@ -1125,7 +1135,7 @@ async function deliverGuide(shop: Shop) {
 
 async function dequeueCompetingComment(shop: Shop) {
   await receiveEvent(db, shop.comment)
-  await webhook(post(delivery(shop.accountId, 'competing', 'pricing')), secrets, withDatabase, () => {})
+  await requestApi(post(delivery(shop.accountId, 'competing', 'pricing')), secrets, withDatabase, () => {})
   await shop.outgoing(async () => Response.json({ error: { code: 10 } }, { status: 400 }))
   const originalStatus = (await shop.run()).status
   const consumedComment = await shop.incoming()
@@ -1409,7 +1419,7 @@ async function restartWorker() {
     const { tenant_id, accountId, graph, sentAt } = await createShop(disk)
     const env = { ...secrets, INSTAGRAM_TOKENS: JSON.stringify({ [accountId]: 'test-token' }) }
     const receive = () =>
-      webhook(
+      requestApi(
         post(delivery(accountId, 'c', 'pricing')),
         env,
         (run) => run(disk),
@@ -1674,7 +1684,7 @@ async function sendMixedBatch(shop: Shop) {
       },
     ],
   })
-  const webhookStatus = (await webhook(request, secrets, withDatabase, wake)).status
+  const webhookStatus = (await requestApi(request, secrets, withDatabase, wake)).status
   const wakeCount = wake.mock.calls.length
   await shop.incoming()
   await shop.incoming()

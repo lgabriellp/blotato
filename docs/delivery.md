@@ -250,11 +250,6 @@ Run the automated checks from the repository root with dependencies installed.
 (cd apps/api && node --run test -- test/queues.test.ts)
 ```
 
-To exercise competing PostgreSQL sessions, set `TEST_POSTGRES_URL` to an empty disposable database. The migration installs the bundled PGMQ functions. The tests leave profiles and queue records in that database. With the variable unset, the queue suite uses PGlite.
-
-```sh
-(cd apps/api && DATABASE_URL="${TEST_POSTGRES_URL:?Set a disposable database URL}" node --run admin -- migrate &&
-  TEST_POSTGRES_URL="$TEST_POSTGRES_URL" node --run test -- test/queues.test.ts)
-```
+The queue suite runs the bundled PGMQ functions in PGlite. Restart tests reopen a temporary on-disk database. PGlite serializes database access, so these tests cannot reproduce races between separate PostgreSQL sessions such as the competing receipt claims in `ROB-06`.
 
 **Live Instagram validation remains open.** On a controlled test account, repeat DEL-11 and DEL-08 with a public reply, private prompt and follow-up DM. Interrupt processing after Instagram accepts each send and before the receipt is saved. Compare each recovered `result_id` with the original Instagram ID, verify one visible copy and one send attempt, and confirm that recovery issued only GET requests. Record the outcome for each send type before marking live validation complete.

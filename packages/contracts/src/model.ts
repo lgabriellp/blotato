@@ -152,13 +152,20 @@ const configSchema = z.strictObject({
   steps: stepsSchema,
 })
 const sampleSchema = z.object({ input: text('Test message'), replies: z.array(text('Reply')) })
-const id = z.guid('Invalid ID.')
+export const entityId = z.guid('Invalid ID.')
 const revision = z.int().positive('Invalid revision.')
-const key = { tenant_id: id, id, revision }
+const key = { tenant_id: entityId, id: entityId, revision }
+
+export const testTenantId = z.uuid()
+export const sandboxHistoryQuery = z.object({
+  tenant_id: entityId,
+  session_id: z.uuid().optional(),
+  conversation_id: z.uuid().optional(),
+})
 
 export const sandboxMessage = z.strictObject({
-  tenant_id: id.toLowerCase(),
-  automation_id: id.toLowerCase(),
+  tenant_id: entityId.toLowerCase(),
+  automation_id: entityId.toLowerCase(),
   revision,
   session_id: z.uuid().toLowerCase(),
   event_id: z.uuid().toLowerCase(),
@@ -188,15 +195,15 @@ export type TestConversation = {
 }
 
 const changeSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('tenant'), tenant_id: id.optional(), name: text('Profile name', 60), handle }),
-  z.object({ type: z.literal('removeTenant'), tenant_id: id }),
+  z.object({ type: z.literal('tenant'), tenant_id: entityId.optional(), name: text('Profile name', 60), handle }),
+  z.object({ type: z.literal('removeTenant'), tenant_id: entityId }),
   z.object({ type: z.literal('archiveAutomation'), ...key }),
   z.object({ type: z.literal('toggle'), ...key, enabled: z.boolean('Invalid status.') }),
   z
     .object({
       type: z.literal('automation'),
-      tenant_id: id,
-      id: id.optional(),
+      tenant_id: entityId,
+      id: entityId.optional(),
       revision: revision.optional(),
       draft_config: configSchema,
     })

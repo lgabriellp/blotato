@@ -15,6 +15,24 @@ vi.mocked(connect).mockImplementation((url) => {
   return db
 })
 
+test.each([
+  ['health', false, 405, 'GET'],
+  ['instagram', false, 405, 'GET, POST'],
+  ['console', true, 405, 'GET, POST'],
+  ['sandbox', true, 405, 'GET, POST'],
+  ['console', false, 404, null],
+  ['sandbox', false, 404, null],
+  ['test-tenants/invalid/drain', true, 404, null],
+  ['unknown', true, 404, null],
+] as const)('HEAD /api/%s with console access %s returns %i', async (path, consoleAllowed, status, allow) => {
+  const env = new TestEnv()
+
+  await env.head({ path, consoleAllowed })
+
+  expect(env.getHeadStatus()).toBe(status)
+  expect(env.getHeadAllow()).toBe(allow)
+})
+
 test('edge routes reject unsupported methods and disabled webhooks before opening a database', async () => {
   const env = new TestEnv()
 
@@ -63,6 +81,16 @@ test('the edge isolates test profiles from Instagram and only forwards authorize
 })
 
 class TestEnv {
+  private headResponse!: Response
+  async head({ path, consoleAllowed }: { path: string; consoleAllowed: boolean }) {
+    const env = { JOBS: { fetch: vi.fn() }, CONSOLE_HOST: '' }
+    if (consoleAllowed) env.CONSOLE_HOST = 'example.org'
+    const request = new Request(`https://example.org/api/${path}`, { method: 'HEAD' })
+    this.headResponse = await api.fetch(request, env, { waitUntil: vi.fn() })
+  }
+  getHeadStatus = () => this.headResponse.status
+  getHeadAllow = () => this.headResponse.headers.get('Allow')
+
   private postToDisabledRoutesResult!: Awaited<ReturnType<typeof postToDisabledRoutes>>
   async postToDisabledRoutes() {
     this.postToDisabledRoutesResult = await postToDisabledRoutes()

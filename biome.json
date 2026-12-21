@@ -96,14 +96,21 @@
       "plugins": ["./packages/qa/rules/no-unmanaged-timers.grit"]
     },
     {
+      "includes": ["apps/api/src/**"],
+      "plugins": ["./packages/qa/rules/no-route-method-dispatch.grit"]
+    },
+    {
+      "includes": ["apps/api/src/**", "apps/worker/src/**"],
+      "plugins": ["./packages/qa/rules/no-route-schemas.grit", "./packages/qa/rules/no-catch-all-routes.grit"]
+    },
+    {
       "includes": [
         "**",
         "!apps/api/src/server.ts",
         "!packages/admin/src/admin.mjs",
         "!apps/console/next.config.mjs",
         "!packages/infra/src/edge.mjs",
-        "!packages/qa/src/smoke.mjs",
-        "!apps/api/test/queues.test.ts"
+        "!packages/qa/src/smoke.mjs"
       ],
       "plugins": ["./packages/qa/rules/environment.grit"]
     },

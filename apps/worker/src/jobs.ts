@@ -1,4 +1,5 @@
-import { log, type Settings } from '@bloatato/contracts/settings'
+import { entityId } from '@bloatato/contracts'
+import { instagramTokens, log, type Settings } from '@bloatato/contracts/settings'
 import type { Database } from '@bloatato/database'
 import { ack, pendingJobs, read } from '@bloatato/database/queue'
 import {
@@ -13,7 +14,6 @@ import {
   recordDeliveryHistory,
 } from '@bloatato/database/runtime'
 import { type HistoryResult, InstagramApiError, type InstagramClient, instagramGraph } from '@bloatato/instagram'
-import { z } from 'zod'
 
 type ClientFor = (account: string) => InstagramClient | undefined
 
@@ -113,7 +113,7 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
 }
 
 export async function drainTestTenant(db: Database, tenant_id: string): Promise<Response> {
-  if (!z.guid().safeParse(tenant_id).success) return new Response(null, { status: 400 })
+  if (!entityId.safeParse(tenant_id).success) return new Response(null, { status: 400 })
   const profile = await deliveryProfile(db, tenant_id)
   if (!profile?.test) return new Response(null, { status: 404 })
   await expireWaits(db, tenant_id)
@@ -163,7 +163,7 @@ export async function reconcileDeliveries(db: Database, client: Pick<InstagramCl
 }
 
 function credentials(raw?: string) {
-  return z.record(z.string().min(1), z.string().min(1)).parse(JSON.parse(raw || '{}'))
+  return instagramTokens.parse(JSON.parse(raw || '{}'))
 }
 
 function jobBudget(recover: boolean) {
