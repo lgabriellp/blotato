@@ -3,24 +3,30 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { commit } from '@bloatato/database'
+import {
+  ageHistoryCheck,
+  deadLetters,
+  executions,
+  expireExecutions,
+  interactions,
+  makeVisible,
+  outboxDelays,
+  setAttempt,
+  actions as tenantActions,
+} from '@bloatato/database/fixtures'
+import { createGraphDatabase } from '@bloatato/database/graph-fixture'
 import { openConsole } from '@bloatato/database/local'
 import { connect } from '@bloatato/database/postgres'
-import { publish, read } from '@bloatato/database/queue'
-import {
-  claimAction,
-  finishAction,
-  linkInstagramAccount,
-  receiveEvent,
-  reconcileDeliveries,
-} from '@bloatato/database/runtime'
+import { pendingJobs, publish, read } from '@bloatato/database/queue'
+import { atomic, claimAction, finishAction, linkInstagramAccount, receiveEvent } from '@bloatato/database/runtime'
 import { type InstagramEvent, instagramGraph } from '@bloatato/instagram'
-import { createFakeGraph, createGraphDatabase } from '@bloatato/testing'
-import { processInbox, processOutbox, runJobs } from '@bloatato/worker/jobs'
-import { sql } from 'kysely'
+import { createFakeGraph } from '@bloatato/instagram/testing'
+import { processInbox, processOutbox, reconcileDeliveries, runJobs } from '@bloatato/worker/jobs'
 import { afterAll, test as base, expect, vi } from 'vitest'
-import { health, webhook } from '../src/http.ts'
+import { health, type WithDatabase, webhook } from '../src/http.ts'
 
 const db = process.env.TEST_POSTGRES_URL ? connect(process.env.TEST_POSTGRES_URL) : await openConsole()
+const withDatabase: WithDatabase = (run) => run(db)
 const instagram = await createGraphDatabase()
 afterAll(() => db.destroy())
 afterAll(() => instagram.destroy())
@@ -80,9 +86,12 @@ async function createShop(db: Awaited<ReturnType<typeof openConsole>>) {
   const client = (request: typeof fetch) => instagramGraph(accountId, 'test-token', request)
   const outgoing = (request: typeof fetch = graph.request) => processOutbox(db, () => client(request), tenant_id)
   const recover = (request: typeof fetch = graph.request) => reconcileDeliveries(db, client(request))
-  const actions = () =>
-    db.selectFrom('actions').selectAll().where('tenant_id', '=', tenant_id).orderBy('step_index').execute()
-  const run = () => db.selectFrom('executions').selectAll().where('tenant_id', '=', tenant_id).executeTakeFirstOrThrow()
+  const actions = () => tenantActions(db, tenant_id)
+  const run = async () => {
+    const [execution] = await executions(db, tenant_id)
+    if (!execution) throw new Error('Missing execution')
+    return execution
+  }
   return { tenant_id, accountId, comment, key, incoming, outgoing, run, actions, graph, sentAt, recover, answer }
 }
 const test = base.extend('shop', { auto: true }, () => createShop(db)).concurrent
@@ -105,22 +114,15 @@ function delivery(account: string, id: string, text: string, dm = false) {
   return { object: 'instagram', entry: [{ id: account, ...item }] }
 }
 async function visible(tenant_id: string, queue: 'inbox' | 'outbox', database = db) {
-  const table = sql.table(`pgmq.q_${queue}`)
-  const { rows } = await sql<{
-    vt: Date
-    enqueued_at: Date
-  }>`update ${table} set vt=clock_timestamp() where message->>'tenant_id'=${tenant_id} returning enqueued_at,vt`.execute(
-    database,
-  )
-  expect(rows).toHaveLength(1)
+  expect(await makeVisible(database, tenant_id, queue)).toBe(1)
 }
 
 test('verify Meta challenges and reject forged, malformed or unlinked notifications before scheduling', async ({
   shop,
 }) => {
   const wake = vi.fn()
-  const get = vi.fn(async () => db)
-  const route = (req: Request) => webhook(req, secrets, get, wake)
+  const get = vi.fn(() => db)
+  const route = (req: Request) => webhook(req, secrets, (run) => run(get()), wake)
   const challenge = new Request(`${url}?hub.mode=subscribe&hub.verify_token=challenge-token&hub.challenge=12345`)
   expect(await (await route(challenge)).text()).toBe('12345')
   expect((await route(new Request(url))).status).toBe(403)
@@ -135,14 +137,16 @@ test('verify Meta challenges and reject forged, malformed or unlinked notificati
     { INSTAGRAM_VERIFY_TOKEN: secrets.INSTAGRAM_VERIFY_TOKEN },
   ]
   for (const env of partial) {
-    const off = vi.fn(async () => db)
+    const off = vi.fn(() => {
+      throw new Error('Unexpected database access')
+    })
     expect((await webhook(challenge.clone(), env, off, wake)).status).toBe(404)
     expect((await webhook(post(delivery(shop.accountId, 'c', 'pricing')), env, off, wake)).status).toBe(404)
     expect(off).not.toHaveBeenCalled()
   }
   expect(wake).not.toHaveBeenCalled()
   expect(await shop.incoming()).toBe(false)
-  expect((await health(get)).status).toBe(200)
+  expect((await health(withDatabase)).status).toBe(200)
   expect(
     (
       await health(async () => {
@@ -157,7 +161,7 @@ test('E2E-01 to E2E-04 signed events deliver one ordered guide across redeliveri
 }) => {
   const wake = vi.fn()
   const notify = async (id: string, text: string, dm = false) => {
-    const response = await webhook(post(delivery(shop.accountId, id, text, dm)), secrets, async () => db, wake)
+    const response = await webhook(post(delivery(shop.accountId, id, text, dm)), secrets, withDatabase, wake)
     expect(response.status).toBe(200)
     expect(await shop.incoming()).toBe(true)
   }
@@ -188,31 +192,20 @@ test('E2E-01 to E2E-04 signed events deliver one ordered guide across redeliveri
   expect(sent[2]).toEqual({ recipient: { id: 'mia' }, message: { text: guide } })
   expect((await shop.run()).status).toBe('completed')
   expect(wake).toHaveBeenCalledTimes(6)
-  expect(
-    (await sql`select 1 from pgmq.q_inbox where message->>'tenant_id'=${shop.tenant_id}`.execute(db)).rows,
-  ).toEqual([])
+  expect(await pendingJobs(db, shop.tenant_id)).toBe(0)
 })
 
 test('LIM-02 a competing comment stays denied when its original conversation ends before dequeue', async ({ shop }) => {
   await receiveEvent(db, shop.comment)
-  await webhook(
-    post(delivery(shop.accountId, 'competing', 'pricing')),
-    secrets,
-    async () => db,
-    () => {},
-  )
+  await webhook(post(delivery(shop.accountId, 'competing', 'pricing')), secrets, withDatabase, () => {})
   await shop.outgoing(async () => Response.json({ error: { code: 10 } }, { status: 400 }))
   expect((await shop.run()).status).toBe('failed')
   expect(await shop.incoming()).toBe(true)
   expect(await read(db, 'outbox', shop.tenant_id)).toBeUndefined()
-  expect(
-    await db
-      .selectFrom('interactions')
-      .select('denied_reason')
-      .where('tenant_id', '=', shop.tenant_id)
-      .where('event_id', '=', 'competing')
-      .executeTakeFirst(),
-  ).toEqual({ denied_reason: 'conversation_active' })
+  expect(await interactions(db, shop.tenant_id)).toContainEqual({
+    event_id: 'competing',
+    denied_reason: 'conversation_active',
+  })
 })
 
 test('DEL-06 only the scheduled attempt can retry a confirmed rejection', async ({ shop }) => {
@@ -245,21 +238,18 @@ test('DEL-16 transient failures schedule three delayed retries before a single d
     expect(await shop.outgoing(reject)).toBe(true)
     expect(await shop.outgoing(reject)).toBe(false)
     if (attempt < 4) {
-      const messages = await sql<{
-        delay: number
-      }>`select extract(epoch from vt-enqueued_at)::float as delay from pgmq.q_outbox
- where message->>'tenant_id'=${shop.tenant_id}`.execute(db)
-      expect(messages.rows).toHaveLength(1)
-      expect(messages.rows[0].delay).toBeGreaterThanOrEqual(2 ** attempt - 0.5)
-      expect(messages.rows[0].delay).toBeLessThan(2 ** (attempt + 1) + 0.5)
+      const messages = await outboxDelays(db, shop.tenant_id)
+      expect(messages).toHaveLength(1)
+      expect(messages[0].delay).toBeGreaterThanOrEqual(2 ** attempt - 0.5)
+      expect(messages[0].delay).toBeLessThan(2 ** (attempt + 1) + 0.5)
       await visible(shop.tenant_id, 'outbox')
     }
   }
   expect(reject).toHaveBeenCalledTimes(4)
   expect((await shop.run()).status).toBe('failed')
-  expect(
-    await db.selectFrom('dead_letters').selectAll().where('tenant_id', '=', shop.tenant_id).execute(),
-  ).toMatchObject([{ step_index: 1, attempts: 4, reason: 'transient_retries_exhausted' }])
+  expect(await deadLetters(db, shop.tenant_id)).toMatchObject([
+    { step_index: 1, attempts: 4, reason: 'transient_retries_exhausted' },
+  ])
 })
 
 test('DEL-07 a permanently rejected question closes the run without repeating the public reply', async ({ shop }) => {
@@ -288,10 +278,8 @@ test('DEL-08 losing a receipt or an outbox lease cannot authorize a second send'
   await shop.outgoing(lost)
   expect(lost).toHaveBeenCalledTimes(1)
   expect(await shop.outgoing(lost)).toBe(false)
-  expect(await db.selectFrom('actions').selectAll().where('tenant_id', '=', shop.tenant_id).execute()).toMatchObject([
-    { status: 'unknown', attempts: 1 },
-  ])
-  expect(await db.selectFrom('dead_letters').selectAll().where('tenant_id', '=', shop.tenant_id).execute()).toEqual([])
+  expect(await shop.actions()).toMatchObject([{ status: 'unknown', attempts: 1 }])
+  expect(await deadLetters(db, shop.tenant_id)).toEqual([])
 })
 
 test('DEL-01 competing workers consume duplicate notifications and duplicate jobs with one public reply', async ({
@@ -303,7 +291,7 @@ test('DEL-01 competing workers consume duplicate notifications and duplicate job
     publish(db, 'inbox', { tenant_id, event: comment }),
   ])
   expect(await Promise.all([incoming(), incoming()])).toEqual([true, true])
-  const runs = await db.selectFrom('executions').select('id').where('tenant_id', '=', tenant_id).execute()
+  const runs = await executions(db, tenant_id)
   expect(runs).toHaveLength(1)
   await publish(db, 'outbox', { tenant_id, execution_id: runs[0].id, step_index: 1, attempts: 0 })
   const send = vi.fn(graph.request)
@@ -331,8 +319,7 @@ test('DEL-11 and DEL-12 a lost prompt receipt survives unavailable and delayed h
   const promptId = String(deliveries[1].id)
   const { expires_at } = await shop.run()
   expect(expires_at).toBeInstanceOf(Date)
-  const prompt = db.updateTable('actions').where('tenant_id', '=', tenant_id).where('step_index', '=', 2)
-  await prompt.set({ attempted_at: sentAt }).execute()
+  await setAttempt(db, tenant_id, sentAt, 2)
   const history = vi
     .fn(graph.request)
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -348,7 +335,7 @@ test('DEL-11 and DEL-12 a lost prompt receipt survives unavailable and delayed h
     expect(await shop.run()).toMatchObject({ status: 'running', step_index: 2, expires_at })
     expect(await shop.outgoing()).toBe(false)
     expect(await shop.recover(history)).toEqual([])
-    await prompt.set({ history_checked_at: sql`statement_timestamp() - interval '6 minutes'` }).execute()
+    await ageHistoryCheck(db, tenant_id, 2)
   }
   const results = await Promise.all([shop.recover(history), shop.recover(history)])
   expect(results.flat()).toMatchObject([{ status: 'matched', step_index: 2 }])
@@ -395,16 +382,8 @@ for (const { name, attempts, ambiguous } of [
     expect(delivered[2].body).toEqual({ recipient: { id: 'mia' }, message: { text: guide } })
     if (ambiguous) await instagramGraph(accountId, 'test-token', graph.request).sendMessage('mia', guide)
     // Keep any rejected attempt outside the delivery window.
-    await db
-      .updateTable('actions')
-      .set(
-        attempts === 2
-          ? { attempted_at: new Date(sentAt.getTime() - 120_000), retried_at: sentAt }
-          : { attempted_at: sentAt },
-      )
-      .where('tenant_id', '=', tenant_id)
-      .where('step_index', '=', 4)
-      .execute()
+    const attemptedAt = attempts === 2 ? new Date(sentAt.getTime() - 120_000) : sentAt
+    await setAttempt(db, tenant_id, attemptedAt, 4, attempts === 2 ? sentAt : undefined)
     const status = ambiguous ? 'ambiguous' : 'matched'
     expect(await shop.recover()).toMatchObject([{ status, step_index: 4 }])
     expect((await shop.actions())[2]).toMatchObject({
@@ -437,10 +416,10 @@ test('an aborted transition leaves the original inbox message available and roll
 }) => {
   await publish(db, 'inbox', { tenant_id: shop.tenant_id, event: shop.comment })
   await expect(
-    db.transaction().execute(async (trx) => {
-      const row = await read(trx, 'inbox', shop.tenant_id)
-      await receiveEvent(trx, row.message.event)
-      expect(await read(trx, 'outbox', shop.tenant_id)).toBeDefined()
+    atomic(db, async (trx) => {
+      const row = await read(db, 'inbox', shop.tenant_id, trx)
+      await receiveEvent(db, row.message.event, undefined, trx)
+      expect(await read(db, 'outbox', shop.tenant_id, trx)).toBeDefined()
       throw new Error('interrupted')
     }),
   ).rejects.toThrow('interrupted')
@@ -477,7 +456,7 @@ for (const cancel of [false, true]) {
     expect(await shop.run()).toMatchObject(
       cancel ? { status: 'cancelled', step_index: 2 } : { status: 'running', step_index: 4 },
     )
-    expect(await db.selectFrom('interactions').selectAll().where('tenant_id', '=', tenant_id).execute()).toHaveLength(2)
+    expect(await interactions(db, tenant_id)).toHaveLength(2)
     const send = vi.fn(async () => Response.json({ message_id: 'guide', recipient_id: 'mia' }))
     // The manually confirmed question still has its original queue entry.
     expect(await shop.outgoing(send)).toBe(true)
@@ -499,7 +478,7 @@ base.concurrent(
         webhook(
           post(delivery(accountId, 'c', 'pricing')),
           env,
-          async () => disk,
+          (run) => run(disk),
           () => {},
         )
       expect((await receive()).status).toBe(200)
@@ -515,12 +494,7 @@ base.concurrent(
       disk = await openConsole(directory)
       const [published] = await graph.deliveries()
       expect(published).toMatchObject({ path: '/v27.0/c/replies', body: { message: reply } })
-      const stranded = await disk
-        .updateTable('actions')
-        .set({ attempted_at: sentAt })
-        .where('tenant_id', '=', tenant_id)
-        .returning(['status', 'attempts', 'result_id'])
-        .execute()
+      const stranded = await setAttempt(disk, tenant_id, sentAt)
       expect(stranded).toEqual([{ status: 'sending', attempts: 1, result_id: null }])
       await visible(tenant_id, 'outbox', disk)
       const calls: string[] = []
@@ -540,13 +514,11 @@ base.concurrent(
         published,
         { body: { recipient: { comment_id: 'c' }, message: { text: question } } },
       ])
-      expect(await disk.selectFrom('actions').selectAll().orderBy('step_index').execute()).toMatchObject([
+      expect(await tenantActions(disk, tenant_id)).toMatchObject([
         { status: 'accepted', result_id: String(published.id), attempts: 1, history_status: 'matched' },
         { status: 'accepted', result_id: String(delivered[1].id), attempts: 1 },
       ])
-      expect(
-        await disk.selectFrom('executions').selectAll().where('tenant_id', '=', tenant_id).execute(),
-      ).toMatchObject([{ status: 'waiting', step_index: 3 }])
+      expect(await executions(disk, tenant_id)).toMatchObject([{ status: 'waiting', step_index: 3 }])
     } finally {
       await disk.destroy()
       await rm(directory, { recursive: true, force: true })
@@ -573,11 +545,7 @@ test('E2E-05 and E2E-06 an expired reply stays closed when an independent DM rul
   const key = { tenant_id, id: automationId, revision: 1 }
   await commit(db, { ...key, type: 'approve', runs: [{ input: 'Hi', replies: [] }] })
   await commit(db, { ...key, type: 'toggle', enabled: true })
-  await db
-    .updateTable('executions')
-    .set({ expires_at: new Date(0) })
-    .where('tenant_id', '=', tenant_id)
-    .execute()
+  await expireExecutions(db, tenant_id)
   await publish(db, 'inbox', {
     tenant_id,
     event: {

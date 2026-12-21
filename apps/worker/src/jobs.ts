@@ -2,24 +2,27 @@ import { log, type Settings } from '@bloatato/contracts/settings'
 import type { Database } from '@bloatato/database'
 import { ack, pendingJobs, read } from '@bloatato/database/queue'
 import {
+  atomic,
   claimAction,
+  deliveryCandidates,
+  deliveryProfile,
   expireWaits,
   finishAction,
   type Result,
   receiveEvent,
-  reconcileDeliveries,
+  recordDeliveryHistory,
 } from '@bloatato/database/runtime'
-import { InstagramApiError, type InstagramClient, instagramGraph } from '@bloatato/instagram'
+import { type HistoryResult, InstagramApiError, type InstagramClient, instagramGraph } from '@bloatato/instagram'
 import { z } from 'zod'
 
 type ClientFor = (account: string) => InstagramClient | undefined
 
 export async function processInbox(db: Database, tenant?: string) {
-  const outcome = await db.transaction().execute(async (trx) => {
-    const row = await read(trx, 'inbox', tenant)
+  const outcome = await atomic(db, async (trx) => {
+    const row = await read(db, 'inbox', tenant, trx)
     if (!row) return
-    const [run] = await receiveEvent(trx, row.message.event, row.message)
-    await ack(trx, 'inbox', row.id)
+    const [run] = await receiveEvent(db, row.message.event, row.message, trx)
+    await ack(db, 'inbox', row.id, trx)
     return {
       tenant_id: row.message.tenant_id,
       queue_id: row.id,
@@ -57,20 +60,16 @@ async function send(client: InstagramClient, claim: Claim): Promise<Result> {
 }
 
 export async function processOutbox(db: Database, clientFor: ClientFor, tenant?: string) {
-  const job = await db.transaction().execute(async (trx) => {
-    const row = await read(trx, 'outbox', tenant)
+  const job = await atomic(db, async (trx) => {
+    const row = await read(db, 'outbox', tenant, trx)
     if (!row) return
     const { tenant_id } = row.message
-    const account = await trx
-      .selectFrom('tenants')
-      .select(['instagram_account_id', 'test'])
-      .where('tenant_id', '=', tenant_id)
-      .executeTakeFirst()
+    const account = await deliveryProfile(db, tenant_id, trx)
     if (account?.test) {
       // No network boundary. Commit the synthetic receipt, transition and ack together.
-      const claim = await claimAction(trx, row.message)
-      if (claim) await finishAction(trx, claim, { resultId: `test:${claim.execution_id}:${claim.step_index}` })
-      await ack(trx, 'outbox', row.id)
+      const claim = await claimAction(db, row.message, trx)
+      if (claim) await finishAction(db, claim, { resultId: `test:${claim.execution_id}:${claim.step_index}` }, trx)
+      await ack(db, 'outbox', row.id, trx)
       return { skipped: true } as const
     }
     const client = account?.instagram_account_id && clientFor(account.instagram_account_id)
@@ -78,9 +77,9 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
       log('delivery.unconfigured', { tenant_id, queue_id: row.id })
       return { skipped: true } as const
     }
-    const claim = await claimAction(trx, row.message)
+    const claim = await claimAction(db, row.message, trx)
     if (!claim) {
-      await ack(trx, 'outbox', row.id)
+      await ack(db, 'outbox', row.id, trx)
       return { skipped: true } as const
     }
     return { client, claim, id: row.id }
@@ -89,9 +88,9 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
   if (job.skipped) return true
   const { client, claim, id } = job
   const result = await send(client, claim)
-  const completed = await db.transaction().execute(async (trx) => {
-    const run = await finishAction(trx, claim, result)
-    await ack(trx, 'outbox', id)
+  const completed = await atomic(db, async (trx) => {
+    const run = await finishAction(db, claim, result, trx)
+    await ack(db, 'outbox', id, trx)
     return run
   })
   const { tenant_id, execution_id, step_index, attempts } = claim
@@ -114,13 +113,8 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
 
 export async function drainTestTenant(db: Database, tenant_id: string): Promise<Response> {
   if (!z.guid().safeParse(tenant_id).success) return new Response(null, { status: 400 })
-  const profile = await db
-    .selectFrom('tenants')
-    .select('tenant_id')
-    .where('tenant_id', '=', tenant_id)
-    .where('test', '=', true)
-    .executeTakeFirst()
-  if (!profile) return new Response(null, { status: 404 })
+  const profile = await deliveryProfile(db, tenant_id)
+  if (!profile?.test) return new Response(null, { status: 404 })
   await expireWaits(db, tenant_id)
   const end = Date.now() + 12_000
   while (Date.now() < end) {
@@ -132,11 +126,45 @@ export async function drainTestTenant(db: Database, tenant_id: string): Promise<
   return Response.json({ tenant_id, pending }, { status: pending ? 202 : 200 })
 }
 
+// Read Instagram outside the transaction. Competing workers can look, but only one may commit.
+export async function reconcileDeliveries(db: Database, client: Pick<InstagramClient, 'accountId' | 'lookupDelivery'>) {
+  const candidates = await deliveryCandidates(db, client.accountId)
+  const outcomes = []
+  for (const candidate of candidates) {
+    const { tenant_id, execution_id, step_index } = candidate
+    const step = candidate.steps[step_index]
+    if (step.kind !== 'action') continue
+    const attemptedAt = candidate.retried_at ?? candidate.attempted_at
+    let observation: HistoryResult | { status: 'unavailable' } = { status: 'incomplete' }
+    if (attemptedAt) {
+      try {
+        observation = await client.lookupDelivery(
+          step.type === 'comment.send'
+            ? {
+                type: step.type,
+                text: step.text,
+                commentId: candidate.last_comment_id ?? candidate.event_id,
+                attemptedAt,
+              }
+            : { type: step.type, text: step.text, contactId: candidate.contact_id, attemptedAt },
+        )
+      } catch {
+        observation = { status: 'unavailable' }
+      }
+    }
+
+    const status = await recordDeliveryHistory(db, client.accountId, candidate, observation)
+    if (status) outcomes.push({ tenant_id, execution_id, step_index, status })
+    if (observation.status === 'unavailable') break
+  }
+  return outcomes
+}
+
 function credentials(raw?: string) {
   return z.record(z.string().min(1), z.string().min(1)).parse(JSON.parse(raw || '{}'))
 }
 
-export async function runJobs(db: Database, env: Settings, recover: boolean, request: typeof fetch = fetch) {
+export async function runJobs(db: Database, env: Settings, recover: boolean, request?: typeof fetch) {
   const tokens = credentials(env.INSTAGRAM_TOKENS)
   if (recover) {
     await expireWaits(db)

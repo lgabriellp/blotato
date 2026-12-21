@@ -1,6 +1,6 @@
 # Database operations
 
-Run these commands from the repository root on Node.js 24+ with dependencies installed.
+Run the [admin CLI](../packages/admin/src/admin.mjs) from the repository root on Node.js 24+ with dependencies installed.
 They print JSON and exit with a nonzero code on failure. Keep database credentials in
 the environment.
 

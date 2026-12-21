@@ -1,8 +1,8 @@
 import { InputError, type Step, validateConfig } from '@bloatato/contracts'
 import { advance } from '@bloatato/domain/execution'
-import { type HistoryResult, type InstagramClient, type InstagramEvent, sendWindowMs } from '@bloatato/instagram'
-import { type Generated, type NotNull, type Selectable, sql } from 'kysely'
-import type { Audit, Database } from './database.ts'
+import { type HistoryResult, type InstagramEvent, sendWindowMs } from '@bloatato/instagram'
+import { type Generated, Transaction as KyselyTransaction, type NotNull, type Selectable, sql } from 'kysely'
+import type { Audit, Database, Transaction } from './database.ts'
 import { readConfig } from './legacy.ts'
 import { type InboxContext, publish } from './queue.ts'
 
@@ -49,14 +49,22 @@ export type RuntimeTables = {
     }
 }
 
-export async function expireWaits(db: Database, tenant_id?: string, contact?: string) {
-  let expired = db
+export async function expireWaits(db: Database, tenant_id?: string, contact?: string, trx?: Transaction) {
+  let expired = (trx ?? db)
     .updateTable('executions')
     .set({ status: 'expired', expires_at: null })
     .where('status', 'in', ['running', 'waiting'])
     .where('expires_at', '<=', sql<Date>`statement_timestamp()`)
   if (contact) expired = expired.where('contact_id', '=', contact)
   return (tenant_id ? expired.where('tenant_id', '=', tenant_id) : expired).executeTakeFirst()
+}
+
+export function deliveryProfile(db: Database, tenant_id: string, trx?: Transaction) {
+  return (trx ?? db)
+    .selectFrom('tenants')
+    .select(['instagram_account_id', 'test'])
+    .where('tenant_id', '=', tenant_id)
+    .executeTakeFirst()
 }
 
 // Only call after verifying ownership with Instagram. Profile edits never change the binding.
@@ -72,46 +80,47 @@ export async function linkInstagramAccount(db: Database, tenant_id: string, acco
 }
 
 // Administrative changes take an exclusive profile lock. Routing shares it across followers.
-export async function lockProfile(trx: Database, tenant_id: string) {
-  const profile = await trx
+export async function lockProfile(db: Database, tenant_id: string, trx?: Transaction) {
+  const profile = await (trx ?? db)
     .selectFrom('tenants')
     .select('instagram_account_id')
     .where('tenant_id', '=', tenant_id)
     .forUpdate()
     .executeTakeFirst()
-  await expireWaits(trx, tenant_id)
+  await expireWaits(db, tenant_id, undefined, trx)
   return profile?.instagram_account_id
 }
 
-async function lockFollower(trx: Database, tenant_id: string, contact: string) {
-  await sql`select pg_advisory_xact_lock(hashtextextended(${`${tenant_id}:${contact}`},0))`.execute(trx)
-  await expireWaits(trx, tenant_id, contact)
+async function lockFollower(db: Database, tenant_id: string, contact: string, trx?: Transaction) {
+  await sql`select pg_advisory_xact_lock(hashtextextended(${`${tenant_id}:${contact}`},0))`.execute(trx ?? db)
+  await expireWaits(db, tenant_id, contact, trx)
 }
-async function lockAction(trx: Database, key: ActionKey) {
-  const profile = await trx
+async function lockAction(db: Database, key: ActionKey, trx?: Transaction) {
+  const profile = await (trx ?? db)
     .selectFrom('tenants')
     .select('instagram_account_id')
     .where('tenant_id', '=', key.tenant_id)
     .forShare()
     .executeTakeFirst()
-  const owner = await trx
+  const owner = await (trx ?? db)
     .selectFrom('executions')
     .select('contact_id')
     .where('tenant_id', '=', key.tenant_id)
     .where('id', '=', key.execution_id)
     .executeTakeFirst()
   if (!owner) return
-  await lockFollower(trx, key.tenant_id, owner.contact_id)
+  await lockFollower(db, key.tenant_id, owner.contact_id, trx)
   return profile?.instagram_account_id
 }
 
 // Queue consumers commit the acknowledgement in the same transaction as the transition.
-function atomic<T>(db: Database, work: (trx: Database) => Promise<T>) {
-  return db.isTransaction ? work(db) : db.transaction().execute(work)
+export function atomic<T>(db: Database, work: (trx: Transaction) => Promise<T>, trx?: Transaction) {
+  const connection = trx ?? db
+  return connection instanceof KyselyTransaction ? work(connection) : connection.transaction().execute(work)
 }
 
-async function enqueue(db: Database, run: Run) {
-  await db
+async function enqueue(db: Database, run: Run, trx?: Transaction) {
+  await (trx ?? db)
     .insertInto('actions')
     .values({
       tenant_id: run.tenant_id,
@@ -122,16 +131,22 @@ async function enqueue(db: Database, run: Run) {
       result_id: null,
     })
     .execute()
-  await publish(db, 'outbox', {
-    tenant_id: run.tenant_id,
-    execution_id: run.id,
-    step_index: run.step_index,
-    attempts: 0,
-  })
+  await publish(
+    db,
+    'outbox',
+    {
+      tenant_id: run.tenant_id,
+      execution_id: run.id,
+      step_index: run.step_index,
+      attempts: 0,
+    },
+    0,
+    trx,
+  )
 }
 
-function conversation(db: Database, tenant: string, contact: string) {
-  return db
+function conversation(db: Database, tenant: string, contact: string, trx?: Transaction) {
+  return (trx ?? db)
     .selectFrom('executions')
     .selectAll()
     .where('tenant_id', '=', tenant)
@@ -144,9 +159,10 @@ async function move(
   run: Run,
   step_index: number,
   options: { recovered?: boolean; commentId?: string } = {},
+  trx?: Transaction,
 ) {
   const next = run.steps[step_index]
-  const updated = await db
+  const updated = await (trx ?? db)
     .updateTable('executions')
     .set({
       step_index,
@@ -160,11 +176,16 @@ async function move(
     .where('step_index', '=', run.step_index)
     .returningAll()
     .executeTakeFirstOrThrow()
-  if (next?.kind === 'action') await enqueue(db, updated)
+  if (next?.kind === 'action') await enqueue(db, updated, trx)
   return updated
 }
 
-export async function receiveEvent(db: Database, event: InstagramEvent, queued?: InboxContext): Promise<Run[]> {
+export async function receiveEvent(
+  db: Database,
+  event: InstagramEvent,
+  queued?: InboxContext,
+  transaction?: Transaction,
+): Promise<Run[]> {
   if (
     event.type === 'dm.received' &&
     (!Number.isSafeInteger(event.occurredAt) ||
@@ -173,153 +194,166 @@ export async function receiveEvent(db: Database, event: InstagramEvent, queued?:
   ) {
     throw new InputError('Invalid DM timestamp or reply reference.')
   }
-  return atomic(db, async (trx) => {
-    const profile = await trx
-      .selectFrom('tenants')
-      .select('tenant_id')
-      .where('instagram_account_id', '=', event.accountId)
-      .forShare()
-      .executeTakeFirst()
-    if (queued && queued.tenant_id !== profile?.tenant_id) return []
-    if (!profile) throw new InputError('Instagram account is not linked to a profile.')
-    const { tenant_id } = profile
-    await lockFollower(trx, tenant_id, event.contactId)
-    const key = { tenant_id, event_type: event.type, event_id: event.eventId }
-    const inserted = await trx
-      .insertInto('interactions')
-      .values({
-        ...key,
-        contact_id: event.contactId,
-        occurred_at: event.occurredAt === null ? null : new Date(event.occurredAt),
-      })
-      .onConflict((c) => c.doNothing())
-      .returning('event_id')
-      .executeTakeFirst()
-    if (!inserted && !queued?.prompt) return []
-
-    async function deny(reason: 'conversation_active' | 'start_limit'): Promise<Run[]> {
-      await trx
-        .updateTable('interactions')
-        .set({ denied_reason: reason })
-        .where('tenant_id', '=', tenant_id)
-        .where('event_type', '=', event.type)
-        .where('event_id', '=', event.eventId)
-        .execute()
-      return []
-    }
-
-    const current = await conversation(trx, tenant_id, event.contactId).executeTakeFirst()
-    if (queued?.active_id && queued.active_id !== current?.id) return deny('conversation_active')
-    if (
-      queued?.prompt &&
-      (current?.id !== queued.prompt.execution_id ||
-        current.step_index !== (current.status === 'running' ? queued.prompt.step_index : queued.prompt.step_index + 1))
-    )
-      return []
-    if (current) {
-      const sending = current.status === 'running'
-      const promptIndex = sending ? current.step_index : current.step_index - 1
-      if (!current.expires_at || current.steps[promptIndex + 1]?.type !== event.type) return deny('conversation_active')
-      const replyTo = event.type === 'dm.received' ? event.replyTo : undefined
-      if (replyTo && current.steps[promptIndex].type !== 'dm.send') return []
-      const prompt = await trx
-        .selectFrom('actions')
-        .select(['result_id', 'attempted_at', 'retried_at'])
-        .where('tenant_id', '=', tenant_id)
-        .where('execution_id', '=', current.id)
-        .where('step_index', '=', promptIndex)
+  return atomic(
+    db,
+    async (trx) => {
+      const profile = await trx
+        .selectFrom('tenants')
+        .select('tenant_id')
+        .where('instagram_account_id', '=', event.accountId)
+        .forShare()
         .executeTakeFirst()
-      const sent = prompt?.retried_at ?? prompt?.attempted_at
-      if (sent && event.occurredAt !== null && event.occurredAt < sent.getTime()) return []
-      // A queued reply can only resume this prompt, even if the conversation ends before redelivery.
-      if (queued && (sending || (replyTo && !prompt?.result_id))) {
-        await publish(
-          trx,
-          'inbox',
-          {
-            tenant_id,
-            event,
-            prompt: { execution_id: current.id, step_index: promptIndex },
-          },
-          sending ? 2 : 60,
-        )
-        return []
-      }
-      if (sending) throw new Error('Prompt delivery is unresolved. Defer this event.')
-      if (replyTo) {
-        if (!prompt?.result_id) throw new Error('Missing legacy prompt receipt. Defer this event for reconciliation.')
-        if (replyTo !== prompt.result_id) return []
-      }
-      if (!replyTo && !sent && event.occurredAt !== null && event.occurredAt < current.updated_at.getTime()) return []
-      const step_index = advance(current.steps, current.step_index, event)
-      if (step_index === current.step_index) return []
-      return [
-        await move(trx, current, step_index, {
-          commentId: event.type === 'comment.received' ? event.eventId : undefined,
-        }),
-      ]
-    }
-
-    if (
-      event.type === 'dm.received' &&
-      event.replyTo &&
-      (await trx
-        .selectFrom('actions')
-        .select('execution_id')
-        .where('tenant_id', '=', tenant_id)
-        .where('result_id', '=', event.replyTo)
-        .executeTakeFirst())
-    )
-      return []
-
-    const enabled = await trx
-      .selectFrom('automations')
-      .select(['id', 'active_revision', 'active_config'])
-      .where('tenant_id', '=', tenant_id)
-      .where('active_config', 'is not', null)
-      .$narrowType<{ active_config: NotNull }>()
-      .orderBy('enabled_at')
-      .orderBy('created_at')
-      .orderBy('id')
-      .execute()
-    for (const item of enabled) {
-      const config = readConfig(item.active_config)
-      if (config.repair) continue
-      const { steps, maxStarts, replyDays } = validateConfig(config)
-      const step_index = advance(steps, 0, event)
-      if (!step_index) continue
-      // Holding the follower lock makes this check and the new start atomic across revisions.
-      if (maxStarts !== null) {
-        const starts = await trx
-          .selectFrom('executions')
-          .select((eb) => eb.fn.countAll().as('total'))
-          .where('tenant_id', '=', tenant_id)
-          .where('contact_id', '=', event.contactId)
-          .where('automation_id', '=', item.id)
-          .executeTakeFirstOrThrow()
-        if (Number(starts.total) >= maxStarts) return deny('start_limit')
-      }
-      const run = await trx
-        .insertInto('executions')
+      if (queued && queued.tenant_id !== profile?.tenant_id) return []
+      if (!profile) throw new InputError('Instagram account is not linked to a profile.')
+      const { tenant_id } = profile
+      await lockFollower(db, tenant_id, event.contactId, trx)
+      const key = { tenant_id, event_type: event.type, event_id: event.eventId }
+      const inserted = await trx
+        .insertInto('interactions')
         .values({
           ...key,
-          id: crypto.randomUUID(),
-          automation_id: item.id,
-          automation_revision: item.active_revision,
           contact_id: event.contactId,
-          steps: sql<Step[]>`${JSON.stringify(steps)}::jsonb`,
-          reply_days: replyDays,
-          step_index,
-          status: 'running',
-          expires_at: null,
+          occurred_at: event.occurredAt === null ? null : new Date(event.occurredAt),
         })
-        .returningAll()
-        .executeTakeFirstOrThrow()
-      await enqueue(trx, run)
-      return [run]
-    }
-    return []
-  })
+        .onConflict((c) => c.doNothing())
+        .returning('event_id')
+        .executeTakeFirst()
+      if (!inserted && !queued?.prompt) return []
+
+      async function deny(reason: 'conversation_active' | 'start_limit'): Promise<Run[]> {
+        await trx
+          .updateTable('interactions')
+          .set({ denied_reason: reason })
+          .where('tenant_id', '=', tenant_id)
+          .where('event_type', '=', event.type)
+          .where('event_id', '=', event.eventId)
+          .execute()
+        return []
+      }
+
+      const current = await conversation(db, tenant_id, event.contactId, trx).executeTakeFirst()
+      if (queued?.active_id && queued.active_id !== current?.id) return deny('conversation_active')
+      if (
+        queued?.prompt &&
+        (current?.id !== queued.prompt.execution_id ||
+          current.step_index !==
+            (current.status === 'running' ? queued.prompt.step_index : queued.prompt.step_index + 1))
+      )
+        return []
+      if (current) {
+        const sending = current.status === 'running'
+        const promptIndex = sending ? current.step_index : current.step_index - 1
+        if (!current.expires_at || current.steps[promptIndex + 1]?.type !== event.type)
+          return deny('conversation_active')
+        const replyTo = event.type === 'dm.received' ? event.replyTo : undefined
+        if (replyTo && current.steps[promptIndex].type !== 'dm.send') return []
+        const prompt = await trx
+          .selectFrom('actions')
+          .select(['result_id', 'attempted_at', 'retried_at'])
+          .where('tenant_id', '=', tenant_id)
+          .where('execution_id', '=', current.id)
+          .where('step_index', '=', promptIndex)
+          .executeTakeFirst()
+        const sent = prompt?.retried_at ?? prompt?.attempted_at
+        if (sent && event.occurredAt !== null && event.occurredAt < sent.getTime()) return []
+        // A queued reply can only resume this prompt, even if the conversation ends before redelivery.
+        if (queued && (sending || (replyTo && !prompt?.result_id))) {
+          await publish(
+            db,
+            'inbox',
+            {
+              tenant_id,
+              event,
+              prompt: { execution_id: current.id, step_index: promptIndex },
+            },
+            sending ? 2 : 60,
+            trx,
+          )
+          return []
+        }
+        if (sending) throw new Error('Prompt delivery is unresolved. Defer this event.')
+        if (replyTo) {
+          if (!prompt?.result_id) throw new Error('Missing legacy prompt receipt. Defer this event for reconciliation.')
+          if (replyTo !== prompt.result_id) return []
+        }
+        if (!replyTo && !sent && event.occurredAt !== null && event.occurredAt < current.updated_at.getTime()) return []
+        const step_index = advance(current.steps, current.step_index, event)
+        if (step_index === current.step_index) return []
+        return [
+          await move(
+            db,
+            current,
+            step_index,
+            {
+              commentId: event.type === 'comment.received' ? event.eventId : undefined,
+            },
+            trx,
+          ),
+        ]
+      }
+
+      if (
+        event.type === 'dm.received' &&
+        event.replyTo &&
+        (await trx
+          .selectFrom('actions')
+          .select('execution_id')
+          .where('tenant_id', '=', tenant_id)
+          .where('result_id', '=', event.replyTo)
+          .executeTakeFirst())
+      )
+        return []
+
+      const enabled = await trx
+        .selectFrom('automations')
+        .select(['id', 'active_revision', 'active_config'])
+        .where('tenant_id', '=', tenant_id)
+        .where('active_config', 'is not', null)
+        .$narrowType<{ active_config: NotNull }>()
+        .orderBy('enabled_at')
+        .orderBy('created_at')
+        .orderBy('id')
+        .execute()
+      for (const item of enabled) {
+        const config = readConfig(item.active_config)
+        if (config.repair) continue
+        const { steps, maxStarts, replyDays } = validateConfig(config)
+        const step_index = advance(steps, 0, event)
+        if (!step_index) continue
+        // Holding the follower lock makes this check and the new start atomic across revisions.
+        if (maxStarts !== null) {
+          const starts = await trx
+            .selectFrom('executions')
+            .select((eb) => eb.fn.countAll().as('total'))
+            .where('tenant_id', '=', tenant_id)
+            .where('contact_id', '=', event.contactId)
+            .where('automation_id', '=', item.id)
+            .executeTakeFirstOrThrow()
+          if (Number(starts.total) >= maxStarts) return deny('start_limit')
+        }
+        const run = await trx
+          .insertInto('executions')
+          .values({
+            ...key,
+            id: crypto.randomUUID(),
+            automation_id: item.id,
+            automation_revision: item.active_revision,
+            contact_id: event.contactId,
+            steps: sql<Step[]>`${JSON.stringify(steps)}::jsonb`,
+            reply_days: replyDays,
+            step_index,
+            status: 'running',
+            expires_at: null,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow()
+        await enqueue(db, run, trx)
+        return [run]
+      }
+      return []
+    },
+    transaction,
+  )
 }
 
 type ActionKey = Pick<ActionRecord, 'tenant_id' | 'execution_id' | 'step_index'>
@@ -327,7 +361,7 @@ type ActionKey = Pick<ActionRecord, 'tenant_id' | 'execution_id' | 'step_index'>
 // Only a verified delivery record can establish which prompt an old reply belongs to.
 export async function restorePromptReceipt(db: Database, key: ActionKey, result_id: string) {
   return atomic(db, async (trx) => {
-    const accountId = await lockAction(trx, key)
+    const accountId = await lockAction(db, key, trx)
     const run = await trx
       .selectFrom('executions')
       .select('steps')
@@ -353,8 +387,8 @@ export async function restorePromptReceipt(db: Database, key: ActionKey, result_
   })
 }
 
-function pendingRun(db: Database, key: ActionKey) {
-  return db
+function pendingRun(db: Database, key: ActionKey, trx?: Transaction) {
+  return (trx ?? db)
     .selectFrom('executions')
     .selectAll()
     .where('tenant_id', '=', key.tenant_id)
@@ -364,117 +398,127 @@ function pendingRun(db: Database, key: ActionKey) {
     .executeTakeFirst()
 }
 
-export async function claimAction(db: Database, key: ActionKey & { attempts?: number }) {
-  return atomic(db, async (trx) => {
-    const accountId = await lockAction(trx, key)
-    const run = await pendingRun(trx, key)
-    if (!run || !accountId) return
-    const step = run.steps[run.step_index]
-    if (step.kind !== 'action') return
-    const prompt = run.steps[run.step_index + 1]?.kind === 'trigger'
-    const claimed = await trx
-      .updateTable('actions')
-      .set({
-        status: 'sending',
-        attempts: sql`attempts + 1`,
-        attempted_at: sql`case when attempts = 0 then statement_timestamp() else attempted_at end`,
-        retried_at: sql`case when attempts > 0 then statement_timestamp() end`,
-      })
-      .where('tenant_id', '=', run.tenant_id)
-      .where('execution_id', '=', run.id)
-      .where('step_index', '=', run.step_index)
-      .where('status', '=', 'pending')
-      .where('attempts', '<=', maxRetries)
-      .$if(key.attempts !== undefined, (q) => q.where('attempts', '=', key.attempts ?? 0))
-      .returningAll()
-      .executeTakeFirst()
-    if (!claimed) return
-    if (prompt)
-      await trx
-        .updateTable('executions')
-        .set({ expires_at: deadline })
+export async function claimAction(db: Database, key: ActionKey & { attempts?: number }, transaction?: Transaction) {
+  return atomic(
+    db,
+    async (trx) => {
+      const accountId = await lockAction(db, key, trx)
+      const run = await pendingRun(db, key, trx)
+      if (!run || !accountId) return
+      const step = run.steps[run.step_index]
+      if (step.kind !== 'action') return
+      const prompt = run.steps[run.step_index + 1]?.kind === 'trigger'
+      const claimed = await trx
+        .updateTable('actions')
+        .set({
+          status: 'sending',
+          attempts: sql`attempts + 1`,
+          attempted_at: sql`case when attempts = 0 then statement_timestamp() else attempted_at end`,
+          retried_at: sql`case when attempts > 0 then statement_timestamp() end`,
+        })
         .where('tenant_id', '=', run.tenant_id)
-        .where('id', '=', run.id)
-        .execute()
-    const trigger = run.steps.slice(0, run.step_index).findLast((s) => s.kind === 'trigger')
-    const useComment = step.type === 'comment.send' || trigger?.type === 'comment.received'
-    return {
-      ...claimed,
-      accountId,
-      step,
-      recipient: useComment ? { comment_id: run.last_comment_id ?? run.event_id } : { id: run.contact_id },
-    }
-  })
+        .where('execution_id', '=', run.id)
+        .where('step_index', '=', run.step_index)
+        .where('status', '=', 'pending')
+        .where('attempts', '<=', maxRetries)
+        .$if(key.attempts !== undefined, (q) => q.where('attempts', '=', key.attempts ?? 0))
+        .returningAll()
+        .executeTakeFirst()
+      if (!claimed) return
+      if (prompt)
+        await trx
+          .updateTable('executions')
+          .set({ expires_at: deadline })
+          .where('tenant_id', '=', run.tenant_id)
+          .where('id', '=', run.id)
+          .execute()
+      const trigger = run.steps.slice(0, run.step_index).findLast((s) => s.kind === 'trigger')
+      const useComment = step.type === 'comment.send' || trigger?.type === 'comment.received'
+      return {
+        ...claimed,
+        accountId,
+        step,
+        recipient: useComment ? { comment_id: run.last_comment_id ?? run.event_id } : { id: run.contact_id },
+      }
+    },
+    transaction,
+  )
 }
 
 export type Result = { resultId: string } | { error: 'transient' | 'permanent' | 'unknown' }
 
-export async function finishAction(db: Database, claim: ActionKey & { attempts: number }, result: Result) {
-  return atomic(db, async (trx) => {
-    await lockAction(trx, claim)
-    const run = await pendingRun(trx, claim)
-    if (!run) return
-    const step = run.steps[run.step_index]
-    if (step.kind !== 'action') return
-    const result_id = 'resultId' in result && result.resultId.trim() ? result.resultId : null
-    const error = 'error' in result ? result.error : 'unknown'
-    const status = result_id
-      ? 'accepted'
-      : error === 'unknown'
-        ? 'unknown'
-        : error === 'transient' && claim.attempts <= maxRetries
-          ? 'pending'
-          : 'failed'
-    const updated = await trx
-      .updateTable('actions')
-      .set({ status, result_id })
-      .where('tenant_id', '=', run.tenant_id)
-      .where('execution_id', '=', run.id)
-      .where('step_index', '=', run.step_index)
-      .where('status', '=', 'sending')
-      .where('attempts', '=', claim.attempts)
-      .returning('status')
-      .executeTakeFirst()
-    if (!updated) return
-    if (result_id) return move(trx, run, advance(run.steps, run.step_index, { type: step.type, resultId: result_id }))
-    if (status === 'unknown') return run
-    const { tenant_id, execution_id, step_index, attempts } = claim
-    const action = { tenant_id, execution_id, step_index, attempts }
-    if (status === 'pending') {
-      const base = 2 ** attempts
-      await publish(trx, 'outbox', action, base + Math.floor(Math.random() * base))
-    }
-    if (status === 'failed' && error === 'transient') {
-      await trx
-        .insertInto('dead_letters')
-        .values({ ...action, reason: 'transient_retries_exhausted' })
-        .execute()
-    }
-    return trx
-      .updateTable('executions')
-      .set({ status: status === 'failed' ? 'failed' : 'running', expires_at: null })
-      .where('tenant_id', '=', run.tenant_id)
-      .where('id', '=', run.id)
-      .returningAll()
-      .executeTakeFirstOrThrow()
-  })
+export async function finishAction(
+  db: Database,
+  claim: ActionKey & { attempts: number },
+  result: Result,
+  transaction?: Transaction,
+) {
+  return atomic(
+    db,
+    async (trx) => {
+      await lockAction(db, claim, trx)
+      const run = await pendingRun(db, claim, trx)
+      if (!run) return
+      const step = run.steps[run.step_index]
+      if (step.kind !== 'action') return
+      const result_id = 'resultId' in result && result.resultId.trim() ? result.resultId : null
+      const error = 'error' in result ? result.error : 'unknown'
+      const status = result_id
+        ? 'accepted'
+        : error === 'unknown'
+          ? 'unknown'
+          : error === 'transient' && claim.attempts <= maxRetries
+            ? 'pending'
+            : 'failed'
+      const updated = await trx
+        .updateTable('actions')
+        .set({ status, result_id })
+        .where('tenant_id', '=', run.tenant_id)
+        .where('execution_id', '=', run.id)
+        .where('step_index', '=', run.step_index)
+        .where('status', '=', 'sending')
+        .where('attempts', '=', claim.attempts)
+        .returning('status')
+        .executeTakeFirst()
+      if (!updated) return
+      if (result_id)
+        return move(db, run, advance(run.steps, run.step_index, { type: step.type, resultId: result_id }), {}, trx)
+      if (status === 'unknown') return run
+      const { tenant_id, execution_id, step_index, attempts } = claim
+      const action = { tenant_id, execution_id, step_index, attempts }
+      if (status === 'pending') {
+        const base = 2 ** attempts
+        await publish(db, 'outbox', action, base + Math.floor(Math.random() * base), trx)
+      }
+      if (status === 'failed' && error === 'transient') {
+        await trx
+          .insertInto('dead_letters')
+          .values({ ...action, reason: 'transient_retries_exhausted' })
+          .execute()
+      }
+      return trx
+        .updateTable('executions')
+        .set({ status: status === 'failed' ? 'failed' : 'running', expires_at: null })
+        .where('tenant_id', '=', run.tenant_id)
+        .where('id', '=', run.id)
+        .returningAll()
+        .executeTakeFirstOrThrow()
+    },
+    transaction,
+  )
 }
 
-type HistoryClient = Pick<InstagramClient, 'accountId' | 'lookupDelivery'>
-type Observation = HistoryResult | { status: 'unavailable' }
-
-// Only read Instagram outside transactions. Two workers can look, but only one may commit the result.
-export async function reconcileDeliveries(db: Database, client: HistoryClient) {
+export async function deliveryCandidates(db: Database, accountId: string) {
   const profile = await db
     .selectFrom('tenants')
     .select('tenant_id')
-    .where('instagram_account_id', '=', client.accountId)
+    .where('instagram_account_id', '=', accountId)
     .where('test', '=', false)
     .executeTakeFirst()
   if (!profile) return []
   const { tenant_id } = profile
   await expireWaits(db, tenant_id)
-  const candidates = await db
+  return db
     .selectFrom('actions as a')
     .innerJoin('executions as e', (join) =>
       join
@@ -496,69 +540,49 @@ export async function reconcileDeliveries(db: Database, client: HistoryClient) {
     .orderBy('a.created_at')
     .limit(20)
     .execute()
+}
 
-  const outcomes = []
-  for (const candidate of candidates) {
-    const { execution_id, step_index, attempts } = candidate
-    const step = candidate.steps[step_index]
-    if (step.kind !== 'action') continue
-    const attemptedAt = candidate.retried_at ?? candidate.attempted_at
-    let observation: Observation = { status: 'incomplete' }
-    if (attemptedAt) {
-      try {
-        observation = await client.lookupDelivery(
-          step.type === 'comment.send'
-            ? {
-                type: step.type,
-                text: step.text,
-                commentId: candidate.last_comment_id ?? candidate.event_id,
-                attemptedAt,
-              }
-            : { type: step.type, text: step.text, contactId: candidate.contact_id, attemptedAt },
-        )
-      } catch {
-        observation = { status: 'unavailable' }
-      }
-    }
-
-    const status = await db.transaction().execute(async (trx) => {
-      if ((await lockAction(trx, candidate)) !== client.accountId) return
-      const run = await pendingRun(trx, candidate)
-      if (!run) return
-      let result = observation
-      if (result.status === 'matched') {
-        const used = await trx
-          .selectFrom('actions')
-          .select('execution_id')
-          .where('tenant_id', '=', tenant_id)
-          .where('result_id', '=', result.resultId)
-          .executeTakeFirst()
-        if (used) result = { status: 'ambiguous' }
-      }
-      const updated = await trx
-        .updateTable('actions')
-        .set({
-          status: result.status === 'matched' ? 'accepted' : 'unknown',
-          result_id: result.status === 'matched' ? result.resultId : null,
-          history_checked_at: sql`statement_timestamp()`,
-          history_status: result.status,
-        })
+export async function recordDeliveryHistory(
+  db: Database,
+  accountId: string,
+  candidate: Awaited<ReturnType<typeof deliveryCandidates>>[number],
+  observation: HistoryResult | { status: 'unavailable' },
+) {
+  const { tenant_id, execution_id, step_index, attempts } = candidate
+  return db.transaction().execute(async (trx) => {
+    if ((await lockAction(db, candidate, trx)) !== accountId) return
+    const run = await pendingRun(db, candidate, trx)
+    if (!run) return
+    let result = observation
+    if (result.status === 'matched') {
+      const used = await trx
+        .selectFrom('actions')
+        .select('execution_id')
         .where('tenant_id', '=', tenant_id)
-        .where('execution_id', '=', execution_id)
-        .where('step_index', '=', step_index)
-        .where('attempts', '=', attempts)
-        .where('status', '=', candidate.status)
-        .where(
-          sql<boolean>`date_trunc('milliseconds',history_checked_at) is not distinct from ${candidate.history_checked_at}::timestamptz`,
-        )
-        .returning('status')
+        .where('result_id', '=', result.resultId)
         .executeTakeFirst()
-      if (!updated) return
-      if (result.status === 'matched') await move(trx, run, step_index + 1, { recovered: true })
-      return result.status
-    })
-    if (status) outcomes.push({ tenant_id, execution_id, step_index, status })
-    if (observation.status === 'unavailable') break
-  }
-  return outcomes
+      if (used) result = { status: 'ambiguous' }
+    }
+    const updated = await trx
+      .updateTable('actions')
+      .set({
+        status: result.status === 'matched' ? 'accepted' : 'unknown',
+        result_id: result.status === 'matched' ? result.resultId : null,
+        history_checked_at: sql`statement_timestamp()`,
+        history_status: result.status,
+      })
+      .where('tenant_id', '=', tenant_id)
+      .where('execution_id', '=', execution_id)
+      .where('step_index', '=', step_index)
+      .where('attempts', '=', attempts)
+      .where('status', '=', candidate.status)
+      .where(
+        sql<boolean>`date_trunc('milliseconds',history_checked_at) is not distinct from ${candidate.history_checked_at}::timestamptz`,
+      )
+      .returning('status')
+      .executeTakeFirst()
+    if (!updated) return
+    if (result.status === 'matched') await move(db, run, step_index + 1, { recovered: true }, trx)
+    return result.status
+  })
 }

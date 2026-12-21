@@ -1,45 +1,18 @@
-import { PGlite } from '@electric-sql/pglite'
-import { type GeneratedAlways, Kysely, PGliteDialect, sql } from 'kysely'
 import { expect } from 'vitest'
 
-interface Database {
-  deliveries: {
-    id: GeneratedAlways<number>
-    tenant_id: string
-    path: string
-    body: Record<string, unknown>
-  }
-}
-
-export async function createGraphDatabase() {
-  const db = new Kysely<Database>({ dialect: new PGliteDialect({ pglite: new PGlite() }) })
-  await db.schema
-    .createTable('deliveries')
-    .temporary()
-    .addColumn('id', 'integer', (col) => col.generatedAlwaysAsIdentity().primaryKey())
-    .addColumn('tenant_id', 'uuid', (col) => col.notNull())
-    .addColumn('path', 'text', (col) => col.notNull())
-    .addColumn('body', 'jsonb', (col) => col.notNull())
-    .execute()
-  await db.schema
-    .createIndex('one_private_reply')
-    .unique()
-    .on('deliveries')
-    .column('tenant_id')
-    .column('path')
-    .expression(sql`(body->'recipient'->>'comment_id')`)
-    .execute()
-  return db
+type Delivery = { id: number; path: string; body: Record<string, unknown> }
+type Store = {
+  deliveries(tenant: string): Promise<Delivery[]>
+  record(tenant: string, path: string, body: Delivery['body']): Promise<{ id: number } | undefined>
 }
 
 export function createFakeGraph(
-  db: Kysely<Database>,
+  db: Store,
   tenantId: string,
   commenterId: string,
   { accountId = 'shop', sentAt = new Date() } = {},
 ) {
-  const deliveries = () =>
-    db.selectFrom('deliveries').select(['id', 'path', 'body']).where('tenant_id', '=', tenantId).orderBy('id').execute()
+  const deliveries = () => db.deliveries(tenantId)
 
   // One follower and a fixed delivery time per scenario. Read only accepted POSTs.
   async function history({ pathname, searchParams }: URL) {
@@ -82,12 +55,7 @@ export function createFakeGraph(
     if (req.method === 'GET') return history(url)
     expect(req.method).toBe('POST')
     const body = await req.json()
-    const delivery = await db
-      .insertInto('deliveries')
-      .values({ tenant_id: tenantId, path: pathname, body })
-      .onConflict((conflict) => conflict.doNothing())
-      .returning('id')
-      .executeTakeFirst()
+    const delivery = await db.record(tenantId, pathname, body)
     if (!delivery) return Response.json({ error: { code: 10 } }, { status: 400 })
     const id = String(delivery.id)
     return Response.json(

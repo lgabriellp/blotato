@@ -1,10 +1,9 @@
+import { resolve } from 'node:path'
 import { InputError } from '@bloatato/contracts'
+import { listProfiles, migrateDatabase, openDeadLetters, resolveDeadLetter } from '@bloatato/database/admin'
 import { openConsole } from '@bloatato/database/local'
-import { migratePostgres } from '@bloatato/database/migrate'
 import { connect } from '@bloatato/database/postgres'
 import { linkInstagramAccount } from '@bloatato/database/runtime'
-import { sql } from 'kysely'
-import { Client } from 'pg'
 import { z } from 'zod'
 
 const command = z.union([
@@ -31,46 +30,21 @@ async function run() {
   const connectionString = process.env.DATABASE_URL
   if (action === 'migrate') {
     if (!connectionString) throw new InputError('Set DATABASE_URL to the direct PostgreSQL connection URL.')
-    const client = new Client({ connectionString })
-    try {
-      await client.connect()
-      await migratePostgres((query) => client.query(query), tenant === '--runtime-roles')
-      return { status: 'migrated' }
-    } finally {
-      await client.end()
-    }
+    await migrateDatabase(connectionString, tenant === '--runtime-roles')
+    return { status: 'migrated' }
   }
-  const db = connectionString ? connect(connectionString) : await openConsole(process.env.PGLITE_DIR || '.data')
+  const db = connectionString
+    ? connect(connectionString)
+    : await openConsole(resolve(import.meta.dirname, '../../../apps/api', process.env.PGLITE_DIR || '.data'))
   try {
-    if (action === 'profiles') {
-      return await db
-        .selectFrom('tenants')
-        .select(['tenant_id', 'handle', 'instagram_account_id', 'test'])
-        .orderBy('handle')
-        .execute()
-    }
+    if (action === 'profiles') return await listProfiles(db)
     if (action === 'link') {
       await linkInstagramAccount(db, tenant, id)
       return { tenant_id: tenant, instagram_account_id: id }
     }
 
-    const open = sql`tenant_id = ${tenant} and resolved_at is null and reason = 'transient_retries_exhausted'
-      and exists (select from actions a where (a.tenant_id,a.execution_id,a.step_index,a.attempts) =
-        (dead_letters.tenant_id,dead_letters.execution_id,dead_letters.step_index,dead_letters.attempts)
-        and a.status='failed')`
-    if (action === 'dead-letters') {
-      return await db.selectFrom('dead_letters').selectAll().where(open).orderBy('created_at').execute()
-    }
-    const updated = await db
-      .updateTable('dead_letters')
-      .set({ resolved_at: sql`statement_timestamp()` })
-      .where(open)
-      .where('execution_id', '=', id)
-      .where('step_index', '=', step)
-      .returning(['tenant_id', 'execution_id', 'step_index', 'resolved_at'])
-      .executeTakeFirst()
-    if (!updated) throw new InputError('No matching unresolved dead letter.')
-    return updated
+    if (action === 'dead-letters') return await openDeadLetters(db, tenant)
+    return await resolveDeadLetter(db, tenant, id, step)
   } finally {
     await db.destroy()
   }

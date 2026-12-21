@@ -1,3 +1,17 @@
+dependsOn:
+  - contracts
+  - domain
+  - id: api
+    scope: development
+  - id: database
+    scope: development
+  - id: qa
+    scope: development
+  - id: testing
+    scope: development
+  - id: worker
+    scope: development
+
 tasks:
   test:
     command: 'node --run test'
@@ -13,6 +27,4 @@ tasks:
       - 'vitest.config.ts'
       - '/packages/database/vendor/**/*'
       - '/apps/api/src/**/*'
-      - '/apps/api/test/migration.ts'
       - '/apps/worker/src/**/*'
-      - '/scripts/smoke.mjs'

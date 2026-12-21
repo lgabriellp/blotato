@@ -32,7 +32,7 @@ export class InstagramApiError extends Error {
   }
 }
 
-export function instagramGraph(accountId: string, accessToken: string, request: typeof fetch): InstagramClient {
+export function instagramGraph(accountId: string, accessToken: string, request: typeof fetch = fetch): InstagramClient {
   async function graph(path: string, body?: object) {
     const response = await request(`https://graph.instagram.com/v27.0/${path}`, {
       method: body ? 'POST' : 'GET',

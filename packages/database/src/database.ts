@@ -1,6 +1,6 @@
 import { type Automation, type Change, InputError, type Tenant, validate } from '@bloatato/contracts'
 import { newAutomation, updateAutomation } from '@bloatato/domain/review'
-import type { ColumnType, Generated, Kysely, Selectable } from 'kysely'
+import type { ColumnType, Generated, Kysely, Transaction as KyselyTransaction, Selectable } from 'kysely'
 import { readConfig, type StoredConfig, upgradeInput } from './legacy.ts'
 import { lockProfile, type RuntimeTables } from './runtime.ts'
 
@@ -21,7 +21,9 @@ type Profile = Omit<Tenant, 'test'> &
     test: ColumnType<boolean, boolean | undefined, never>
     instagram_account_id: Generated<string | null>
   }
-export type Database = Kysely<RuntimeTables & { tenants: Profile; automations: StoredAutomation }>
+type Tables = RuntimeTables & { tenants: Profile; automations: StoredAutomation }
+export type Database = Kysely<Tables>
+export type Transaction = KyselyTransaction<Tables>
 
 function asAutomation(row: Selectable<StoredAutomation>): Automation {
   const { tenant_id, id, revision, draft_config, active_config, active_revision } = row
@@ -82,7 +84,7 @@ async function applyChange(db: Database, tenant_id: string, change: Change) {
   const { id } = change
   if (!id) throw new InputError('Missing automation ID.')
   await db.transaction().execute(async (trx) => {
-    await lockProfile(trx, tenant_id)
+    await lockProfile(db, tenant_id, trx)
     const row = await trx
       .selectFrom('automations')
       .selectAll()

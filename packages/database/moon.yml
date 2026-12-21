@@ -1,3 +1,10 @@
+dependsOn:
+  - contracts
+  - domain
+  - instagram
+  - id: testing
+    scope: development
+
 tasks:
   test:
     command: 'node --run test'

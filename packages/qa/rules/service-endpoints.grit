@@ -1,0 +1,27 @@
+language js
+
+or {
+  JsStringLiteralExpression(),
+  JsTemplateChunkElement()
+} as $value where {
+  or {
+    and {
+      $filename <: not r".*packages/infra/src/edge\.mjs$",
+      $value <: r"^['\x22]?(?:(?:pnpm(?: exec)?|npx) )?(?:wrangler|cf)(?:\s.*|['\x22])?$",
+      $value <: within JsCallExpression(callee=$command) where {
+        $command <: r"^(?:.*\.)?(?:exec|execFile|spawn)(?:Sync)?$"
+      } ,
+      register_diagnostic(span=$value, message="Run Cloudflare deployment commands only in build scripts or CI.", severity="error")
+    },
+    and {
+      $filename <: not r".*packages/infra/src/edge\.mjs$",
+      $value <: r"(?i)^['\x22]?(?:(?:https?:)?//)?api\.cloudflare\.com(?:[/:?#'\x22].*)?$",
+      register_diagnostic(span=$value, message="Keep Cloudflare management APIs in deployment tooling.", severity="error")
+    },
+    and {
+      $filename <: not r".*packages/database/.*",
+      $value <: r"(?i)^['\x22]?(?:postgres(?:ql)?://.*|(?:(?:https?:)?//)?(?:[\w-]+\.)*neon\.(?:tech|build)(?:[/:?#'\x22].*)?)$",
+      register_diagnostic(span=$value, message="Keep PostgreSQL and Neon connection endpoints in packages/database.", severity="error")
+    }
+  }
+}

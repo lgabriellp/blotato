@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { createFakeGraph, createGraphDatabase } from '@bloatato/testing'
 import { afterAll, test as base, beforeAll, expect, vi } from 'vitest'
+import { createFakeGraph } from '../src/fake-instagram.ts'
 import { instagramEvents, instagramGraph } from '../src/instagram.ts'
+import { graphStore } from './graph.ts'
 
-const db = await createGraphDatabase()
+const db = graphStore()
 const link = 'https://example.org/pricing'
 
 function createTenant() {
@@ -19,10 +20,7 @@ beforeAll(() => {
   })
 })
 
-afterAll(async () => {
-  vi.unstubAllGlobals()
-  await db.destroy()
-})
+afterAll(() => vi.unstubAllGlobals())
 
 test('uses the comment ID for both replies, then the sender ID for the link', async ({ tenant }) => {
   const { client, deliveries } = tenant

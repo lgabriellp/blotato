@@ -7,9 +7,9 @@
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
     "design-system": "node design-system.mjs",
-    "build:edge": "next build && node ../../scripts/build-edge.mjs console",
-    "check:edge": "node --run build:edge && cd .edge && cf deploy --dry-run",
-    "deploy:edge": "node --run build:edge && cd .edge && cf deploy --no-provision",
+    "build:edge": "pnpm --dir ../../packages/infra build:edge console",
+    "check:edge": "pnpm --dir ../../packages/infra check:edge console",
+    "deploy:edge": "pnpm --dir ../../packages/infra deploy:edge console",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -21,15 +21,16 @@
     "react-dom": "19.2.7"
   },
   "devDependencies": {
+    "@bloatato/api": "workspace:*",
     "@bloatato/database": "workspace:*",
+    "@bloatato/qa": "workspace:*",
     "@bloatato/testing": "workspace:*",
+    "@bloatato/worker": "workspace:*",
     "@types/node": "24.10.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.1.9",
-    "cf": "1.2.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
-    "vitest": "4.1.12",
-    "wrangler": "4.173.1"
+    "vitest": "4.1.12"
   }
 }

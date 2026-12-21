@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "pnpm --parallel --filter @bloatato/api --filter @bloatato/console run dev",
     "build": "pnpm -r --filter \"./apps/*\" run build",
-    "admin": "pnpm --filter @bloatato/api admin",
+    "admin": "pnpm --filter @bloatato/admin admin",
     "build:edge": "pnpm -r --filter \"./apps/*\" run build:edge",
     "check:edge": "pnpm -r --filter \"./apps/*\" run check:edge",
     "deploy:edge": "pnpm --dir apps/worker deploy:edge && pnpm --dir apps/api deploy:edge && pnpm --dir apps/console deploy:edge",
@@ -13,10 +13,9 @@
     "design-system": "pnpm --filter @bloatato/console design-system",
     "lint": "biome lint .",
     "format": "biome format --write .",
-    "check": "biome check .",
     "check:fix": "biome check --write .",
     "typecheck": "pnpm -r typecheck",
-    "test": "moon run :test"
+    "test": "biome check . && pnpm typecheck && moon run :test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.6",

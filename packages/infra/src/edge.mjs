@@ -1,10 +1,12 @@
+import { execFileSync } from 'node:child_process'
 import { copyFile, cp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 
-const app = process.argv[2]
+const [action, app] = process.argv.slice(2)
 const names = { console: 'bloatato-web', api: 'bloatato-api', worker: 'bloatato-jobs' }
-if (!Object.hasOwn(names, app)) throw new Error('Usage: node scripts/build-edge.mjs console|api|worker')
-process.chdir(fileURLToPath(new URL(`../apps/${app}/`, import.meta.url)))
+if (!['build', 'check', 'deploy'].includes(action) || !Object.hasOwn(names, app))
+  throw new Error('Usage: node src/edge.mjs build|check|deploy console|api|worker')
+process.chdir(resolve(import.meta.dirname, '../../../apps', app))
 
 const host = process.env.CONSOLE_HOST?.toLowerCase()
 if (host && (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || /(^|\.)workers\.dev$/.test(host)))
@@ -31,13 +33,14 @@ const options = {
 }
 
 // cf resolves its build tooling from the generated project's package.json.
-const { devDependencies } = JSON.parse(await readFile('package.json', 'utf8'))
+const { devDependencies } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const { cf, wrangler } = devDependencies
 const pkg = { name: names[app], private: true, type: 'module', devDependencies: { cf, wrangler } }
+if (app === 'console') execFileSync(process.execPath, ['--run', 'build'], { stdio: 'inherit' })
 await rm('.edge', { recursive: true, force: true })
 await mkdir('.edge')
 await writeFile('.edge/package.json', JSON.stringify(pkg, null, 2))
-await symlink('../node_modules', '.edge/node_modules', 'dir')
+await symlink(resolve(import.meta.dirname, '../node_modules'), '.edge/node_modules', 'dir')
 await writeFile(
   '.edge/cloudflare.config.ts',
   `import { bindings, defineConfig${app === 'worker' ? ', triggers' : ''} } from 'cf/config'
@@ -69,4 +72,11 @@ if (app === 'console') {
 export default defineWranglerConfig({ assetsDirectory: './assets' })
 `,
   )
+}
+
+if (action !== 'build') {
+  execFileSync('cf', ['deploy', action === 'check' ? '--dry-run' : '--no-provision'], {
+    cwd: '.edge',
+    stdio: 'inherit',
+  })
 }

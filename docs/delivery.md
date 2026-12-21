@@ -236,17 +236,17 @@ The [matching rules](../README.md#recovering-interrupted-sends) require the corr
 | Evidence | Result |
 | --- | --- |
 | [Instagram history tests](../packages/instagram/test/history.test.ts) | Four passed. Covered paginated replies, wrong authors and recipients, time and text mismatches, duplicate matches and truncated history. |
-| [Execution tests](../packages/database/test/console.test.ts) | Three focused tests passed. Covered DEL-08 and DEL-11 through DEL-13 with PGlite and simulated Instagram responses. |
+| [History tests](../apps/worker/test/history.test.ts) | Three focused tests passed. Covered DEL-08 and DEL-11 through DEL-13 with PGlite and simulated Instagram responses. |
 | [Queue tests](../apps/api/test/queues.test.ts) | All 18 passed locally. The PostgreSQL 18 run exercised 17 cases with PGMQ and a connection pool. DEL-05 always closes and reopens an on-disk PGlite database after the fake accepts a public reply. |
 | Separate restart check | Reopened a saved `sending` DM with mocked Instagram history. The startup worker made three GET requests, recovered the message ID and completed the execution with one send attempt. |
 
-The [Instagram fake](../packages/testing/src/fake-instagram.ts) stores accepted sends separately from the worker database. It builds comment and DM history from those records. The tests compare recovered IDs and delivery counts, simulate unavailable and delayed history, and verify that two identical DMs leave the action unresolved. Tests move timestamps and queue visibility forward or back to exercise timeouts without sleeping.
+The [Instagram fake](../packages/instagram/src/fake-instagram.ts) stores accepted sends separately from the worker database. It builds comment and DM history from those records. The tests compare recovered IDs and delivery counts, simulate unavailable and delayed history, and verify that two identical DMs leave the action unresolved. Tests move timestamps and queue visibility forward or back to exercise timeouts without sleeping.
 
 Run the automated checks from the repository root with dependencies installed.
 
 ```sh
 (cd packages/instagram && node --run test -- test/history.test.ts)
-(cd packages/database && node --run test -- test/console.test.ts -t 'recovers a comment|rechecks missing|history results')
+(cd apps/worker && node --run test -- test/history.test.ts)
 (cd apps/api && node --run test -- test/queues.test.ts)
 ```
 

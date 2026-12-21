@@ -21,8 +21,8 @@ health probes query Neon and can prevent the database from suspending.
 ## Build
 
 Use Node.js 24+ and pnpm at the repository root. Deployment uses the
-[Cloudflare CLI](https://developers.cloudflare.com/cf/) (`cf`, installed in
-each app) and [neonctl](https://neon.com/docs/reference/neon-cli).
+[Cloudflare CLI](https://developers.cloudflare.com/cf/) (`cf`, installed with
+Wrangler in [packages/infra](../packages/infra)) and [neonctl](https://neon.com/docs/reference/neon-cli).
 `pnpm build:edge` builds the console and generates a separate `cf` project in
 each app's `.edge` directory. `pnpm check:edge` also runs `cf deploy --dry-run`
 for all three. Builds replace these directories. Keep secrets outside them.
@@ -80,7 +80,7 @@ Run workflow** on `main`, or run `gh workflow run deploy.yml --ref main`.
    Set the GitHub credentials above. The first migration installs the vendored
    [PGMQ SQL](https://github.com/pgmq/pgmq/blob/v1.13.1/INSTALLATION.md) and both
    queues. See [database operations](operations.md) for linking and recovery.
-2. Sign in with `pnpm --dir apps/api exec cf auth login`. For
+2. Sign in with `pnpm --dir packages/infra exec cf auth login`. For
    [Hyperdrive with Neon](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/neon/),
    use the direct database address and
    [disable query caching](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/).
@@ -110,7 +110,7 @@ Existing profiles default to `test=false`. Public profile edits cannot change
 the flag or delete the test profile. Incoming Meta webhooks ignore test
 profiles. The worker records synthetic receipts and skips Meta history lookups.
 
-[The smoke script](../scripts/smoke.mjs) loads the console, checks
+[The QA smoke script](../packages/qa/src/smoke.mjs) loads the console, checks
 `/api/health`, verifies the expected test profile in `/api/console`, then
 calls `POST /api/test-tenants/{tenant_id}/drain` with a fresh bearer token.
 The workflow masks the token and rotates it on each public release. With no

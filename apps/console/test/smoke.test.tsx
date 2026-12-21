@@ -1,15 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
+import api from '@bloatato/api/edge'
 import { commit } from '@bloatato/database'
-import { migratePostgres } from '@bloatato/database/migrate'
+import { actions, interactions, makeVisible, smokeSession } from '@bloatato/database/fixtures'
 import { connect } from '@bloatato/database/postgres'
 import { pendingJobs, publish } from '@bloatato/database/queue'
 import { dm, incoming } from '@bloatato/testing/pricing'
+import worker from '@bloatato/worker/edge'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
-import api from '../../api/src/edge.ts'
-import { migrationSession } from '../../api/test/migration.ts'
-import worker from '../../worker/src/edge.ts'
 import Layout, { metadata } from '../app/layout'
 import Page from '../app/page'
 import consoleEdge from '../edge'
@@ -18,7 +17,7 @@ vi.mock('@bloatato/database/postgres', () => ({ connect: vi.fn() }))
 vi.mock('node:timers/promises', { spy: true })
 
 test('release smoke checks reach the console, API and worker and wait for delayed jobs', async () => {
-  const { db, pglite, query } = migrationSession()
+  const { db, profile, setRole, readInbox, changeTestFlag } = await smokeSession()
   const host = 'console.example.org'
   const token = randomBytes(32).toString('hex')
   const env = {
@@ -28,22 +27,16 @@ test('release smoke checks reach the console, API and worker and wait for delaye
     SMOKE_TOKEN_HASH: createHash('sha256').update(token).digest('hex'),
     JOBS: {
       async fetch(url: string, init: RequestInit) {
-        await pglite.exec('set role worker')
+        await setRole('worker')
         return worker.fetch(new Request(url, init), { DB: { connectionString: 'worker' } })
       },
     },
   }
   const API = { fetch: (request: Request) => api.fetch(request, env, { waitUntil: vi.fn() }) }
   try {
-    await pglite.exec('create role api; create role console; create role worker')
-    await migratePostgres(query, true)
-    const { tenant_id, instagram_account_id } = await db
-      .selectFrom('tenants')
-      .selectAll()
-      .where('test', '=', true)
-      .executeTakeFirstOrThrow()
+    const { tenant_id, instagram_account_id } = profile
     if (!instagram_account_id) throw new Error('Missing test account')
-    await pglite.exec('set role console')
+    await setRole('console')
     const { automationId } = await commit(db, {
       type: 'automation',
       tenant_id,
@@ -52,9 +45,9 @@ test('release smoke checks reach the console, API and worker and wait for delaye
     const key = { tenant_id, id: automationId, revision: 1 }
     await commit(db, { ...key, type: 'approve', input: 'hi' })
     await commit(db, { ...key, type: 'toggle', enabled: true })
-    await expect(pglite.query('select * from pgmq.q_inbox')).rejects.toMatchObject({ code: '42501' })
-    await pglite.exec('set role api')
-    await expect(pglite.query('update tenants set test=false')).rejects.toMatchObject({ code: '42501' })
+    await expect(readInbox()).rejects.toMatchObject({ code: '42501' })
+    await setRole('api')
+    await expect(changeTestFlag()).rejects.toMatchObject({ code: '42501' })
     await publish(
       db,
       'inbox',
@@ -80,7 +73,7 @@ test('release smoke checks reach the console, API and worker and wait for delaye
     vi.mocked(wait)
       .mockRejectedValue(new Error('Unexpected retry'))
       .mockImplementationOnce(async () => {
-        await pglite.query("update pgmq.q_inbox set vt = now() where message->>'tenant_id' = $1", [tenant_id])
+        expect(await makeVisible(db, tenant_id, 'inbox')).toBe(1)
       })
     const requests: string[] = []
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -88,7 +81,7 @@ test('release smoke checks reach the console, API and worker and wait for delaye
       const { hostname, pathname } = new URL(url)
       if (hostname !== host) return new Response(null, { status: 400 })
       if (pathname !== '/') {
-        await pglite.exec(pathname === '/api/console' ? 'set role console' : 'set role api')
+        await setRole(pathname === '/api/console' ? 'console' : 'api')
         const response = await consoleEdge.fetch(request, { API })
         requests.push(`${request.method} ${pathname} ${response.status}`)
         return response
@@ -105,17 +98,13 @@ test('release smoke checks reach the console, API and worker and wait for delaye
       return new Response(html, { headers: { 'content-type': 'text/html' } })
     })
 
-    await import('../../../scripts/smoke.mjs')
+    await import('@bloatato/qa/smoke')
     expect(vi.mocked(connect).mock.calls.flat()).toEqual(['api', 'console', 'worker', 'worker'])
     const drain = `POST /api/test-tenants/${tenant_id}/drain`
     expect(requests).toEqual(['GET /', 'GET /api/health 200', 'GET /api/console 200', `${drain} 202`, `${drain} 200`])
     expect(await pendingJobs(db, tenant_id)).toBe(0)
-    expect(await db.selectFrom('actions').select('status').where('tenant_id', '=', tenant_id).execute()).toEqual([
-      { status: 'accepted' },
-    ])
-    expect(await db.selectFrom('interactions').select('event_id').where('tenant_id', '=', tenant_id).execute()).toEqual(
-      [{ event_id: 'smoke' }],
-    )
+    expect(await actions(db, tenant_id)).toMatchObject([{ status: 'accepted' }])
+    expect(await interactions(db, tenant_id)).toMatchObject([{ event_id: 'smoke' }])
   } finally {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()

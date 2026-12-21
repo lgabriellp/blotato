@@ -1,11 +1,12 @@
 import { createHash, createHmac } from 'node:crypto'
-import { IncomingMessage } from 'node:http'
-import { Socket } from 'node:net'
+import { once } from 'node:events'
+import { interactions, seedProfile } from '@bloatato/database/fixtures'
 import { openConsole } from '@bloatato/database/local'
 import { pendingJobs, publish } from '@bloatato/database/queue'
 import { linkInstagramAccount } from '@bloatato/database/runtime'
+import { serve } from '@hono/node-server'
 import { expect, test, vi } from 'vitest'
-import { route } from '../src/server.ts'
+import { localApi } from '../src/server.ts'
 
 test('local drain requires a bearer token and processes only the selected test profile', async () => {
   const db = await openConsole()
@@ -14,27 +15,19 @@ test('local drain requires a bearer token and processes only the selected test p
   const env = { SMOKE_TOKEN_HASH: createHash('sha256').update(token).digest('hex') }
   const testId = crypto.randomUUID()
   const liveId = crypto.randomUUID()
+  const api = localApi(get, env)
   function drain(id: string, secret: string = token) {
-    const message = new IncomingMessage(new Socket())
-    message.url = `/api/test-tenants/${id}/drain`
-    message.method = 'POST'
-    message.rawHeaders = ['Authorization', `Bearer ${secret}`]
-    message.push(null)
-    return route(message, get, env)
+    return api(
+      new Request(`http://localhost/api/test-tenants/${id}/drain`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${secret}` },
+      }),
+    )
   }
   try {
     for (const tenant_id of [liveId, testId]) {
       const accountId = `ig_${tenant_id}`
-      await db
-        .insertInto('tenants')
-        .values({
-          tenant_id,
-          test: tenant_id === testId,
-          name: 'Shop',
-          handle: `shop_${tenant_id.slice(0, 8)}`,
-          instagram_account_id: accountId,
-        })
-        .execute()
+      await seedProfile(db, tenant_id, accountId, tenant_id === testId)
       await publish(db, 'inbox', {
         tenant_id,
         event: {
@@ -62,21 +55,40 @@ test('local drain requires a bearer token and processes only the selected test p
 test('local API preserves signed webhook bytes and wakes the worker on the console database', async () => {
   const db = await openConsole()
   const env = { INSTAGRAM_APP_SECRET: 'test-secret', INSTAGRAM_VERIFY_TOKEN: 'test-token' }
-  function request(url: string, method = 'GET', body = '', signature = '') {
-    const message = new IncomingMessage(new Socket())
-    message.url = url
-    message.method = method
-    message.rawHeaders = ['Content-Type', 'application/json', 'X-Hub-Signature-256', signature]
-    const bytes = Buffer.from(body)
-    const split = bytes.indexOf('☕') + 1
-    message.push(bytes.subarray(0, split))
-    message.push(bytes.subarray(split))
-    message.push(null)
-    return route(message, async () => db, env)
-  }
+  const server = serve({
+    fetch: localApi(async () => db, env),
+    hostname: '127.0.0.1',
+    port: 0,
+    overrideGlobalObjects: false,
+  })
   try {
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Missing API port')
+    const { port } = address
+    function request(url: string, method = 'GET', body?: string, signature = '') {
+      const bytes = Buffer.from(body ?? '')
+      const split = bytes.indexOf('☕') + 1
+      const init = {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': signature },
+        body:
+          body &&
+          new ReadableStream({
+            start(controller) {
+              if (split) controller.enqueue(bytes.subarray(0, split))
+              controller.enqueue(bytes.subarray(split))
+              controller.close()
+            },
+          }),
+        duplex: 'half',
+      }
+      return fetch(`http://127.0.0.1:${port}${url}`, init)
+    }
     expect((await request('/drain', 'POST')).status).toBe(404)
     expect((await request('/api/console', 'DELETE')).status).toBe(405)
+    expect((await request('/api/console', 'HEAD')).status).toBe(405)
+    expect((await request('/api/console', 'POST', '{')).status).toBe(400)
     expect((await request('/api/health', 'POST')).headers.get('allow')).toBe('GET')
     expect(await (await request('/api/health')).json()).toEqual({ status: 'ok' })
     const profile = { type: 'tenant', name: 'North', handle: `north_${crypto.randomUUID().slice(0, 8)}` }
@@ -96,11 +108,10 @@ test('local API preserves signed webhook bytes and wakes the worker on the conso
     expect((await request('/api/instagram', 'POST', `${body} `, signature)).status).toBe(403)
     expect((await request('/api/instagram', 'POST', body, signature)).status).toBe(200)
     await vi.waitFor(async () => {
-      expect(
-        await db.selectFrom('interactions').select('event_id').where('tenant_id', '=', tenant_id).execute(),
-      ).toEqual([{ event_id: 'comment' }])
+      expect(await interactions(db, tenant_id)).toMatchObject([{ event_id: 'comment' }])
     })
   } finally {
+    server.close()
     await db.destroy()
   }
 })

@@ -1,9 +1,9 @@
-import { createFakeGraph, createGraphDatabase } from '@bloatato/testing'
-import { afterAll, test as base, expect } from 'vitest'
+import { test as base, expect } from 'vitest'
+import { createFakeGraph } from '../src/fake-instagram.ts'
 import { instagramGraph } from '../src/instagram.ts'
+import { graphStore } from './graph.ts'
 
-const db = await createGraphDatabase()
-afterAll(() => db.destroy())
+const db = graphStore()
 
 const attemptedAt = new Date('2026-05-05T12:00:00.567Z')
 const timestamp = '2026-05-05T12:00:00+0000'

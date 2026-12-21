@@ -1,0 +1,17 @@
+tasks:
+  test:
+    command: 'node --run test'
+    inputs:
+      - 'rules/**/*.grit'
+      - '/biome.json'
+      - '/.moon/workspace.yml'
+      - '/pnpm-lock.yaml'
+      - '/packages/*/moon.yml'
+      - '/packages/*/package.json'
+      - '/packages/*/src/**/*'
+      - '/packages/*/test/**/*'
+      - '/apps/*/src/**/*'
+      - '/apps/*/test/**/*'
+      - '/apps/*/app/**/*'
+      - '/apps/*/ui/**/*'
+      - '/apps/*/*.*'

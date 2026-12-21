@@ -1,0 +1,63 @@
+language js
+
+or {
+  JsModuleSource(),
+  or {
+    JsStringLiteralExpression(),
+    JsTemplateExpression(),
+    TsStringLiteralType()
+  } as $literal where {
+    $literal <: within or {
+      JsImportCallExpression(),
+      JsCallExpression(callee=`require`),
+      TsImportType()
+    }
+  }
+} as $module where {
+  or {
+    and {
+      $module <: r"^['\x22`](?:\.\./)+(?:apps/|packages/)?(?:api|console|worker|admin|contracts|database|domain|infra|instagram|qa|testing)/(?:src|test|ui|app)/.*",
+      register_diagnostic(span=$module, message="Use a workspace package export instead of reaching into a sibling package.", severity="error")
+    },
+    and {
+      $filename <: not r".*packages/instagram/.*",
+      $module <: r"^['\x22`](?:instagram-graph-api|instagram-private-api|instagram-web-api|instagram-api|facebook-nodejs-business-sdk)(?:/|['\x22`]).*",
+      register_diagnostic(span=$module, message="Keep Instagram SDKs in packages/instagram. Use @bloatato/instagram.", severity="error")
+    },
+    and {
+      $filename <: not r".*apps/console/.*",
+      $module <: r"^['\x22`](?:@types/)?react(?:-dom)?(?:/|['\x22`]).*",
+      register_diagnostic(span=$module, message="React belongs in apps/console.", severity="error")
+    },
+    and {
+      $filename <: r".*packages/.*",
+      $module <: r"^['\x22`]@bloatato/(?:api|console|worker)(?:/|['\x22`]).*",
+      register_diagnostic(span=$module, message="Packages cannot depend on applications.", severity="error")
+    },
+    and {
+      $filename <: r".*packages/domain/.*",
+      $module <: r"^['\x22`]@bloatato/database(?:/|['\x22`]).*",
+      register_diagnostic(span=$module, message="Keep database dependencies out of domain.", severity="error")
+    },
+    and {
+      $filename <: not r".*(?:packages/instagram/.*|packages/(?:qa/src/smoke|infra/src/edge)\.mjs)$",
+      $module <: r"^['\x22`](?:(?:node:)?(?:http|https|http2|net|tls|dgram)|axios|undici|node-fetch|cross-fetch|got|ky|superagent|ws)(?:/|['\x22`]).*",
+      register_diagnostic(span=$module, message="Keep HTTP and socket clients in integration packages.", severity="error")
+    },
+    and {
+      $filename <: not r".*packages/database/.*",
+      $module <: r"^['\x22`](?:@neondatabase/|@pgmq/|(?:neon-serverless|pgmq|pgmq-js|pgmq-ts|@electric-sql/pglite-pgmq|pg-native|pg-pool|pg-promise|postgres-js|postgres/.*)(?:/|['\x22`])).*",
+      register_diagnostic(span=$module, message="Keep Neon, PostgreSQL and PGMQ clients in packages/database.", severity="error")
+    },
+    and {
+      $filename <: not r".*apps/[^/]+/(?:src/)?edge\.ts$",
+      $module <: r"^['\x22`](?:cloudflare:|@cloudflare/workers-types(?:/|['\x22`])).*",
+      register_diagnostic(span=$module, message="Import Cloudflare runtime APIs only in app edge entry points.", severity="error")
+    },
+    and {
+      $filename <: not r".*packages/infra/src/edge\.mjs$",
+      $module <: r"^['\x22`](?:cf|wrangler|cloudflare|@cloudflare/(?:workers-sdk|wrangler))(?:/|['\x22`]).*",
+      register_diagnostic(span=$module, message="Keep Cloudflare management and deployment tools in packages/infra/src/edge.mjs.", severity="error")
+    }
+  }
+}

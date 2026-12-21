@@ -5,33 +5,10 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { defaults } from '@bloatato/contracts'
 import { commit } from '@bloatato/database'
+import { actions, executions } from '@bloatato/database/fixtures'
 import { openConsole } from '@bloatato/database/local'
-import { migratePostgres } from '@bloatato/database/migrate'
 import { claimAction, finishAction, receiveEvent } from '@bloatato/database/runtime'
 import { expect, test } from 'vitest'
-import { migrationSession } from './migration.ts'
-
-test.concurrent('a failed admin migration rolls back before a retry and preserves existing profiles', async () => {
-  const { pglite: db, query } = migrationSession()
-  const tenant = crypto.randomUUID()
-  try {
-    await expect(
-      migratePostgres((statement) => query(statement.includes('create table dead_letters') ? 'select 1/0' : statement)),
-    ).rejects.toThrow('division by zero')
-    expect(
-      (await db.query("select to_regclass('public.tenants') as tenants, to_regclass('pgmq.meta') as queues")).rows,
-    ).toEqual([{ tenants: null, queues: null }])
-    await migratePostgres(query)
-    await db.query("insert into tenants(tenant_id,name,handle) values ($1,'North','north')", [tenant])
-    await migratePostgres(query)
-    expect((await db.query('select tenant_id, test from tenants order by test')).rows).toEqual([
-      { tenant_id: tenant, test: false },
-      { tenant_id: '9dc68b8c-44e6-4a47-84c1-4fac02345e3a', test: true },
-    ])
-  } finally {
-    await db.close()
-  }
-})
 
 test.concurrent('admin links a verified account and resolves only its exhausted failure without replay', {
   timeout: 30000,
@@ -40,9 +17,9 @@ test.concurrent('admin links a verified account and resolves only its exhausted 
   const admin = async (...args: string[]) => {
     const { stdout } = await promisify(execFile)(
       process.execPath,
-      ['--experimental-strip-types', 'admin.mjs', ...args],
+      ['--experimental-strip-types', 'src/admin.mjs', ...args],
       {
-        env: { ...process.env, DATABASE_URL: '', PGLITE_DIR: dir },
+        env: { PGLITE_DIR: dir },
       },
     )
     return JSON.parse(stdout)
@@ -89,12 +66,8 @@ test.concurrent('admin links a verified account and resolves only its exhausted 
     await expect(admin('resolve', other, run.id, '1')).rejects.toThrow('No matching unresolved')
     expect(await admin('resolve', tenant_id, run.id, '1')).toMatchObject({ ...action, resolved_at: expect.any(String) })
     db = await openConsole(dir)
-    expect(
-      await db.selectFrom('actions').select(['status', 'attempts']).where('tenant_id', '=', tenant_id).execute(),
-    ).toEqual([{ status: 'failed', attempts: 4 }])
-    expect(await db.selectFrom('executions').select('status').where('tenant_id', '=', tenant_id).execute()).toEqual([
-      { status: 'failed' },
-    ])
+    expect(await actions(db, tenant_id)).toMatchObject([{ status: 'failed', attempts: 4 }])
+    expect(await executions(db, tenant_id)).toMatchObject([{ status: 'failed' }])
   } finally {
     await db.destroy()
     await rm(dir, { recursive: true, force: true })

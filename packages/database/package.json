@@ -4,7 +4,10 @@
   "type": "module",
   "exports": {
     ".": "./src/database.ts",
+    "./admin": "./src/admin.ts",
     "./connection": "./src/connection.ts",
+    "./fixtures": "./src/fixtures.ts",
+    "./graph-fixture": "./src/graph-fixture.ts",
     "./legacy": "./src/legacy.ts",
     "./local": "./src/local.ts",
     "./migrate": "./src/migrate.ts",

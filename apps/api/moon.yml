@@ -1,3 +1,9 @@
+dependsOn:
+  - contracts
+  - database
+  - instagram
+  - worker
+
 tasks:
   test:
     command: 'node --run test'
@@ -7,6 +13,5 @@ tasks:
       - 'package.json'
       - '/pnpm-lock.yaml'
       - '/packages/*/src/**/*'
-      - 'admin.mjs'
       - '/apps/worker/src/**/*'
       - '/packages/database/vendor/**/*'

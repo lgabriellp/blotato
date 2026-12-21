@@ -1,0 +1,29 @@
+language js
+
+or {
+  or {
+    JsStaticMemberExpression(member=$member),
+    JsComputedMemberExpression(member=$member),
+    JsMethodObjectMember(name=$member),
+    JsPropertyObjectMember(name=$member),
+    JsMethodClassMember(name=$member)
+  } where {
+    or {
+      $member <: r"^['\x22`]?(?:API|JOBS|waitUntil|scheduled)['\x22`]?$",
+      and {
+        $filename <: not r".*(?:packages/database/.*|apps/api/src/server\.ts|packages/admin/src/admin\.mjs)$",
+        $member <: r"^['\x22`]?(?:DATABASE_URL|CONSOLE_DATABASE_URL)['\x22`]?$"
+      },
+      and {
+        $filename <: not r".*packages/database/.*",
+        $member <: r"^['\x22`]?(?:DB|CONSOLE_DB|HYPERDRIVE|connectionString|hyperdrive)['\x22`]?$"
+      }
+    }
+  },
+  JsVariableDeclarator(id=JsObjectBindingPattern() as $pattern, initializer=JsInitializerClause(expression=$source)) where {
+    $source <: r"^(?:.*\.)?(?:env|ctx|bindings)$",
+    $pattern <: r"(?s).*\b(?:API|JOBS|waitUntil|DB|CONSOLE_DB|HYPERDRIVE)\b.*"
+  }
+} as $access where {
+  register_diagnostic(span=$access, message="Keep Cloudflare bindings and lifecycle handlers in app edge entry points. Resolve Hyperdrive connections in packages/database.", severity="error")
+}
