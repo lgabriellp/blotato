@@ -10,7 +10,7 @@ Only the console has a public route. Its proxy preserves the original hostname,
 query and request body. The private API checks `CONSOLE_HOST` for `/api/console`
 and verifies Meta requests on `/api/instagram`. The console holds no database
 credentials or Instagram secrets. **The console is public.** Anyone who visits
-`bloatato.lgabriell.com` can manage profiles and automations. The smoke drain
+`bloatato.lgabriellp.com` can manage profiles and automations. The smoke drain
 requires a deployment token even on that hostname.
 
 The jobs schedule processes overdue work, reconciles interrupted sends and
@@ -32,7 +32,7 @@ for all three. Builds replace these directories. Keep secrets outside them.
 | `API_HYPERDRIVE_ID` | Binds `DB` for webhooks and health checks as `api`. |
 | `CONSOLE_HYPERDRIVE_ID` | Binds `CONSOLE_DB` for console requests handled by the API as `console`. |
 | `WORKER_HYPERDRIVE_ID` | Binds `DB` on the jobs Worker as `worker`. |
-| `CONSOLE_HOST` | Public custom domain. GitHub Actions defaults to `bloatato.lgabriell.com`. |
+| `CONSOLE_HOST` | Public custom domain. GitHub Actions defaults to `bloatato.lgabriellp.com`. |
 | `PRIVATE_BOOTSTRAP=true` | GitHub Actions only. Omit the public hostname and skip smoke checks during initial setup. |
 | `SMOKE_TOKEN_HASH` | Generated per public deployment. Only the API receives the SHA-256 digest. |
 
@@ -61,8 +61,11 @@ gh variable set CLOUDFLARE_ACCOUNT_ID
 Use the **direct, unpooled Neon TLS URL** for the same database the Workers
 use. The migration role needs permission to create and update the schema,
 tables and functions. Only the migration step receives this URL as
-`DATABASE_URL`. Scope the Cloudflare token to the target account and zone.
-Keep Instagram credentials in Cloudflare.
+`DATABASE_URL`. Use an account-owned Cloudflare token with **Workers Scripts
+Write** and **Account Settings Read** on the account, plus **Workers Routes
+Write** and **Zone Read** on the console's zone. Bound Hyperdrive
+configurations need no extra permission. Keep Instagram credentials in
+Cloudflare.
 
 Set the build variables above with `gh variable set NAME` as needed. To
 release again after changing settings, select **Actions → Check and deploy →
@@ -90,7 +93,7 @@ Run workflow** on `main`, or run `gh workflow run deploy.yml --ref main`.
 5. Run `gh variable delete PRIVATE_BOOTSTRAP` and rerun the workflow on `main`.
    This publishes the console and runs smoke checks.
 6. For live delivery, link a separate, verified profile. Register
-   `https://bloatato.lgabriell.com/api/instagram` with Meta and subscribe to
+   `https://bloatato.lgabriellp.com/api/instagram` with Meta and subscribe to
    comments and messages. Never link the smoke profile to a real account.
 
 ## Post-deployment checks
