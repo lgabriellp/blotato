@@ -14,7 +14,7 @@ import {
 } from '@bloatato/contracts'
 import { useState } from 'react'
 import { Icon, stepSummary, steps, triggerSummary } from './art'
-import { activationLabel } from './forms'
+import { activationLabel, FieldError, PreviousVersion, previousConfig } from './forms'
 import { InteractionCards } from './interaction-cards'
 import { Conversation } from './simulator'
 
@@ -30,7 +30,7 @@ export function ActivationStatus({ item }: { item?: Automation }) {
   return (
     <div className="activation">
       <strong className={className}>{activationLabel(enabled)}</strong>
-      {item?.active_config && item.active_revision !== item.revision && <span>Previous version</span>}
+      <PreviousVersion config={previousConfig(item)}>Previous version</PreviousVersion>
       <ActivationDate date={date} dateLabel={dateLabel} />
     </div>
   )
@@ -134,6 +134,14 @@ function DraftForm({ automation, items, tenant, save, cancel, busy }: EditorProp
   const saved = automation?.draft_config === draft
   const { cover, steps: sequence, repair } = draft
   const issue = workflowIssue(sequence)
+  function saveDisabled() {
+    if (busy || choosingStep) return true
+    if (saved || issue) return true
+    if (!automationName.safeParse(draft.name).success) return true
+    if (!startLimit.safeParse(draft.maxStarts).success) return true
+    return !replyWindow.safeParse(draft.replyDays).success
+  }
+
   function selectPath(steps: Step[]) {
     setDraft({ name: draft.name, cover, replyDays: draft.replyDays, maxStarts: draft.maxStarts, steps })
   }
@@ -142,15 +150,7 @@ function DraftForm({ automation, items, tenant, save, cancel, busy }: EditorProp
       <EditorHeader
         automation={automation}
         saved={saved}
-        disabled={
-          busy ||
-          choosingStep ||
-          saved ||
-          !!issue ||
-          !automationName.safeParse(draft.name).success ||
-          !startLimit.safeParse(draft.maxStarts).success ||
-          !replyWindow.safeParse(draft.replyDays).success
-        }
+        disabled={saveDisabled()}
         cancel={cancel}
         save={() => save(draft)}
       />
@@ -236,7 +236,7 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
           onBlur={() => setTouched(true)}
           onChange={(e) => change({ ...draft, name: e.target.value })}
         />
-        {invalid && <small className="field-error">Enter an automation name.</small>}
+        <FieldError invalid={invalid}>Enter an automation name.</FieldError>
       </label>
       <label>
         Starts per follower
@@ -253,7 +253,7 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
             change({ ...draft, maxStarts: target.valueAsNumber })
           }}
         />
-        {invalidLimit && <small className="field-error">Use a positive whole number or leave blank.</small>}
+        <FieldError invalid={invalidLimit}>Use a positive whole number or leave blank.</FieldError>
       </label>
       <label>
         Reply window (days)
@@ -268,11 +268,9 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
           title="How long to wait after each question. Existing conversations keep their original deadline."
           onChange={(e) => change({ ...draft, replyDays: e.target.valueAsNumber })}
         />
-        {invalidWindow && (
-          <small className="field-error" role="alert">
-            Enter 1–365 whole days.
-          </small>
-        )}
+        <FieldError invalid={invalidWindow} role="alert">
+          Enter 1–365 whole days.
+        </FieldError>
       </label>
       <fieldset className="color-picker" aria-label="Workflow color">
         {workflowColors.map(({ name, background, color }, i) => (

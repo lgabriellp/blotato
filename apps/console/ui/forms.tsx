@@ -165,3 +165,30 @@ export function ConflictNotice({
     </div>
   )
 }
+
+export function FieldError({ invalid, children, role }: { invalid: boolean; children: string; role?: 'alert' }) {
+  if (!invalid) return null
+  return (
+    <small className="field-error" role={role}>
+      {children}
+    </small>
+  )
+}
+
+export function previousConfig(item?: Automation) {
+  if (!item || item.active_revision === item.revision) return
+  return item.active_config ?? undefined
+}
+
+export function PreviousVersion({
+  config,
+  title,
+  children,
+}: {
+  config?: Automation['active_config']
+  title?: string
+  children: string
+}) {
+  if (!config) return null
+  return <span title={title}>{children}</span>
+}

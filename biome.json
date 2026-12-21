@@ -39,6 +39,7 @@
     "./packages/qa/rules/no-dynamic-imports.grit",
     "./packages/qa/rules/no-else.grit",
     "./packages/qa/rules/no-inline-jsx-blocks.grit",
+    "./packages/qa/rules/no-complex-jsx-conditions.grit",
     "./packages/qa/rules/no-switch.grit",
     "./packages/qa/rules/workspace-imports.grit",
     "./packages/qa/rules/no-exported-aliases.grit",

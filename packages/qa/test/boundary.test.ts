@@ -62,7 +62,38 @@ test('components stay at module scope and handle their own visibility', () => {
       ],
       'probe.tsx',
     ),
-  ).toEqual([3, 6, 7, 8, 9, 10, 11, 12])
+  ).toEqual([3, 6, 7, 8, 9, 10, 11, 12, 14])
+})
+
+test('JSX guards cannot hide markup or chain boolean checks in props and children', () => {
+  expect(
+    lint(
+      'apps/console',
+      [
+        'export function Inspector({adding, addingTrigger, first, issue, busy}) {',
+        '  return <>',
+        '    {!adding && !addingTrigger && first && issue && issue !== missingAction && (',
+        '      <div className="wait" role="status">{issue}</div>',
+        '    )}',
+        '    {busy && <path />}',
+        '    {issue || <span>Ready</span>}',
+        '    <Panel disabled={busy || adding || addingTrigger} />',
+        '    <Panel visible={first && (adding || addingTrigger)} />',
+        '    {first && issue && issue.message}',
+        '    <Panel visible={(first && issue && !adding)} />',
+        '    <Panel disabled={!!((busy || adding || addingTrigger))} />',
+        '    <Panel visible={!busy && !(adding || addingTrigger)} />',
+        '    {first && issue && issue.items.map(item => <li key={item.id} />)}',
+        '    <Panel choosing={adding || addingTrigger} issue={issue} />',
+        '    <Panel onClick={() => first && issue && report(issue)} />',
+        '    {first && issue.message}',
+        '    {issue ?? first ?? "Ready"}',
+        '  </>',
+        '}',
+      ],
+      'probe.tsx',
+    ),
+  ).toEqual([3, 6, 7, 8, 9, 10, 11, 12, 13, 14])
 })
 
 test('moving a JSX condition into an assignment or return still requires a visibility prop', () => {

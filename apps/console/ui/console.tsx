@@ -11,7 +11,7 @@ import {
 import { useRef, useState } from 'react'
 import { Icon, Logo, stepSummary, WorkflowPreview } from './art'
 import { Editor } from './editor'
-import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './forms'
+import { Avatar, ConflictNotice, Modal, PreviousVersion, ProfileForm, previousConfig, Toggle } from './forms'
 
 type Page = 'Automations' | 'Editor' | 'Profiles'
 type Navigate = (page: Page, item?: Automation, edit?: boolean) => void
@@ -319,6 +319,8 @@ function Library({
               </article>
             )
           const invalid = workflowIssue(a.draft_config.steps)
+          const canEnable = !!a.approved_at && !invalid
+          const previous = previousConfig(a)
           return (
             <article key={a.id}>
               <button
@@ -348,33 +350,20 @@ function Library({
                   <span>
                     v{a.revision} · {revisionLabel(a)}
                   </span>
-                  {a.active_config && a.active_revision !== a.revision && (
-                    <span title={firstKeyword(a.active_config)}>Previous version enabled</span>
-                  )}
+                  <PreviousVersion config={previous} title={previous && firstKeyword(previous)}>
+                    Previous version enabled
+                  </PreviousVersion>
                 </div>
                 <footer>
-                  {invalid && (
-                    <button type="button" className="test" title={invalid} onClick={() => go('Editor', a)}>
-                      Fix workflow
-                    </button>
-                  )}
-                  {!invalid && !a.approved_at && (
-                    <button type="button" className="test" onClick={() => go('Editor', a)}>
-                      Review
-                    </button>
-                  )}
+                  <ReviewButton canEnable={canEnable} issue={invalid} open={() => go('Editor', a)} />
                   <Toggle
-                    visible={!!a.enabled_at || (!!a.approved_at && !invalid)}
+                    visible={!!a.enabled_at || canEnable}
                     name={a.draft_config.name}
                     enabled={!!a.enabled_at}
                     busy={busy}
                     change={() => toggle(a, !a.enabled_at)}
                   />
-                  {a.active_config && a.active_revision !== a.revision && a.approved_at && !invalid && (
-                    <button type="button" className="test" onClick={() => toggle(a, true)}>
-                      Enable edits
-                    </button>
-                  )}
+                  <EnableEdits previous={previous} canEnable={canEnable} enable={() => toggle(a, true)} />
                   <button
                     type="button"
                     className="icon"
@@ -392,6 +381,37 @@ function Library({
         })}
       </div>
     </>
+  )
+}
+
+function reviewLabel(issue?: string) {
+  if (issue) return 'Fix workflow'
+  return 'Review'
+}
+
+function ReviewButton({ canEnable, issue, open }: { canEnable: boolean; issue?: string; open: () => void }) {
+  if (canEnable) return null
+  return (
+    <button type="button" className="test" title={issue} onClick={open}>
+      {reviewLabel(issue)}
+    </button>
+  )
+}
+
+function EnableEdits({
+  previous,
+  canEnable,
+  enable,
+}: {
+  previous?: Automation['active_config']
+  canEnable: boolean
+  enable: () => void
+}) {
+  if (!previous || !canEnable) return null
+  return (
+    <button type="button" className="test" onClick={enable}>
+      Enable edits
+    </button>
   )
 }
 
@@ -780,7 +800,7 @@ function RemovePrompt({ dialog, busy, close, save }: PromptProps) {
   )
 }
 
-function SaveAlert({ error, hidden }: { error: string; hidden?: boolean }) {
+export function SaveAlert({ error, hidden }: { error: string; hidden?: boolean }) {
   if (hidden || !error) return null
   return (
     <div className="error" role="alert">

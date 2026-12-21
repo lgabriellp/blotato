@@ -160,9 +160,7 @@ export function WorkflowPreview({
                 <g key={action}>
                   <path d={`M18 0H33V${y}H47m-4 -4 4 4 -4 4`} stroke="currentColor" fill="none" strokeWidth="1.7" />
                   {symbol(action, 66, y)}
-                  {row === actions.length - 1 && group < groups.length - 1 && (
-                    <path d={`M84 ${y}H99V0H113m-4 -4 4 4 -4 4`} stroke="currentColor" fill="none" strokeWidth="1.7" />
-                  )}
+                  <NextGroupArrow lastRow={row === actions.length - 1} hasNext={group < groups.length - 1} y={y} />
                 </g>
               )
             })}
@@ -171,4 +169,9 @@ export function WorkflowPreview({
       </svg>
     </span>
   )
+}
+
+function NextGroupArrow({ lastRow, hasNext, y }: { lastRow: boolean; hasNext: boolean; y: number }) {
+  if (!lastRow || !hasNext) return null
+  return <path d={`M84 ${y}H99V0H113m-4 -4 4 4 -4 4`} stroke="currentColor" fill="none" strokeWidth="1.7" />
 }

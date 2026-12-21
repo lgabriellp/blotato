@@ -192,7 +192,7 @@ export function Conversation({
         </ol>
         <h2>{title}</h2>
         <EntryFields step={step} user={user} setUser={setUser} sample={sample} trigger={trigger} revise={revise} />
-        {action?.type === 'comment.send' && <p>@{tenant.handle} replied to your comment.</p>}
+        <ActionNotice action={action} handle={tenant.handle} />
         <ReplyFields
           replyIndex={replyIndex}
           tenant={tenant}
@@ -201,24 +201,15 @@ export function Conversation({
           response={response}
           reply={reply}
         />
-        {step > 0 && !post && replyIndex === undefined && <p>@{tenant.handle} sent you a private message.</p>}
         <ConflictNotice items={items} tenant={tenant} id={item.id} trigger={trigger} input={input} />
-        {error && (
-          <div role="alert" className="error">
-            {error}
-          </div>
-        )}
+        <SimulationError error={error} />
         <footer>
           <button type="button" className="button" disabled={busy || step === 0} onClick={() => go(step - 1)}>
             <Icon name="back" size={16} />
             Back
           </button>
           <NextButton last={last} />
-          {last && (
-            <button type="button" className="button primary" disabled={busy} onClick={() => approve(item, [sample])}>
-              Approve
-            </button>
-          )}
+          <ApproveButton last={last} busy={busy} approve={() => approve(item, [sample])} />
         </footer>
       </form>
       <div className="preview">
@@ -326,11 +317,7 @@ function ReplyFields({
       <p>
         @{tenant.handle} is waiting for {prompt.waiting}.
       </p>
-      {replyKeyword && (
-        <small>
-          Include “{replyKeyword}” in the {prompt.noun}.
-        </small>
-      )}
+      <KeywordHint replyKeyword={replyKeyword} noun={prompt.noun} />
       <label>
         {prompt.field}
         <input
@@ -484,25 +471,63 @@ function ChatPreview({
   currentStep: (index: number) => 'step' | undefined
 }) {
   if (post) return null
+  function replyText(index?: number) {
+    if (index === undefined) return
+    return replies[index] || undefined
+  }
   return (
     <div className="chat" ref={feed}>
       <small>Today · Direct messages</small>
-      {!comment && (
-        <div className="bubble sent" aria-current={currentStep(0)}>
-          {input}
-        </div>
-      )}
+      <SentBubble visible={!comment} text={input} current={currentStep(0)} />
       {history.map(({ type, action, replyIndex }, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: The saved workflow fixes the position of each simulation step.
         <Fragment key={i}>
           <DirectMessage action={action} current={currentStep(i)} />
-          {type === 'dm.received' && replyIndex !== undefined && replies[replyIndex] && (
-            <div className="bubble sent" aria-current={currentStep(i)}>
-              {replies[replyIndex]}
-            </div>
-          )}
+          <SentBubble visible={type === 'dm.received'} text={replyText(replyIndex)} current={currentStep(i)} />
         </Fragment>
       ))}
+    </div>
+  )
+}
+
+function ActionNotice({ action, handle }: { action?: Action; handle: string }) {
+  if (!action) return null
+  if (action.type === 'comment.send') return <p>@{handle} replied to your comment.</p>
+  return <p>@{handle} sent you a private message.</p>
+}
+
+function SimulationError({ error }: { error: string }) {
+  if (!error) return null
+  return (
+    <div role="alert" className="error">
+      {error}
+    </div>
+  )
+}
+
+function ApproveButton({ last, busy, approve }: { last: boolean; busy: boolean; approve: () => void }) {
+  if (!last) return null
+  return (
+    <button type="button" className="button primary" disabled={busy} onClick={approve}>
+      Approve
+    </button>
+  )
+}
+
+function KeywordHint({ replyKeyword, noun }: { replyKeyword?: string | false; noun: string }) {
+  if (!replyKeyword) return null
+  return (
+    <small>
+      Include “{replyKeyword}” in the {noun}.
+    </small>
+  )
+}
+
+function SentBubble({ visible, text, current }: { visible: boolean; text?: string; current?: 'step' }) {
+  if (!visible || text === undefined) return null
+  return (
+    <div className="bubble sent" aria-current={current}>
+      {text}
     </div>
   )
 }

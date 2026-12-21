@@ -35,7 +35,7 @@ function TriggerPicker({
       <select
         ref={ref}
         // biome-ignore lint/a11y/noAutofocus: Focus a follow-up picker after Add trigger.
-        autoFocus={focus}
+        autoFocus={focus && !trigger}
         required
         value={trigger?.type ?? ''}
         onChange={(e) => {
@@ -43,11 +43,7 @@ function TriggerPicker({
           if (type) change({ kind: 'trigger', type, keyword: trigger?.keyword ?? '' })
         }}
       >
-        {!trigger && (
-          <option value="" disabled>
-            Select a trigger
-          </option>
-        )}
+        <PickerPlaceholder selected={!!trigger}>Select a trigger</PickerPlaceholder>
         {triggerEvents.map((type) => (
           <option value={type} key={type}>
             {steps[type][0]}
@@ -162,7 +158,7 @@ export function StepInspector({
       <TriggerPicker
         visible={!adding && !action}
         key={selected}
-        focus={autoFocus && selected > 0 && !trigger}
+        focus={autoFocus && selected > 0}
         ref={pickerRef}
         trigger={trigger}
         change={update}
@@ -197,7 +193,7 @@ function TriggerFields({
 
   return (
     <>
-      {selected > 0 && <p>Wait for this follower after {stepName(sequence, selected - 1)}.</p>}
+      <TriggerHint sequence={sequence} selected={selected} />
       <EmailToggle
         visible={trigger.type === 'dm.received'}
         checked={!!trigger.containsEmail}
@@ -294,11 +290,7 @@ function ActionFields({
           value={action?.type ?? ''}
           onChange={(e) => change(asAction(e.target.value as Task))}
         >
-          {!action && (
-            <option value="" disabled>
-              Select an action
-            </option>
-          )}
+          <PickerPlaceholder selected={!!action}>Select an action</PickerPlaceholder>
           {actionTypes.map((type) => {
             const reason = actionIssue(type)
             return (
@@ -309,8 +301,27 @@ function ActionFields({
           })}
         </select>
       </label>
-      {before && <small>Runs before {before} to keep the next trigger in place.</small>}
+      <ActionHint before={before} />
       <ActionText action={action} autoFocus={autoFocus} change={change} />
     </>
   )
+}
+
+function PickerPlaceholder({ selected, children }: { selected: boolean; children: string }) {
+  if (selected) return null
+  return (
+    <option value="" disabled>
+      {children}
+    </option>
+  )
+}
+
+function TriggerHint({ sequence, selected }: { sequence: Step[]; selected: number }) {
+  if (selected <= 0) return null
+  return <p>Wait for this follower after {stepName(sequence, selected - 1)}.</p>
+}
+
+function ActionHint({ before }: { before?: string }) {
+  if (!before) return null
+  return <small>Runs before {before} to keep the next trigger in place.</small>
 }

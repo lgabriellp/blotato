@@ -8,9 +8,10 @@ function nodeIcon(step: Step | null) {
   return 'flow'
 }
 
-function nodeSummary(step: Step) {
-  if (step.kind === 'trigger') return triggerSummary(step)
-  return step.text.trim() || 'Write a message'
+function NodeSummary({ step }: { step: Step | null }) {
+  if (!step) return null
+  if (step.kind === 'trigger') return <small>{triggerSummary(step)}</small>
+  return <small>{step.text.trim() || 'Write a message'}</small>
 }
 
 function cardKind(source: number) {
@@ -69,8 +70,10 @@ export function WorkflowCanvas({
           const label = trigger && stepName(sequence, source)
           const confirmation = removal(source, kind)
           const lastGroup = !pickingTrigger && actions.at(-1) === sequence.length - 1
-          const ready = !adding && !pickingTrigger && !issue
-          const canAddAction = ready || (!pickingTrigger && issue === missingAction && !actions.length)
+          const choosing = adding || pickingTrigger
+          const ready = !choosing && !issue
+          const needsAction = issue === missingAction && !actions.length
+          const canAddAction = ready || (!pickingTrigger && needsAction)
           const actionProps = {
             cover,
             adding: adding && selected === source,
@@ -80,11 +83,13 @@ export function WorkflowCanvas({
               addAction(source)
             },
           }
+          const empty = !!trigger && !actions.length
+          const showEmpty = empty && !actionProps.adding
           return (
             <section
               key={source}
               className="interaction"
-              data-empty={(trigger && !actions.length && !(adding && selected === source)) || undefined}
+              data-empty={showEmpty || undefined}
               aria-label={[kind, label].filter(Boolean).join(' ')}
             >
               <div className="source">
@@ -215,13 +220,8 @@ function ConfirmRemoval({
     >
       <div>
         <strong>Remove {confirmation.name}?</strong>
-        {confirmation.card && source > 0 && <p>{stepName(sequence, source - 1)} will stay in the workflow.</p>}
-        {!confirmation.card && singleAction && <p>This trigger will need another action before you can save.</p>}
-        {confirmation.later > 0 && (
-          <p>
-            This also removes {confirmation.later} following step{confirmation.later !== 1 && 's'}.
-          </p>
-        )}
+        <RemovalHint card={confirmation.card} sequence={sequence} source={source} singleAction={singleAction} />
+        <FollowingSteps count={confirmation.later} />
       </div>
       <div className="actions">
         {/* biome-ignore lint/a11y/noAutofocus: Focus the safe option when confirming removal. */}
@@ -268,7 +268,7 @@ function WorkflowNode({
           {step && stepName(sequence, index)}
           {!step && 'Select a trigger'}
         </strong>
-        {step && <small>{nodeSummary(step)}</small>}
+        <NodeSummary step={step} />
       </span>
     </button>
   )
@@ -307,5 +307,30 @@ function AddAction({
       <Icon name="plus" size={16} />
       Add action
     </button>
+  )
+}
+
+function RemovalHint({
+  card,
+  sequence,
+  source,
+  singleAction,
+}: {
+  card: boolean
+  sequence: Step[]
+  source: number
+  singleAction: boolean
+}) {
+  if (card && source > 0) return <p>{stepName(sequence, source - 1)} will stay in the workflow.</p>
+  if (!card && singleAction) return <p>This trigger will need another action before you can save.</p>
+  return null
+}
+
+function FollowingSteps({ count }: { count: number }) {
+  if (count <= 0) return null
+  return (
+    <p>
+      This also removes {count} following step{count !== 1 && 's'}.
+    </p>
   )
 }

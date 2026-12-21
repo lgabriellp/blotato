@@ -2,14 +2,11 @@ language js
 
 or {
   `$condition && $jsx`,
+  `$condition || $jsx`,
   JsIfStatement(consequent=JsReturnStatement(argument=$jsx)),
   JsIfStatement(consequent=JsBlockStatement(statements=$body)) where { $body <: some JsReturnStatement(argument=$jsx) }
 } as $block where {
-  $jsx <: or {
-    JsxTagExpression(),
-    JsParenthesizedExpression()
-  },
-  $jsx <: contains JsxTagExpression(tag=$tag),
+  $jsx <: contains JsxTagExpression(tag=$tag) until not JsParenthesizedExpression(),
   or {
     and {
       $tag <: or {
@@ -18,18 +15,7 @@ or {
       },
       $name <: r"^(?:[A-Z].*|.*[.].*)$"
     },
-    and {
-      $block <: JsLogicalExpression(),
-      $tag <: or {
-        JsxElement(children=$children),
-        JsxFragment(children=$children)
-      },
-      $children <: contains or {
-        JsxElement(),
-        JsxSelfClosingElement(),
-        JsxFragment()
-      }
-    }
+    $block <: JsLogicalExpression()
   },
   register_diagnostic(span=$block, message="Pass the condition or optional data to a component that returns null when hidden.", severity="error")
 }

@@ -1,4 +1,4 @@
-import { type Action, defaults, type Step, workflowIssue } from '@bloatato/contracts'
+import { type Action, defaults, missingAction, type Step, workflowIssue } from '@bloatato/contracts'
 import { commit } from '@bloatato/database'
 import { readConfig } from '@bloatato/database/legacy'
 import { openConsole } from '@bloatato/database/local'
@@ -122,6 +122,19 @@ test('the editor shows only the active draft or review and renders nothing when 
   expect(draft).toContain('Automation name')
   expect(draft).not.toContain('aria-label="Workflow preview"')
   expect(render(false, false)).toBe('')
+})
+
+test('the inspector shows actionable issues only after the first step', ({ tenant }) => {
+  function render(sequence: Step[], issue?: string) {
+    return renderToStaticMarkup(
+      createElement(InteractionCards, { tenant, items: [], cover: 0, sequence, issue, change() {} }),
+    )
+  }
+  const status = '<div class="wait" role="status">'
+  expect(render([trigger], 'Check keyword')).toContain(`${status}Check keyword</div>`)
+  expect(render([], 'Check keyword')).not.toContain(status)
+  expect(render([trigger], missingAction)).not.toContain(status)
+  expect(render([trigger, reply])).not.toContain(status)
 })
 
 test('ACT-06 each trigger owns its ordered actions, including after insertion and removal', async ({ tenant }) => {

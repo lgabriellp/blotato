@@ -16,7 +16,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Icon, Logo, paths, steps, WorkflowPreview } from './ui/art'
 import { Catalog } from './ui/catalog'
-import { Console, saveError } from './ui/console'
+import { Console, SaveAlert, saveError } from './ui/console'
 import { ActivationStatus, AutomationDetails, EditorHeader } from './ui/editor'
 import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './ui/forms'
 import { InteractionCards } from './ui/interaction-cards'
@@ -165,11 +165,7 @@ function ProfileExampleDialog({
 
   return (
     <Modal title="Edit profile" close={dismiss}>
-      {error && (
-        <div className="error" role="alert">
-          {error}
-        </div>
-      )}
+      <SaveAlert error={error} />
       <ProfileForm tenant={tenant} busy={false} close={dismiss} save={save} />
     </Modal>
   )

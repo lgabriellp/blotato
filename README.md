@@ -61,7 +61,9 @@ Define React components at module scope. Pass optional data or a visibility
 prop to the child, as in `<RepairPanel paths={repair} onSelect={selectPath} />`.
 Return `null` inside the child when the data is absent. Keep hooks above that
 return. Biome flags both `ready && <Panel />` and `if (ready) return <Panel />`.
-Simple elements such as `{error && <span>{error}</span>}` can stay inline.
+The same rule covers HTML and SVG elements rendered with `&&` or `||`.
+Keep JSX props and child expressions to one `&&` or `||`. Give more complex
+conditions a name or split them into early returns in the child.
 
 ### Request flow
 
