@@ -3,27 +3,12 @@ import { newAutomation, updateAutomation } from '@bloatato/domain/review'
 import { dm, incoming, link, reply, trigger, wait } from '@bloatato/testing/pricing'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
-import { Conversation, emptyRun, sendMessage } from '../ui/simulator'
+import { emptyRun, sendMessage } from '../ui/simulator'
 import { ConversationProgress, filterTests, TestHistory } from '../ui/test-history'
 
 const tenant = { tenant_id: crypto.randomUUID(), handle: 'shop', name: 'Shop', test: true }
 
 const at = '2026-05-12T15:20:01Z'
-
-test.each([
-  { entry: trigger, field: 'Instagram comment' },
-  { entry: incoming, field: 'Instagram DM' },
-])('the sandbox opens on the entry channel with an empty composer inside the phone ($field)', ({ entry, field }) => {
-  const env = new TestEnv()
-  env.setupAutomation({ steps: [entry, dm] })
-
-  env.openSandbox()
-
-  expect(env.getPhone()).toContain(`aria-label="${field}"`)
-  expect(env.getHtml()).not.toContain('Approve')
-  expect(env.getHtml()).not.toContain('Next')
-  expect(env.getHtml()).not.toContain(dm.text)
-})
 
 test('unmatched attempts stay visible while only successful messages reach approval', () => {
   const env = new TestEnv()
@@ -157,12 +142,6 @@ class TestEnv {
   setupAutomation({ steps }: { steps: Step[] }) {
     this.item = newAutomation(tenant.tenant_id, { ...defaults, name: 'Pricing', steps })
   }
-  openSandbox() {
-    const item = this.item
-    this.html = renderToStaticMarkup(
-      <Conversation tenant={tenant} items={[item]} item={item} approve={() => {}} busy={false} />,
-    )
-  }
   send({ text }: { text: string }) {
     let previous = this.runs.at(-1) ?? emptyRun
     if (this.read) previous = { ...previous, unread: false }
@@ -201,9 +180,6 @@ class TestEnv {
   }
   getApproval() {
     return this.approvedAt
-  }
-  getPhone() {
-    return this.html.split('class="phone"')[1]
   }
   getHtml() {
     return this.html

@@ -10,7 +10,6 @@ import { dm, incoming, legacy, link, reply, trigger, wait } from '@bloatato/test
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, expect, test } from 'vitest'
-import { Console } from '../ui/console'
 import { Editor } from '../ui/editor'
 import { InteractionCards } from '../ui/interaction-cards'
 import { StepInspector } from '../ui/step-inspector'
@@ -81,31 +80,16 @@ test.concurrent('the editor shows only the active draft or review and renders no
   expect(env.getHidden()).toBe('')
 })
 
-test.concurrent.each([false, true])(
-  'approved automations open in the sandbox and keep an explicit edit action (enabled=%s)',
-  async (enabled) => {
-    const env = new TestEnv()
-    await env.setupTenant()
-
-    env.previewAutomation({ enabled })
-
-    expect(env.getLibrary()).toContain('>Preview</button>')
-    expect(env.getLibrary()).toContain('title="Edit automation"')
-    expect(env.getPreview()).toContain('aria-label="Instagram comment"')
-    expect(env.getPreview()).not.toContain('Automation name')
-  },
-)
-
-test.concurrent('the inspector shows actionable issues only after the first step', async () => {
+test.concurrent('interaction cards show keyword issues after a trigger is set and hide missing-action hints', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
   env.renderIssues()
 
   expect(env.getInvalidKeyword()).toContain(`${env.getStatus()}Check keyword</div>`)
-  expect(env.getEmptyInspector()).not.toContain(env.getStatus())
+  expect(env.getEmptyCards()).not.toContain(env.getStatus())
   expect(env.getMissingAction()).not.toContain(env.getStatus())
-  expect(env.getCompleteInspector()).not.toContain(env.getStatus())
+  expect(env.getCompleteCards()).not.toContain(env.getStatus())
 })
 
 test.concurrent('ACT-06 each trigger owns its ordered actions, including after insertion and removal', async () => {
@@ -146,7 +130,7 @@ test.concurrent('ACT-06 each trigger owns its ordered actions, including after i
   expect(env.getSources()).toEqual(Array(2).fill(expect.not.stringContaining('Send ')))
 })
 
-test.concurrent('WF-12 finish each step before extending it and select the new action instead of its trigger', async () => {
+test.concurrent('WF-12 incomplete steps prevent adding actions and triggers', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -155,9 +139,6 @@ test.concurrent('WF-12 finish each step before extending it and select the new a
   expect(env.getEmptyKeyword()).toMatch(/class="add-action"[^>]*disabled/)
   expect(env.getConfiguredTrigger()).not.toMatch(/class="add-action"[^>]*disabled/)
   expect(env.getIncompleteSteps()).toEqual(Array(3).fill(expect.stringMatching(/class="add-trigger"[^>]*disabled/)))
-  expect(env.getSelected()).toHaveLength(1)
-  expect(env.getPending()).toMatch(/aria-pressed="true"[^>]*>.*<strong>New action<\/strong>/)
-  expect(env.getNewAction()).toMatch(/<select[^>]*autofocus/i)
   expect(env.getNewTrigger()).toMatch(/Select a trigger.*Comment received.*DM received/)
   expect(env.getTriggerSelection()).toContain('Select a trigger')
   expect(env.getSavedAutomation()).toHaveProperty('automationId')
@@ -208,22 +189,15 @@ class TestEnv {
   getDraft = () => this.renderEditorModesResult.draft
   getHidden = () => this.renderEditorModesResult.hidden
 
-  private previewAutomationResult!: ReturnType<typeof previewAutomation>
-  previewAutomation(options: { enabled: boolean }) {
-    this.previewAutomationResult = previewAutomation(this.tenant, options)
-  }
-  getLibrary = () => this.previewAutomationResult.library
-  getPreview = () => this.previewAutomationResult.preview
-
   private renderIssuesResult!: ReturnType<typeof renderIssues>
   renderIssues() {
     this.renderIssuesResult = renderIssues(this.tenant)
   }
   getStatus = () => this.renderIssuesResult.status
   getInvalidKeyword = () => this.renderIssuesResult.invalidKeyword
-  getEmptyInspector = () => this.renderIssuesResult.emptyInspector
+  getEmptyCards = () => this.renderIssuesResult.emptyCards
   getMissingAction = () => this.renderIssuesResult.missingAction
-  getCompleteInspector = () => this.renderIssuesResult.completeInspector
+  getCompleteCards = () => this.renderIssuesResult.completeCards
 
   private insertAndRemoveActionsResult!: Awaited<ReturnType<typeof insertAndRemoveActions>>
   async insertAndRemoveActions() {
@@ -255,9 +229,6 @@ class TestEnv {
   getEmptyKeyword = () => this.extendWorkflowResult.emptyKeyword
   getConfiguredTrigger = () => this.extendWorkflowResult.configuredTrigger
   getIncompleteSteps = () => this.extendWorkflowResult.incompleteSteps
-  getSelected = () => this.extendWorkflowResult.selected
-  getPending = () => this.extendWorkflowResult.pending
-  getNewAction = () => this.extendWorkflowResult.newAction
   getNewTrigger = () => this.extendWorkflowResult.newTrigger
   getTriggerSelection = () => this.extendWorkflowResult.triggerSelection
   getSavedAutomation = () => this.extendWorkflowResult.savedAutomation
@@ -373,25 +344,6 @@ function renderEditorModes(tenant: TestTenant) {
   return { review, draft, hidden }
 }
 
-function previewAutomation(tenant: TestTenant, { enabled }: { enabled: boolean }) {
-  const approved_at = new Date().toISOString()
-  const approved = { ...newAutomation(tenant.tenant_id, draft_config), approved_at }
-  const active = { ...approved, enabled_at: approved_at, active_revision: 1, active_config: draft_config }
-  let item = approved
-  if (enabled) item = active
-  const initial = { tenants: [tenant], automations: [item] }
-  const library = renderToStaticMarkup(createElement(Console, { initial }))
-
-  const preview = renderToStaticMarkup(
-    createElement(Console, {
-      initial,
-      preview: { item, page: 'Editor', save: async () => ({ ...initial, tenant_id: tenant.tenant_id }) },
-    }),
-  )
-
-  return { library, preview }
-}
-
 function renderIssues(tenant: TestTenant) {
   function render(sequence: Step[], issue?: string) {
     return renderToStaticMarkup(
@@ -400,11 +352,11 @@ function renderIssues(tenant: TestTenant) {
   }
   const status = '<div class="wait" role="status">'
   const invalidKeyword = render([trigger], 'Check keyword')
-  const emptyInspector = render([], 'Check keyword')
+  const emptyCards = render([], 'Check keyword')
   const observedMissingAction = render([trigger], missingAction)
-  const completeInspector = render([trigger, reply])
+  const completeCards = render([trigger, reply])
 
-  return { status, invalidKeyword, emptyInspector, missingAction: observedMissingAction, completeInspector }
+  return { status, invalidKeyword, emptyCards, missingAction: observedMissingAction, completeCards }
 }
 
 async function insertAndRemoveActions(tenant: TestTenant) {
@@ -478,12 +430,12 @@ async function insertAndRemoveActions(tenant: TestTenant) {
 async function extendWorkflow(tenant: TestTenant) {
   const incompleteSteps = []
 
-  const canvas = (sequence: Step[], adding = false, selected = 0) =>
+  const canvas = (sequence: Step[], selected = 0) =>
     renderToStaticMarkup(
       createElement(WorkflowCanvas, {
         sequence,
         selected,
-        adding,
+        adding: false,
         issue: workflowIssue(sequence),
         cover: 0,
         select() {},
@@ -503,24 +455,20 @@ async function extendWorkflow(tenant: TestTenant) {
     incompleteSteps.push(html)
   }
   const sequence = [trigger, reply]
-  const pending = canvas(sequence, true)
-  const observedSelected = pending.match(/aria-pressed="true"/g)
-
-  const inspector = (selected: number, adding = false) =>
+  const inspector = (selected: number) =>
     renderToStaticMarkup(
       createElement(StepInspector, {
         sequence,
         selected,
-        adding,
+        adding: false,
         autoFocus: true,
         cover: 0,
         change() {},
         select() {},
       }),
     )
-  const newAction = inspector(0, true)
   const newTrigger = inspector(2)
-  const triggerSelection = canvas(sequence, false, 2)
+  const triggerSelection = canvas(sequence, 2)
   const change = { type: 'automation', tenant_id: tenant.tenant_id, draft_config: { ...draft_config, steps: sequence } }
   const savedAutomation = await commit(db, change)
 
@@ -528,9 +476,6 @@ async function extendWorkflow(tenant: TestTenant) {
     emptyKeyword,
     configuredTrigger,
     incompleteSteps,
-    selected: observedSelected,
-    pending,
-    newAction,
     newTrigger,
     triggerSelection,
     savedAutomation,

@@ -181,7 +181,7 @@ test.concurrent('rejects duplicate handles and unsafe links', async () => {
   expect(env.getUnsafeLink()).toThrow('link')
 })
 
-test.concurrent('simulates a missed keyword, retries an invalid email, then shows the configured link', async () => {
+test.concurrent('simulation ignores a missed keyword, waits on an invalid email and returns the link for a valid email', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -200,7 +200,7 @@ test.concurrent('simulates a missed keyword, retries an invalid email, then show
   })
 })
 
-test.concurrent('loads a legacy conversation and saves its typed steps without changing status', async () => {
+test.concurrent('saving typed steps for a legacy automation keeps its active version and clears approval', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -232,7 +232,7 @@ for (const [name, steps] of variants) {
   })
 }
 
-test.concurrent('DM triggers filter both entry and later replies without starting independent workflows', async () => {
+test.concurrent('DM rules filter simulation inputs and require matching follow-up replies for approval', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -405,13 +405,16 @@ test.concurrent('TRG-14 a public reply can wait for a DM, then a second comment 
   expect(env.getGuideCompletion()).toMatchObject({ status: 'completed' })
 })
 
-test.concurrent('omitting the per-person limit allows unlimited conversations', async () => {
+test.concurrent('a person can start another conversation when the per-person limit is omitted', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
-  await env.saveWithoutLimit()
+  await env.setupAutomationWithoutLimit()
+
+  await env.completeConversations({ contactId: 'mia', count: 3 })
 
   expect(env.getConversationLimit()).toBeNull()
+  expect(await env.getCompletedConversations({ contactId: 'mia' })).toHaveLength(3)
 })
 
 test.concurrent('conversations are sequential and a denied interaction stays consumed', async () => {
@@ -967,11 +970,38 @@ class TestEnv {
   getPrivateRecipient = () => this.continueWithCommentResult.privateRecipient
   getGuideCompletion = () => this.continueWithCommentResult.completed
 
-  private saveWithoutLimitResult!: Awaited<ReturnType<typeof saveWithoutLimit>>
-  async saveWithoutLimit() {
-    this.saveWithoutLimitResult = await saveWithoutLimit(this.tenant)
+  private conversationLimit?: number | null
+  async setupAutomationWithoutLimit() {
+    const { tenant_id } = this.tenant
+    const { name, cover } = draft_config
+    const saved = await commit(db, {
+      type: 'automation',
+      tenant_id,
+      draft_config: { name, cover, steps: [trigger, reply] },
+    })
+    const key = { tenant_id, id: saved.automationId!, revision: 1 }
+    this.conversationLimit = saved.automations.find((a) => a.id === key.id)?.draft_config.maxConversationsPerPerson
+    await commit(db, { ...key, type: 'approve', runs: [{ input: 'pricing', replies: [] }] })
+    await commit(db, { ...key, type: 'toggle', enabled: true })
   }
-  getConversationLimit = () => this.saveWithoutLimitResult.conversationLimit
+  async completeConversations({ contactId, count }: { contactId: string; count: number }) {
+    for (let i = 0; i < count; i++) {
+      const [started] = await receive(this.tenant.tenant_id, { ...event, contactId, eventId: String(i) })
+      if (!started) break
+      const claim = await claimAction(db, actionKey(started))
+      await finishAction(db, claim!, { resultId: crypto.randomUUID() })
+    }
+  }
+  getConversationLimit = () => this.conversationLimit
+  getCompletedConversations({ contactId }: { contactId: string }) {
+    return db
+      .selectFrom('conversations')
+      .select('id')
+      .where('tenant_id', '=', this.tenant.tenant_id)
+      .where('contact_id', '=', contactId)
+      .where('status', '=', 'completed')
+      .execute()
+  }
 
   private competeForConversationResult!: Awaited<ReturnType<typeof competeForConversation>>
   async competeForConversation() {
@@ -1816,16 +1846,6 @@ async function continueWithComment(tenant: TestTenant) {
     privateRecipient,
     completed: observedCompleted,
   }
-}
-
-async function saveWithoutLimit(tenant: TestTenant) {
-  const { tenant_id } = tenant
-  const { name, cover, steps } = draft_config
-  const saved = await commit(db, { type: 'automation', tenant_id, draft_config: { name, cover, steps } })
-  const conversationLimit = saved.automations.find((a) => a.id === saved.automationId)?.draft_config
-    .maxConversationsPerPerson
-
-  return { conversationLimit }
 }
 
 async function competeForConversation(tenant: TestTenant) {

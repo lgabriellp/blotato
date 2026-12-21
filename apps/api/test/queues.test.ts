@@ -65,7 +65,7 @@ const matched = {
 
 type Shop = Awaited<ReturnType<typeof createShop>>
 
-test.concurrent('verify Meta challenges and reject forged, malformed or unlinked notifications before scheduling', async () => {
+test.concurrent('verify Meta challenges, reject invalid notifications and acknowledge unlinked accounts without scheduling', async () => {
   const env = new TestEnv()
   await env.setupShop()
 

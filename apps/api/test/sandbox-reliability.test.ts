@@ -181,7 +181,7 @@ test('ROB-25 switching usernames requires a fresh session', async () => {
   expect(await env.getReply()).toMatchObject({ test: { username: 'leo', status: 'waiting' } })
 })
 
-test.each(['edit', 'archive'])('ROB-26 %s during a test rejects the stale revision', async (mode) => {
+test.each(['edit', 'archive'])('ROB-26 reject sandbox replies after an automation %s', async (mode) => {
   const env = new TestEnv()
   await env.setupConversation()
 
@@ -222,13 +222,17 @@ test('ROB-28 an incomplete drain leaves the event queued for a safe retry', asyn
   expect(await env.getActions()).toHaveLength(2)
 })
 
-test('ROB-29 history lists the latest 100 conversations and filters before limiting', { timeout: 30000 }, async () => {
+test('ROB-29 history filters by conversation before returning the latest 100 test sessions', {
+  timeout: 30000,
+}, async () => {
   const env = new TestEnv()
   await env.setupConversation()
 
-  await env.openSessions({ count: 100 })
+  await env.openSessions({ count: 99, text: 'pricing' })
+  await env.openSessions({ count: 1, text: 'hello' })
 
   expect(env.getStatuses()).toEqual(Array(100).fill(200))
+  expect(await env.getReplyConversationId()).toBeNull()
   expect(await env.getRecentSessions()).toEqual(env.getSessions())
   expect(await env.getFilteredHistory()).toMatchObject([
     { session_id: env.getSessionId(), conversation_id: env.getConversationId() },
@@ -245,6 +249,11 @@ test('ROB-30 restarting completed simulations keeps each session and its actions
   expect(env.getStatuses()).toEqual(Array(5).fill(200))
   expect(await env.getDistinctConversations()).toBe(3)
   expect(await env.getConversationStatuses()).toEqual(['completed', 'completed', 'completed'])
+  expect(await env.getActionStepsByConversation()).toEqual([
+    [1, 3],
+    [1, 3],
+    [1, 3],
+  ])
   expect(await env.getActions()).toHaveLength(6)
   expect(await env.getPendingJobs()).toBe(0)
 })
@@ -396,10 +405,10 @@ class TestEnv {
     await this.saveHistory()
     this.queued = await this.getPendingJobs()
   }
-  async openSessions({ count }: { count: number }) {
+  async openSessions({ count, text }: { count: number; text: string }) {
     for (let i = 0; i < count; i++) {
       const session_id = crypto.randomUUID()
-      this.responses.push(await this.sandbox.post({ session_id }))
+      this.responses.push(await this.sandbox.post({ session_id, text }))
       this.sessions.unshift(session_id)
     }
   }
@@ -552,6 +561,12 @@ class TestEnv {
     let session: string | undefined
     if (latestSession) session = this.sessions[0]
     return testHistory(this.sandbox.db, this.sandbox.tenant_id, session, this.getConversationId())
+  }
+  async getActionStepsByConversation() {
+    const actions = await this.getActions()
+    return (await this.allSessions()).map(({ conversation_id }) =>
+      actions.filter((action) => action.conversation_id === conversation_id).map((action) => action.step_index),
+    )
   }
   getInboxProcessed() {
     return this.inbox

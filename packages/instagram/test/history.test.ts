@@ -73,6 +73,7 @@ test.concurrent('refuses indistinguishable comment replies and an incomplete thr
 
 test.concurrent.each([
   { label: 'match', message: outgoing, expected: { status: 'matched', resultId: outgoing.id } },
+  { label: 'wrong message ID', message: { ...outgoing, id: 'dm2' }, expected: { status: 'incomplete' } },
   { label: 'wrong sender', message: { ...outgoing, from: { id: 'contact' } }, expected: { status: 'not_found' } },
   {
     label: 'wrong recipient',

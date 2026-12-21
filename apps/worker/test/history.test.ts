@@ -56,6 +56,7 @@ test.concurrent('recovers a comment and a lost private reply from history, then 
     'GET /v27.0/prompt',
   ])
   expect(env.getWaiting()).toMatchObject({ status: 'waiting', step_index: 3, expires_at: env.getPending()?.expires_at })
+  expect(env.getReplayedReply()).toEqual([])
   expect(env.getResumed()).toMatchObject({ step_index: 4, id: env.getRun().id })
   expect(env.getActions()).toMatchObject([
     { status: 'accepted', result_id: 'public', attempts: 1, history_status: 'matched' },
@@ -165,6 +166,7 @@ class TestEnv {
   getRequests = () => this.recoverInterruptedRepliesResult.requests
   getWaiting = () => this.recoverInterruptedRepliesResult.waiting
   getResumed = () => this.recoverInterruptedRepliesResult.resumed
+  getReplayedReply = () => this.recoverInterruptedRepliesResult.replayedReply
   getActions = () => this.recoverInterruptedRepliesResult.actions
 
   private retryHistoryResult!: Awaited<ReturnType<typeof retryHistory>>
@@ -290,7 +292,9 @@ async function recoverInterruptedReplies(tenant: Awaited<ReturnType<typeof creat
 
   const [waiting] = await conversations(db, tenant_id)
 
-  const [resumed] = await receive(tenant_id, { ...message, replyTo: 'prompt' })
+  const answer = { ...message, replyTo: 'prompt' }
+  const [resumed] = await receive(tenant_id, answer)
+  const replayedReply = await receive(tenant_id, answer)
 
   const observedActions = await actions(db, tenant_id)
 
@@ -304,6 +308,7 @@ async function recoverInterruptedReplies(tenant: Awaited<ReturnType<typeof creat
     requests: calls,
     waiting,
     resumed,
+    replayedReply,
     actions: observedActions,
   }
 }
