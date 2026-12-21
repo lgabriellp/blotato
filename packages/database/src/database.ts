@@ -52,6 +52,17 @@ export async function readConsole(db: Database) {
   return { tenants, automations: rows.map(asAutomation) }
 }
 
+function storedDraft(row: Selectable<StoredAutomation>, next: Automation, change: Change) {
+  if (change.type === 'automation') return next.draft_config
+  return row.draft_config
+}
+
+function storedActive(row: Selectable<StoredAutomation>, next: Automation) {
+  if (!next.active_config) return null
+  if (next.active_revision === next.revision) return row.draft_config
+  return row.active_config
+}
+
 async function applyChange(db: Database, tenant_id: string, change: Change) {
   if (change.type === 'tenant') {
     const { name, handle } = change
@@ -94,13 +105,9 @@ async function applyChange(db: Database, tenant_id: string, change: Change) {
       .executeTakeFirst()
     if (!row) throw new InputError('Automation no longer exists.')
     const next = updateAutomation(asAutomation(row), change)
-    let draft_config = row.draft_config
-    if (change.type === 'automation') draft_config = next.draft_config
-    let active_config = next.active_config && row.active_config
-    if (next.active_config && next.active_revision === next.revision) active_config = row.draft_config
     await trx
       .updateTable('automations')
-      .set({ ...next, draft_config, active_config })
+      .set({ ...next, draft_config: storedDraft(row, next, change), active_config: storedActive(row, next) })
       .where('tenant_id', '=', tenant_id)
       .where('id', '=', id)
       .execute()
@@ -111,10 +118,7 @@ async function applyChange(db: Database, tenant_id: string, change: Change) {
 export async function commit(db: Database, input: unknown) {
   const change = validate(upgradeInput(input))
   const tenant_id = change.tenant_id ?? crypto.randomUUID()
-  let automationId: string | undefined
-  try {
-    automationId = await applyChange(db, tenant_id, change)
-  } catch (error) {
+  const automationId = await applyChange(db, tenant_id, change).catch((error: unknown) => {
     if (error instanceof Error && 'code' in error) {
       if (change.type === 'removeTenant' && (error.code === '23503' || error.code === '23001')) {
         throw new InputError('Profiles with automations cannot be deleted.')
@@ -123,6 +127,6 @@ export async function commit(db: Database, input: unknown) {
       if (error.code === '23503') throw new InputError('Profile no longer exists.')
     }
     throw error
-  }
+  })
   return { ...(await readConsole(db)), tenant_id, automationId }
 }

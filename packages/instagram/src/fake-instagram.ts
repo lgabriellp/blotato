@@ -14,6 +14,11 @@ export function createFakeGraph(
 ) {
   const deliveries = () => db.deliveries(tenantId)
 
+  function recipientId(recipient: { id?: string; comment_id?: string }) {
+    if (recipient.comment_id) return commenterId
+    return recipient.id
+  }
+
   // One follower and a fixed delivery time per scenario. Read only accepted POSTs.
   async function history({ pathname, searchParams }: URL) {
     const rows = await deliveries()
@@ -28,9 +33,7 @@ export function createFakeGraph(
       .filter((row) => row.path === `/v27.0/${accountId}/messages`)
       .map(({ id, body }) => {
         const recipient = body.recipient as { id?: string; comment_id?: string }
-        let idTo = recipient.id
-        if (recipient.comment_id) idTo = commenterId
-        const to = { data: [{ id: idTo }] }
+        const to = { data: [{ id: recipientId(recipient) }] }
         return { id: String(id), created_time: sentAt, from, to, message: (body.message as { text: string }).text }
       })
       .filter((row) => row.to.data[0].id === commenterId)

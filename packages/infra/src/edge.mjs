@@ -18,21 +18,23 @@ function database(role, binding = 'DB') {
   if (id) return `${binding}: bindings.hyperdrive({ id: ${JSON.stringify(id)} }),`
   return ''
 }
-let domains = ''
-let consoleHost = ''
-let smokeToken = ''
-if (host) {
-  domains = `domains: [${JSON.stringify(host)}],`
-  consoleHost = `CONSOLE_HOST: bindings.text(${JSON.stringify(host)}),`
+function domains(host) {
+  if (host) return `domains: [${JSON.stringify(host)}],`
+  return ''
 }
-if (smokeHash) smokeToken = `SMOKE_TOKEN_HASH: bindings.text(${JSON.stringify(smokeHash)}),`
+
+function textBinding(name, value) {
+  if (value) return `${name}: bindings.text(${JSON.stringify(value)}),`
+  return ''
+}
+
 const options = {
   console: `assets: { runWorkerFirst: ['/api/*'] },
-    ${domains}
+    ${domains(host)}
     env: { API: bindings.worker({ worker: '${names.api}' }) },`,
   api: `env: {
-      ${consoleHost}
-      ${smokeToken}
+      ${textBinding('CONSOLE_HOST', host)}
+      ${textBinding('SMOKE_TOKEN_HASH', smokeHash)}
       ${database('API')}
       ${database('CONSOLE', 'CONSOLE_DB')}
       JOBS: bindings.worker({ worker: '${names.worker}' }),
@@ -50,13 +52,14 @@ await rm('.edge', { recursive: true, force: true })
 await mkdir('.edge')
 await writeFile('.edge/package.json', JSON.stringify(pkg, null, 2))
 await symlink(resolve(import.meta.dirname, '../node_modules'), '.edge/node_modules', 'dir')
-let entrypoint = '../src/edge.ts'
-if (app === 'console') entrypoint = '../edge.ts'
-let imports = 'bindings, defineConfig'
-if (app === 'worker') imports += ', triggers'
+const entrypoint = { console: '../edge.ts', api: '../src/edge.ts', worker: '../src/edge.ts' }[app]
+function configImports(app) {
+  if (app === 'worker') return 'bindings, defineConfig, triggers'
+  return 'bindings, defineConfig'
+}
 await writeFile(
   '.edge/cloudflare.config.ts',
-  `import { ${imports} } from 'cf/config'
+  `import { ${configImports(app)} } from 'cf/config'
 
 export default defineConfig({
   worker: {

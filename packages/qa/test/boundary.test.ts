@@ -5,10 +5,10 @@ import { expect, test } from 'vitest'
 
 const cwd = resolve(import.meta.dirname, '../../..')
 
-function lint(workspace: string, lines: string[]) {
+function lint(workspace: string, lines: string[], filename = 'probe.ts') {
   const dir = mkdtempSync(join(cwd, workspace, 'boundary-'))
   try {
-    const file = join(dir, 'probe.ts')
+    const file = join(dir, filename)
     writeFileSync(file, lines.join('\n'))
     const result = spawnSync('node_modules/.bin/biome', ['lint', file, '--reporter=json'], { cwd, encoding: 'utf8' })
     const { diagnostics } = JSON.parse(result.stdout)
@@ -37,12 +37,91 @@ test.each(globSync('{apps,packages}/*/package.json', { cwd }))('%s declares only
   expect(lint(dirname(file), imports).map((line) => names[line - 1])).toEqual([])
 })
 
+test('components stay at module scope and handle their own visibility', () => {
+  expect(
+    lint(
+      'apps/console',
+      [
+        'function Panel({visible = true}) { if (!visible) return null; return <div><h2>Title</h2></div> }',
+        'export function Parent({ready, items}) {',
+        '  function Nested() { return <span /> }',
+        '  return <>',
+        '    <Nested />',
+        '    {ready && (<div><h2>Title</h2></div>)}',
+        '    {ready && <section><Panel /></section>}',
+        '    {ready && <><Panel /><Panel /></>}',
+        '    {ready && <Panel />}',
+        '    {ready && (<Panel />)}',
+        '    {ready && <Panel>Text</Panel>}',
+        '    {ready && <ui.Panel />}',
+        '    <Panel visible={ready} />',
+        '    {ready && <span>Error</span>}',
+        '    {items.map(item => <div key={item}><Panel /></div>)}',
+        '  </>',
+        '}',
+      ],
+      'probe.tsx',
+    ),
+  ).toEqual([3, 6, 7, 8, 9, 10, 11, 12])
+})
+
+test('moving a JSX condition into an assignment or return still requires a visibility prop', () => {
+  expect(
+    lint(
+      'apps/console',
+      [
+        'export function Content({ready}) {',
+        '  const panel = ready && <Panel />',
+        '  use(panel)',
+        '  if (ready) return <Panel />',
+        '  if (!ready) { return (<Panel />) }',
+        '  return ready && ((<Panel />))',
+        '}',
+        'export function Prompt({paths}) {',
+        '  if (!paths) return null',
+        '  return <RepairPanel paths={paths} />',
+        '}',
+      ],
+      'probe.tsx',
+    ),
+  ).toEqual([2, 4, 5, 6])
+})
+
+test('only static imports are allowed, including inside integration packages', () => {
+  expect(
+    lint('packages/instagram', [
+      "import 'node:path'",
+      "import('node:path')",
+      'use(() => import(moduleName))',
+      "require('node:path')",
+      "export type Path = typeof import('node:path')",
+    ]),
+  ).toEqual([2, 3, 4])
+})
+
+test('use const for fixed values and object properties for dispatch', () => {
+  expect(
+    lint('packages/domain', [
+      'let fixed = 1',
+      'use(fixed)',
+      'let count = 0',
+      'count++',
+      'switch (count) { case 1: use(count); break; }',
+      "const labels = { one: 'One' }",
+      'use(labels.one)',
+    ]),
+  ).toEqual([1, 5])
+})
+
 test('runtime ternaries are forbidden but conditional types and optional access are allowed', () => {
   expect(
     lint('packages/domain', [
       'use(enabled ? active : inactive)',
       'export type Value<T> = T extends string ? string : number',
       'use(profile?.name ?? fallback)',
+      'function label(enabled: boolean) { if (enabled) return "On"; return "Off" }',
+      'const title = label(true)',
+      'use(title)',
     ]),
   ).toEqual([1])
 })
@@ -56,8 +135,8 @@ test('database, network and workspace restrictions apply together', () => {
       'sql`select 1`',
       "import '@bloatato/database/runtime'",
       "export * from '@bloatato/worker/jobs'",
-      "import('react/jsx-runtime')",
-      "require('node:https')",
+      "import 'react/jsx-runtime'",
+      "import 'node:https'",
       'fetch(url)',
       "import '../../testing/src/pricing.ts'",
       "import '@bloatato/contracts'",
@@ -88,8 +167,8 @@ test('only integration packages make outbound requests', () => {
     'new WebSocket(url)',
     'navigator.sendBeacon(url)',
     "import 'axios'",
-    "require('node:http')",
-    "import('undici')",
+    "import 'node:http'",
+    "import 'undici'",
     'const {fetch: request} = globalThis',
     'request(url)',
   ]
@@ -107,8 +186,8 @@ test('Cloudflare bindings, deployment and environment reads stay at entry points
       'export default { async scheduled() {} }',
       "import 'cloudflare:workers'",
       "import 'wrangler/experimental-config'",
-      "require('cf/config')",
-      "import('cloudflare')",
+      "import 'cf/config'",
+      "import 'cloudflare'",
       "request('https://api.cloudflare.com/client/v4/accounts')",
       'use(process.env.SECRET)',
       "use(process['env'])",
@@ -128,8 +207,8 @@ test('Cloudflare bindings, deployment and environment reads stay at entry points
 test('Neon, Hyperdrive connections and raw PGMQ access stay in database', () => {
   const direct = [
     "import '@neondatabase/serverless'",
-    "import('pgmq')",
-    "require('pg-pool')",
+    "import 'pgmq'",
+    "import 'pg-pool'",
     ...readFileSync(new URL('./fixtures/queue.txt', import.meta.url), 'utf8')
       .trim()
       .split('\n'),
@@ -150,8 +229,8 @@ test('only the Instagram package can address Graph directly', () => {
     "request(new URL('https://api.instagram.com/oauth/access_token'))",
     "https.get({ hostname: 'graph.instagram.com' })",
     "import 'instagram-private-api'",
-    "import('facebook-nodejs-business-sdk')",
-    "require('instagram-graph-api')",
+    "import 'facebook-nodejs-business-sdk'",
+    "import 'instagram-graph-api'",
     "request('https://www.instagram.com/api/v1/accounts/')",
   ]
   expect(

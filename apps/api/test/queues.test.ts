@@ -355,6 +355,12 @@ test('DEL-11 and DEL-12 a lost prompt receipt survives unavailable and delayed h
   expect((await shop.run()).status).toBe('completed')
 })
 
+function attemptTimes(sentAt: Date, attempts: number) {
+  // Keep any rejected attempt outside the delivery window.
+  if (attempts === 2) return { attemptedAt: new Date(sentAt.getTime() - 120_000), retriedAt: sentAt }
+  return { attemptedAt: sentAt }
+}
+
 for (const { name, attempts, ambiguous } of [
   { name: 'DEL-08 recover a guide accepted before a 503', attempts: 1, ambiguous: false },
   { name: 'DEL-06 recover a guide accepted on retry after throttling', attempts: 2, ambiguous: false },
@@ -378,18 +384,12 @@ for (const { name, attempts, ambiguous } of [
     const pending = (await shop.actions())[2]
     expect(pending).toMatchObject({ status: 'unknown', attempts })
     if (attempts === 1) expect(pending.retried_at).toBeNull()
+    if (attempts === 2) expect(pending.retried_at).toBeInstanceOf(Date)
     const delivered = await graph.deliveries()
     expect(delivered).toHaveLength(3)
     expect(delivered[2].body).toEqual({ recipient: { id: 'mia' }, message: { text: guide } })
     if (ambiguous) await instagramGraph(accountId, 'test-token', graph.request).sendMessage('mia', guide)
-    // Keep any rejected attempt outside the delivery window.
-    let attemptedAt = sentAt
-    let retriedAt: Date | undefined
-    if (attempts === 2) {
-      expect(pending.retried_at).toBeInstanceOf(Date)
-      attemptedAt = new Date(sentAt.getTime() - 120_000)
-      retriedAt = sentAt
-    }
+    const { attemptedAt, retriedAt } = attemptTimes(sentAt, attempts)
     await setAttempt(db, tenant_id, attemptedAt, 4, retriedAt)
     const recovery = await shop.recover()
     const action = (await shop.actions())[2]

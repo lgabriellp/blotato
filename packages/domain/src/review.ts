@@ -23,6 +23,11 @@ export function newAutomation(tenant_id: string, config: Config): Automation {
   }
 }
 
+function archiveDate(type: 'archiveAutomation' | 'toggle') {
+  if (type === 'archiveAutomation') return new Date().toISOString()
+  return null
+}
+
 export function updateAutomation(
   item: Automation,
   change: Extract<Change, { type: 'automation' | 'approve' | 'toggle' | 'archiveAutomation' }>,
@@ -31,13 +36,11 @@ export function updateAutomation(
     throw new InputError('This draft has changed. Reload and review the latest version.')
   if (item.archived_at) throw new InputError('Archived automations are read-only.')
   if (change.type === 'archiveAutomation' || (change.type === 'toggle' && !change.enabled)) {
-    let archived_at = null
-    if (change.type === 'archiveAutomation') archived_at = new Date().toISOString()
     return {
       ...item,
       enabled_at: null,
       last_enabled_at: item.enabled_at ?? item.last_enabled_at,
-      archived_at,
+      archived_at: archiveDate(change.type),
       active_config: null,
       active_revision: null,
     }
@@ -68,6 +71,12 @@ export function updateAutomation(
   }
 }
 
+function triggerLabel(trigger: Trigger) {
+  if (trigger.keyword) return trigger.keyword
+  if (trigger.containsEmail) return 'Contains email'
+  return 'Any DM'
+}
+
 export function conflicts(
   items: Automation[],
   tenant_id: string,
@@ -85,9 +94,7 @@ export function conflicts(
     return versions.flatMap(({ config, enabled }) =>
       (config.repair ?? [config.steps]).flatMap(([first]) => {
         if (first?.kind !== 'trigger' || !overlaps(first, trigger, input)) return []
-        let keyword = first.keyword || 'Any DM'
-        if (!first.keyword && first.containsEmail) keyword = 'Contains email'
-        return [{ name: config.name, keyword, enabled }]
+        return [{ name: config.name, keyword: triggerLabel(first), enabled }]
       }),
     )
   })

@@ -1,7 +1,27 @@
 import { missingAction, type Step, workflowColors } from '@bloatato/contracts'
 import { interactionGroups, removeStep } from '@bloatato/domain/interactions'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Icon, stepName, steps, triggerSummary } from './art'
+
+function nodeIcon(step: Step | null) {
+  if (step) return steps[step.type][1]
+  return 'flow'
+}
+
+function nodeSummary(step: Step) {
+  if (step.kind === 'trigger') return triggerSummary(step)
+  return step.text.trim() || 'Write a message'
+}
+
+function cardKind(source: number) {
+  if (source > 0) return 'After'
+  return 'When'
+}
+
+function triggerTitle(ready: boolean) {
+  if (ready) return 'Wait for a comment or DM from this follower'
+  return 'Complete the current steps first'
+}
 
 export function WorkflowCanvas({
   sequence,
@@ -25,38 +45,19 @@ export function WorkflowCanvas({
   remove: (index: number) => void
 }) {
   const [pending, setPending] = useState<{ sequence: Step[]; source: number; target: number }>()
-  const { background, color } = workflowColors[cover]
+  function selectNode(index: number) {
+    setPending(undefined)
+    select(index)
+  }
   const groups = interactionGroups(sequence)
   const pickingTrigger = selected === sequence.length
   if (pickingTrigger) groups.push({ source: sequence.length, actions: [] })
-  function node(index: number) {
-    const step = sequence[index] ?? null
-    let summary = ''
-    if (step?.kind === 'trigger') summary = triggerSummary(step)
-    if (step?.kind === 'action') summary = step.text.trim() || 'Write a message'
-    return (
-      <button
-        type="button"
-        className="node"
-        onClick={() => {
-          setPending(undefined)
-          select(index)
-        }}
-        aria-pressed={!adding && selected === index}
-      >
-        <span className="node-icon" style={{ background, color }}>
-          {step && <Icon name={steps[step.type][1]} />}
-          {!step && <Icon name="flow" />}
-        </span>
-        <span>
-          <strong>
-            {step && stepName(sequence, index)}
-            {!step && 'Select a trigger'}
-          </strong>
-          {step && <small>{summary}</small>}
-        </span>
-      </button>
-    )
+  function removal(source: number, kind: string) {
+    if (pending?.sequence !== sequence || pending.source !== source) return
+    const { target } = pending
+    const later = sequence.length - removeStep(sequence, target).length - 1
+    if (target === source) return { target, later, card: true, name: `${kind} card` }
+    return { target, later, card: false, name: stepName(sequence, target) }
   }
 
   return (
@@ -64,50 +65,20 @@ export function WorkflowCanvas({
       <div className="flow-group">
         {groups.map(({ source, actions }) => {
           const trigger = sequence[source] ?? null
-          let kind = 'When'
-          if (source > 0) kind = 'After'
+          const kind = cardKind(source)
           const label = trigger && stepName(sequence, source)
-          let target: number | undefined
-          if (pending?.sequence === sequence && pending.source === source) target = pending.target
-          const card = target === source
-          let name = `${kind} card`
-          let later = 0
-          if (target !== undefined) {
-            if (!card) name = stepName(sequence, target)
-            later = sequence.length - removeStep(sequence, target).length - 1
-          }
+          const confirmation = removal(source, kind)
           const lastGroup = !pickingTrigger && actions.at(-1) === sequence.length - 1
           const ready = !adding && !pickingTrigger && !issue
           const canAddAction = ready || (!pickingTrigger && issue === missingAction && !actions.length)
-          let addTitle = 'Complete the current steps first'
-          if (ready) addTitle = 'Wait for a comment or DM from this follower'
-          function actionButton() {
-            if (adding && selected === source)
-              return (
-                <button type="button" className="node" aria-pressed="true" onClick={() => addAction(source)}>
-                  <span className="node-icon" style={{ background, color }}>
-                    <Icon name="plus" />
-                  </span>
-                  <span>
-                    <strong>New action</strong>
-                    <small>Select an action</small>
-                  </span>
-                </button>
-              )
-            return (
-              <button
-                type="button"
-                className="add-action"
-                disabled={!canAddAction}
-                onClick={() => {
-                  setPending(undefined)
-                  addAction(source)
-                }}
-              >
-                <Icon name="plus" size={16} />
-                Add action
-              </button>
-            )
+          const actionProps = {
+            cover,
+            adding: adding && selected === source,
+            disabled: !canAddAction,
+            onClick() {
+              if (!adding || selected !== source) setPending(undefined)
+              addAction(source)
+            },
           }
           return (
             <section
@@ -119,25 +90,31 @@ export function WorkflowCanvas({
               <div className="source">
                 <div className="card-heading">
                   <span className="eyebrow">{kind}</span>
-                  {trigger && (
-                    <button
-                      type="button"
-                      className="icon remove"
-                      aria-label={`Remove ${kind} card for ${label}`}
-                      title={`Remove ${kind} card`}
-                      onClick={() => setPending({ sequence, source, target: source })}
-                    >
-                      <Icon name="trash" size={15} />
-                    </button>
-                  )}
+                  <RemoveTrigger
+                    title={`Remove ${kind} card`}
+                    label={label}
+                    onClick={() => setPending({ sequence, source, target: source })}
+                  />
                 </div>
-                {node(source)}
+                <WorkflowNode
+                  sequence={sequence}
+                  index={source}
+                  cover={cover}
+                  selected={!adding && selected === source}
+                  select={selectNode}
+                />
               </div>
               <div className="responses">
                 <span className="eyebrow">Actions</span>
                 {actions.map((index) => (
                   <div className="response" key={index}>
-                    {node(index)}
+                    <WorkflowNode
+                      sequence={sequence}
+                      index={index}
+                      cover={cover}
+                      selected={!adding && selected === index}
+                      select={selectNode}
+                    />
                     <button
                       type="button"
                       className="icon remove"
@@ -149,66 +126,186 @@ export function WorkflowCanvas({
                     </button>
                   </div>
                 ))}
-                {!lastGroup && actionButton()}
+                <AddAction {...actionProps} visible={!lastGroup} />
               </div>
-              {lastGroup && (
-                <div className="interaction-tools">
-                  <button
-                    type="button"
-                    className="add-trigger"
-                    disabled={!ready}
-                    title={addTitle}
-                    onClick={() => {
-                      setPending(undefined)
-                      addTrigger()
-                    }}
-                  >
-                    <Icon name="plus" size={16} />
-                    Add trigger
-                  </button>
-                  <div className="action-slot">{actionButton()}</div>
-                </div>
-              )}
-              {trigger && target !== undefined && (
-                <fieldset
-                  className="remove-confirm"
-                  aria-label={`Remove ${name}?`}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') setPending(undefined)
-                  }}
-                >
-                  <div>
-                    <strong>Remove {name}?</strong>
-                    {card && source > 0 && <p>{stepName(sequence, source - 1)} will stay in the workflow.</p>}
-                    {!card && actions.length === 1 && <p>This trigger will need another action before you can save.</p>}
-                    {later > 0 && (
-                      <p>
-                        This also removes {later} following step{later !== 1 && 's'}.
-                      </p>
-                    )}
-                  </div>
-                  <div className="actions">
-                    {/* biome-ignore lint/a11y/noAutofocus: Focus the safe option when confirming removal. */}
-                    <button type="button" className="button" autoFocus onClick={() => setPending(undefined)}>
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="button danger"
-                      onClick={() => {
-                        setPending(undefined)
-                        remove(target)
-                      }}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </fieldset>
-              )}
+              <InteractionTools
+                lastGroup={lastGroup}
+                ready={ready}
+                addTrigger={() => {
+                  setPending(undefined)
+                  addTrigger()
+                }}
+              >
+                <AddAction {...actionProps} />
+              </InteractionTools>
+              <ConfirmRemoval
+                sequence={sequence}
+                source={source}
+                confirmation={confirmation}
+                singleAction={actions.length === 1}
+                close={() => setPending(undefined)}
+                remove={remove}
+              />
             </section>
           )
         })}
       </div>
     </section>
+  )
+}
+
+function RemoveTrigger({ title, label, onClick }: { title: string; label?: string | null; onClick: () => void }) {
+  if (!label) return null
+
+  return (
+    <button type="button" className="icon remove" aria-label={`${title} for ${label}`} title={title} onClick={onClick}>
+      <Icon name="trash" size={15} />
+    </button>
+  )
+}
+
+function InteractionTools({
+  lastGroup,
+  ready,
+  addTrigger,
+  children,
+}: {
+  lastGroup: boolean
+  ready: boolean
+  addTrigger: () => void
+  children: ReactNode
+}) {
+  if (!lastGroup) return null
+
+  return (
+    <div className="interaction-tools">
+      <button type="button" className="add-trigger" disabled={!ready} title={triggerTitle(ready)} onClick={addTrigger}>
+        <Icon name="plus" size={16} />
+        Add trigger
+      </button>
+      <div className="action-slot">{children}</div>
+    </div>
+  )
+}
+
+function ConfirmRemoval({
+  sequence,
+  source,
+  confirmation,
+  singleAction,
+  close,
+  remove,
+}: {
+  sequence: Step[]
+  source: number
+  confirmation?: { name: string; card: boolean; later: number; target: number }
+  singleAction: boolean
+  close: () => void
+  remove: (index: number) => void
+}) {
+  if (!confirmation || !sequence[source]) return null
+
+  return (
+    <fieldset
+      className="remove-confirm"
+      aria-label={`Remove ${confirmation.name}?`}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') close()
+      }}
+    >
+      <div>
+        <strong>Remove {confirmation.name}?</strong>
+        {confirmation.card && source > 0 && <p>{stepName(sequence, source - 1)} will stay in the workflow.</p>}
+        {!confirmation.card && singleAction && <p>This trigger will need another action before you can save.</p>}
+        {confirmation.later > 0 && (
+          <p>
+            This also removes {confirmation.later} following step{confirmation.later !== 1 && 's'}.
+          </p>
+        )}
+      </div>
+      <div className="actions">
+        {/* biome-ignore lint/a11y/noAutofocus: Focus the safe option when confirming removal. */}
+        <button type="button" className="button" autoFocus onClick={close}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="button danger"
+          onClick={() => {
+            close()
+            remove(confirmation.target)
+          }}
+        >
+          Remove
+        </button>
+      </div>
+    </fieldset>
+  )
+}
+
+function WorkflowNode({
+  sequence,
+  index,
+  cover,
+  selected,
+  select,
+}: {
+  sequence: Step[]
+  index: number
+  cover: number
+  selected: boolean
+  select: (index: number) => void
+}) {
+  const { background, color } = workflowColors[cover]
+  const step = sequence[index] ?? null
+  return (
+    <button type="button" className="node" onClick={() => select(index)} aria-pressed={selected}>
+      <span className="node-icon" style={{ background, color }}>
+        <Icon name={nodeIcon(step)} />
+      </span>
+      <span>
+        <strong>
+          {step && stepName(sequence, index)}
+          {!step && 'Select a trigger'}
+        </strong>
+        {step && <small>{nodeSummary(step)}</small>}
+      </span>
+    </button>
+  )
+}
+
+function AddAction({
+  visible = true,
+  cover,
+  adding,
+  disabled,
+  onClick,
+}: {
+  visible?: boolean
+  cover: number
+  adding: boolean
+  disabled: boolean
+  onClick: () => void
+}) {
+  if (!visible) return null
+
+  const { background, color } = workflowColors[cover]
+  if (adding)
+    return (
+      <button type="button" className="node" aria-pressed="true" onClick={onClick}>
+        <span className="node-icon" style={{ background, color }}>
+          <Icon name="plus" />
+        </span>
+        <span>
+          <strong>New action</strong>
+          <small>Select an action</small>
+        </span>
+      </button>
+    )
+  return (
+    <button type="button" className="add-action" disabled={disabled} onClick={onClick}>
+      <Icon name="plus" size={16} />
+      Add action
+    </button>
   )
 }

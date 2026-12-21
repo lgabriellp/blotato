@@ -1,4 +1,4 @@
-import type { Automation, Tenant, Trigger } from '@bloatato/contracts'
+import type { Automation, Step, Tenant } from '@bloatato/contracts'
 import { conflicts } from '@bloatato/domain/review'
 import { type ReactNode, useEffect, useId, useRef } from 'react'
 import { Icon } from './art'
@@ -44,16 +44,20 @@ export function activationLabel(enabled: boolean) {
 }
 
 export function Toggle({
+  visible = true,
   enabled,
   name,
   change,
   busy,
 }: {
+  visible?: boolean
   enabled: boolean
   name: string
   change: () => void
   busy?: boolean
 }) {
+  if (!visible) return null
+
   return (
     <button
       type="button"
@@ -68,6 +72,11 @@ export function Toggle({
       {activationLabel(enabled)}
     </button>
   )
+}
+
+function profileSubmitLabel(tenant?: Tenant) {
+  if (tenant) return 'Save changes'
+  return 'Create profile'
 }
 
 export function ProfileForm({
@@ -117,8 +126,7 @@ export function ProfileForm({
           Cancel
         </button>
         <button type="submit" className="button primary" disabled={busy}>
-          {tenant && 'Save changes'}
-          {!tenant && 'Create profile'}
+          {profileSubmitLabel(tenant)}
         </button>
       </footer>
     </form>
@@ -135,9 +143,11 @@ export function ConflictNotice({
   items: Automation[]
   tenant: Tenant
   id?: string
-  trigger: Trigger
+  trigger?: Step
   input?: string
 }) {
+  if (trigger?.kind !== 'trigger') return null
+
   const matches = conflicts(items, tenant.tenant_id, id, trigger, input)
   if (!matches.length) return null
   return (

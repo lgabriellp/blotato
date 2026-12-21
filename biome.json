@@ -24,16 +24,22 @@
     "rules": {
       "preset": "recommended",
       "style": {
-        "noTernary": "error"
+        "noCommonJs": "error",
+        "noTernary": "error",
+        "useConst": "error"
       },
       "correctness": {
+        "noNestedComponentDefinitions": "error",
         "noUnusedImports": "error",
         "noUnusedVariables": "error"
       }
     }
   },
   "plugins": [
+    "./packages/qa/rules/no-dynamic-imports.grit",
     "./packages/qa/rules/no-else.grit",
+    "./packages/qa/rules/no-inline-jsx-blocks.grit",
+    "./packages/qa/rules/no-switch.grit",
     "./packages/qa/rules/workspace-imports.grit",
     "./packages/qa/rules/no-exported-aliases.grit",
     "./packages/qa/rules/service-endpoints.grit"

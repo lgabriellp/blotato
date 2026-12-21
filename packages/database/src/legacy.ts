@@ -40,16 +40,19 @@ type OldConfig = { name: string; cover: number } & (
 )
 export type StoredConfig = ConfigInput | OldConfig
 
+function dmParent(nodes: Fixed) {
+  if (nodes.send_comment && nodes.send_dm?.after !== 'trigger') return 'reply'
+  return 'trigger'
+}
+
 function asFlow(nodes: Fixed): Flow {
   const actions: Flow['actions'] = []
   if (nodes.send_comment)
     actions.push({ id: 'reply', after: 'trigger', type: 'send_comment', text: nodes.send_comment.text })
   if (nodes.send_dm) {
-    let after = 'trigger'
-    if (nodes.send_comment && nodes.send_dm.after !== 'trigger') after = 'reply'
     actions.push({
       id: 'dm',
-      after,
+      after: dmParent(nodes),
       type: 'send_dm',
       text: nodes.send_dm.text,
     })
@@ -69,9 +72,12 @@ function asFlow(nodes: Fixed): Flow {
 // Keep separate paths for manual repair. Combining branches changes which sends wait for a reply.
 function paths({ trigger, actions }: Flow): Step[][] {
   const { event, ...filters } = trigger
-  let type = event
-  if (type === 'message.received') type = 'dm.received'
-  const start: Step = { kind: 'trigger', type, ...filters }
+  const eventTypes = {
+    'comment.received': 'comment.received',
+    'dm.received': 'dm.received',
+    'message.received': 'dm.received',
+  } as const
+  const start: Step = { kind: 'trigger', type: eventTypes[event], ...filters }
   const parents = new Map<string, { step: Step; after: string }>()
   const leaves = new Set(['trigger'])
   function add(id: string, after: string, step: Step) {
@@ -152,11 +158,14 @@ const oldInput = z.union([
   z.strictObject({ name: z.string(), cover: z.number(), nodes: flow }),
 ])
 
+function draftConfig(input: object) {
+  if ('draft_config' in input) return input.draft_config
+  if ('config' in input) return input.config
+}
+
 export function upgradeInput(input: unknown) {
   if (!input || typeof input !== 'object' || !('type' in input) || input.type !== 'automation') return input
-  let draft: unknown
-  if ('config' in input) draft = input.config
-  if ('draft_config' in input) draft = input.draft_config
+  const draft = draftConfig(input)
   if (!draft || typeof draft !== 'object' || 'steps' in draft) return { ...input, draft_config: draft }
   const old = oldInput.safeParse(draft)
   if (!old.success) throw new InputError(old.error.issues[0].message)

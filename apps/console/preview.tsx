@@ -5,6 +5,7 @@ import {
   type ConsoleData,
   defaults,
   InputError,
+  type Tenant,
   triggerEvents,
   validate,
   workflowColors,
@@ -27,46 +28,52 @@ const tenants: ConsoleData['tenants'] = [
   { tenant_id: crypto.randomUUID(), name: 'Forma', handle: 'forma.club', test: true },
 ]
 
-const examples = [
-  ['Adventure pricing', 'pricing', 'trip pricing'],
-  ['Spring giveaway', 'bloom', 'giveaway entry form'],
-  ['Sunset retreat', 'retreat', 'retreat itinerary'],
-  ['Summer launch', 'summer', 'summer gift guide'],
-  ['After hours club', 'join', 'club invitation'],
-  ['Coastal guide', 'guide', 'travel guide'],
-]
+function emailSteps(subject: string, keyword: string): Config['steps'] {
+  return [
+    { kind: 'action', type: 'dm.send', text: `Hey! What’s the best email to send the ${subject} to?` },
+    { kind: 'trigger', type: 'dm.received', containsEmail: true },
+    { kind: 'action', type: 'dm.send', text: `Thanks! Here’s your ${subject}.\nhttps://example.org/${keyword}` },
+  ]
+}
+
+function guideStep(subject: string, keyword: string): Config['steps'][number] {
+  return { kind: 'action', type: 'dm.send', text: `Here’s your ${subject}!\nhttps://example.org/${keyword}` }
+}
+
+const examples: Record<string, Pick<Config, 'name' | 'steps'>> = {
+  pricing: {
+    name: 'Adventure pricing',
+    steps: [{ kind: 'action', type: 'comment.send', text: 'Sent you a DM!' }, ...emailSteps('trip pricing', 'pricing')],
+  },
+  bloom: {
+    name: 'Spring giveaway',
+    steps: [{ kind: 'action', type: 'comment.send', text: 'You’re entered! Good luck 🌷' }],
+  },
+  retreat: { name: 'Sunset retreat', steps: emailSteps('retreat itinerary', 'retreat') },
+  summer: {
+    name: 'Summer launch',
+    steps: [
+      { kind: 'action', type: 'comment.send', text: 'Check your inbox!' },
+      guideStep('summer gift guide', 'summer'),
+    ],
+  },
+  join: { name: 'After hours club', steps: emailSteps('club invitation', 'join') },
+  guide: { name: 'Coastal guide', steps: [guideStep('travel guide', 'guide')] },
+}
+
+function entryType(keyword: string) {
+  if (keyword === 'join') return 'dm.received'
+  return 'comment.received'
+}
 
 const sample: ConsoleData = {
   tenants,
-  automations: examples.map(([name, keyword, subject], cover) => {
-    let type: 'dm.received' | 'comment.received' = 'comment.received'
-    if (keyword === 'join') type = 'dm.received'
+  automations: Object.entries(examples).map(([keyword, { name, steps }], cover) => {
     const config: Config = {
       ...defaults,
       name,
       cover,
-      steps: [{ kind: 'trigger', type, keyword }],
-    }
-    switch (keyword) {
-      case 'bloom':
-        config.steps.push({ kind: 'action', type: 'comment.send', text: 'You’re entered! Good luck 🌷' })
-        break
-      case 'summer':
-      case 'guide':
-        if (keyword === 'summer') config.steps.push({ kind: 'action', type: 'comment.send', text: 'Check your inbox!' })
-        config.steps.push({
-          kind: 'action',
-          type: 'dm.send',
-          text: `Here’s your ${subject}!\nhttps://example.org/${keyword}`,
-        })
-        break
-      default:
-        if (keyword === 'pricing') config.steps.push({ kind: 'action', type: 'comment.send', text: 'Sent you a DM!' })
-        config.steps.push(
-          { kind: 'action', type: 'dm.send', text: `Hey! What’s the best email to send the ${subject} to?` },
-          { kind: 'trigger', type: 'dm.received', containsEmail: true },
-          { kind: 'action', type: 'dm.send', text: `Thanks! Here’s your ${subject}.\nhttps://example.org/${keyword}` },
-        )
+      steps: [{ kind: 'trigger', type: entryType(keyword), keyword }, ...steps],
     }
     const item = newAutomation(tenants[0].tenant_id, config)
     if (cover !== 2) item.approved_at = '2026-05-10T15:00:00.000Z'
@@ -128,23 +135,49 @@ function SwitchExample() {
   return <Toggle enabled={enabled} name="Example status" change={() => setEnabled(!enabled)} />
 }
 
-function ProfileExample() {
-  const [open, setOpen] = useState(false)
-  const [tenant, setTenant] = useState(tenants[0])
+function ProfileExampleDialog({
+  open,
+  tenant,
+  setTenant,
+  close,
+}: {
+  open: boolean
+  tenant: Tenant
+  setTenant: (tenant: Tenant) => void
+  close: () => void
+}) {
   const [error, setError] = useState('')
-  function close() {
-    setOpen(false)
+  if (!open) return null
+
+  function dismiss() {
     setError('')
+    close()
   }
   async function save(name: string, handle: string) {
     try {
       const result = await mockSave(sample, validate({ type: 'tenant', tenant_id: tenant.tenant_id, name, handle }))
       setTenant(result.tenants[0])
-      close()
+      dismiss()
     } catch (e) {
       setError(saveError(e))
     }
   }
+
+  return (
+    <Modal title="Edit profile" close={dismiss}>
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+      <ProfileForm tenant={tenant} busy={false} close={dismiss} save={save} />
+    </Modal>
+  )
+}
+
+function ProfileExample() {
+  const [open, setOpen] = useState(false)
+  const [tenant, setTenant] = useState(tenants[0])
   return (
     <div className="actions">
       <Avatar tenant={tenant} />
@@ -154,16 +187,7 @@ function ProfileExample() {
         <Icon name="edit" />
         Edit profile
       </button>
-      {open && (
-        <Modal title="Edit profile" close={close}>
-          {error && (
-            <div className="error" role="alert">
-              {error}
-            </div>
-          )}
-          <ProfileForm tenant={tenant} busy={false} close={close} save={save} />
-        </Modal>
-      )}
+      <ProfileExampleDialog open={open} tenant={tenant} setTenant={setTenant} close={() => setOpen(false)} />
     </div>
   )
 }
@@ -175,7 +199,7 @@ function InteractionExample() {
   const [sequence, setSequence] = useState(pricing.draft_config.steps)
   return (
     <>
-      {sequence.length > 0 && <WorkflowPreview index={pricing.draft_config.cover} sequence={sequence} />}
+      <WorkflowPreview hideEmpty index={pricing.draft_config.cover} sequence={sequence} />
       <InteractionCards
         sequence={sequence}
         change={setSequence}

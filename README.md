@@ -52,6 +52,17 @@ Biome and the [GritQL rules](packages/qa/rules) enforce additional boundaries.
 - Export original names and shared type definitions. Rename imports locally, as in
   `import { actions as tenantActions } from '@bloatato/database/fixtures'`, and use the alias in that file.
 
+Use static ES module imports. Keep bindings `const` unless they change. When a
+value depends on a condition, use a named function with early returns. Use
+object properties for keyed choices. Biome and GritQL reject dynamic imports,
+CommonJS, ternaries, `else` clauses and `switch` statements during `pnpm test`.
+
+Define React components at module scope. Pass optional data or a visibility
+prop to the child, as in `<RepairPanel paths={repair} onSelect={selectPath} />`.
+Return `null` inside the child when the data is absent. Keep hooks above that
+return. Biome flags both `ready && <Panel />` and `if (ready) return <Panel />`.
+Simple elements such as `{error && <span>{error}</span>}` can stay inline.
+
 ### Request flow
 
 The API accepts signed Instagram notifications and wakes a background

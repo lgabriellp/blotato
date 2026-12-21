@@ -5,6 +5,7 @@ import { commit } from '@bloatato/database'
 import { actions, interactions, makeVisible, smokeSession } from '@bloatato/database/fixtures'
 import { connect } from '@bloatato/database/postgres'
 import { pendingJobs, publish } from '@bloatato/database/queue'
+import { runSmoke } from '@bloatato/qa/smoke'
 import { dm, incoming } from '@bloatato/testing/pricing'
 import worker from '@bloatato/worker/edge'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -15,6 +16,11 @@ import consoleEdge from '../edge'
 
 vi.mock('@bloatato/database/postgres', () => ({ connect: vi.fn() }))
 vi.mock('node:timers/promises', { spy: true })
+
+function requestRole(pathname: string) {
+  if (pathname === '/api/console') return 'console'
+  return 'api'
+}
 
 test('release smoke checks reach the console, API and worker and wait for delayed jobs', async () => {
   const { db, profile, setRole, readInbox, changeTestFlag } = await smokeSession()
@@ -81,9 +87,7 @@ test('release smoke checks reach the console, API and worker and wait for delaye
       const { hostname, pathname } = new URL(url)
       if (hostname !== host) return new Response(null, { status: 400 })
       if (pathname !== '/') {
-        let role: 'console' | 'api' = 'api'
-        if (pathname === '/api/console') role = 'console'
-        await setRole(role)
+        await setRole(requestRole(pathname))
         const response = await consoleEdge.fetch(request, { API })
         requests.push(`${request.method} ${pathname} ${response.status}`)
         return response
@@ -100,7 +104,7 @@ test('release smoke checks reach the console, API and worker and wait for delaye
       return new Response(html, { headers: { 'content-type': 'text/html' } })
     })
 
-    await import('@bloatato/qa/smoke')
+    await runSmoke()
     expect(vi.mocked(connect).mock.calls.flat()).toEqual(['api', 'console', 'worker', 'worker'])
     const drain = `POST /api/test-tenants/${tenant_id}/drain`
     expect(requests).toEqual(['GET /', 'GET /api/health 200', 'GET /api/console 200', `${drain} 202`, `${drain} 200`])

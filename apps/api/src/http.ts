@@ -4,7 +4,7 @@ import { InputError } from '@bloatato/contracts'
 import { log, type Settings } from '@bloatato/contracts/settings'
 import { commit, type Database, readConsole } from '@bloatato/database'
 import { enqueueEvents, queuesReady } from '@bloatato/database/queue'
-import { type InstagramEvent, instagramEvents } from '@bloatato/instagram'
+import { instagramEvents } from '@bloatato/instagram'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
@@ -68,14 +68,16 @@ api.post('/console', async (c) => {
 })
 
 export async function health(withDatabase: WithDatabase) {
-  let ready = false
-  try {
-    ready = await withDatabase(queuesReady)
-  } catch {
-    log('health.unavailable')
+  async function ready() {
+    try {
+      return await withDatabase(queuesReady)
+    } catch {
+      log('health.unavailable')
+      return false
+    }
   }
   const headers = { 'Cache-Control': 'no-store' }
-  if (ready) return Response.json({ status: 'ok' }, { headers })
+  if (await ready()) return Response.json({ status: 'ok' }, { headers })
   return Response.json({ status: 'unavailable' }, { status: 503, headers })
 }
 
@@ -87,6 +89,14 @@ async function verify(body: ArrayBuffer, signature: string | null, secret: strin
     'verify',
   ])
   return crypto.subtle.verify('HMAC', key, bytes, body)
+}
+
+function parseEvents(raw: ArrayBuffer) {
+  try {
+    return instagramEvents(JSON.parse(new TextDecoder().decode(raw)))
+  } catch {
+    return null
+  }
 }
 
 export async function webhook(request: Request, env: Settings, withDatabase: WithDatabase, wake: () => void) {
@@ -109,12 +119,8 @@ export async function webhook(request: Request, env: Settings, withDatabase: Wit
   const raw = await request.arrayBuffer()
   if (!(await verify(raw, request.headers.get('x-hub-signature-256'), env.INSTAGRAM_APP_SECRET)))
     return new Response(null, { status: 403 })
-  let events: InstagramEvent[]
-  try {
-    events = instagramEvents(JSON.parse(new TextDecoder().decode(raw)))
-  } catch {
-    return new Response(null, { status: 400 })
-  }
+  const events = parseEvents(raw)
+  if (!events) return new Response(null, { status: 400 })
   if (!events.length) return new Response('OK')
   const count = await withDatabase((db) => enqueueEvents(db, events))
   log('webhook.enqueued', { count })

@@ -12,11 +12,15 @@ export type HistoryResult =
 type Get = (path: string, params: Record<string, string>) => Promise<unknown>
 const id = z.string().regex(/^\S+$/)
 const actor = z.object({ id })
-const time = z.union([z.number(), z.string()]).transform((value, ctx) => {
+function milliseconds(value: string | number) {
   const n = Number(value)
-  let ms = n
-  if (Number.isFinite(n) && n < 1e11) ms = n * 1000
-  if (!Number.isFinite(n)) ms = Date.parse(String(value))
+  if (!Number.isFinite(n)) return Date.parse(String(value))
+  if (n < 1e11) return n * 1000
+  return n
+}
+
+const time = z.union([z.number(), z.string()]).transform((value, ctx) => {
+  const ms = milliseconds(value)
   if (Number.isSafeInteger(ms) && ms > 0) return ms
   ctx.addIssue({ code: 'custom', message: 'Invalid history timestamp' })
   return z.NEVER

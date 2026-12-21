@@ -164,21 +164,18 @@ async function move(
   trx?: Transaction,
 ) {
   const next = run.steps[step_index]
-  let status: Run['status'] = 'completed'
-  let expires_at: Date | typeof deadline | null = null
-  if (next?.kind === 'action') status = 'running'
-  if (next?.kind === 'trigger') {
-    status = 'waiting'
-    expires_at = deadline
-    if (options.recovered) expires_at = run.expires_at ?? deadline
+  function nextState() {
+    if (!next) return { status: 'completed', expires_at: null } as const
+    if (next.kind === 'action') return { status: 'running', expires_at: null } as const
+    if (options.recovered && run.expires_at) return { status: 'waiting', expires_at: run.expires_at } as const
+    return { status: 'waiting', expires_at: deadline } as const
   }
   const updated = await (trx ?? db)
     .updateTable('executions')
     .set({
       step_index,
       last_comment_id: options.commentId,
-      status,
-      expires_at,
+      ...nextState(),
     })
     .where('tenant_id', '=', run.tenant_id)
     .where('id', '=', run.id)
@@ -188,6 +185,21 @@ async function move(
     .executeTakeFirstOrThrow()
   if (next?.kind === 'action') await enqueue(db, updated, trx)
   return updated
+}
+
+function eventTime(event: InstagramEvent) {
+  if (event.occurredAt === null) return null
+  return new Date(event.occurredAt)
+}
+
+function replyPrompt(run: Run) {
+  if (run.status === 'running') return { sending: true, promptIndex: run.step_index, delay: 2 }
+  return { sending: false, promptIndex: run.step_index - 1, delay: 60 }
+}
+
+function replyContext(event: InstagramEvent) {
+  if (event.type === 'comment.received') return { commentId: event.eventId }
+  return {}
 }
 
 export async function receiveEvent(
@@ -218,14 +230,12 @@ export async function receiveEvent(
       const { tenant_id } = profile
       await lockFollower(db, tenant_id, event.contactId, trx)
       const key = { tenant_id, event_type: event.type, event_id: event.eventId }
-      let occurred_at = null
-      if (event.occurredAt !== null) occurred_at = new Date(event.occurredAt)
       const inserted = await trx
         .insertInto('interactions')
         .values({
           ...key,
           contact_id: event.contactId,
-          occurred_at,
+          occurred_at: eventTime(event),
         })
         .onConflict((c) => c.doNothing())
         .returning('event_id')
@@ -247,9 +257,7 @@ export async function receiveEvent(
       if (queued?.active_id && queued.active_id !== current?.id) return deny('conversation_active')
       if (queued?.prompt && current?.id !== queued.prompt.execution_id) return []
       if (current) {
-        const sending = current.status === 'running'
-        let promptIndex = current.step_index
-        if (!sending) promptIndex--
+        const { sending, promptIndex, delay } = replyPrompt(current)
         if (queued?.prompt && promptIndex !== queued.prompt.step_index) return []
         if (!current.expires_at || current.steps[promptIndex + 1]?.type !== event.type)
           return deny('conversation_active')
@@ -266,8 +274,6 @@ export async function receiveEvent(
         if (sent && event.occurredAt !== null && event.occurredAt < sent.getTime()) return []
         // A queued reply can only resume this prompt, even if the conversation ends before redelivery.
         if (queued && (sending || (replyTo && !prompt?.result_id))) {
-          let delay = 60
-          if (sending) delay = 2
           await publish(
             db,
             'inbox',
@@ -289,9 +295,7 @@ export async function receiveEvent(
         if (!replyTo && !sent && event.occurredAt !== null && event.occurredAt < current.updated_at.getTime()) return []
         const step_index = advance(current.steps, current.step_index, event)
         if (step_index === current.step_index) return []
-        let commentId: string | undefined
-        if (event.type === 'comment.received') commentId = event.eventId
-        return [await move(db, current, step_index, { commentId }, trx)]
+        return [await move(db, current, step_index, replyContext(event), trx)]
       }
 
       if (
@@ -453,6 +457,11 @@ function deliveryResult(result: Result, attempts: number) {
   return { status: 'failed', result_id: null } as const
 }
 
+function executionStatus(status: ActionRecord['status']) {
+  if (status === 'failed') return 'failed'
+  return 'running'
+}
+
 export async function finishAction(
   db: Database,
   claim: ActionKey & { attempts: number },
@@ -494,11 +503,9 @@ export async function finishAction(
           .values({ ...action, reason: 'transient_retries_exhausted' })
           .execute()
       }
-      let nextStatus: Run['status'] = 'running'
-      if (status === 'failed') nextStatus = 'failed'
       return trx
         .updateTable('executions')
-        .set({ status: nextStatus, expires_at: null })
+        .set({ status: executionStatus(status), expires_at: null })
         .where('tenant_id', '=', run.tenant_id)
         .where('id', '=', run.id)
         .returningAll()
@@ -553,29 +560,24 @@ export async function recordDeliveryHistory(
     if ((await lockAction(db, candidate, trx)) !== accountId) return
     const run = await pendingRun(db, candidate, trx)
     if (!run) return
-    let result = observation
-    let status: ActionRecord['status'] = 'unknown'
-    let result_id: string | null = null
-    if (result.status === 'matched') {
+    async function historyUpdate() {
+      const unresolved = { status: 'unknown', result_id: null } as const
+      if (observation.status !== 'matched') return { ...unresolved, history_status: observation.status }
       const used = await trx
         .selectFrom('actions')
         .select('execution_id')
         .where('tenant_id', '=', tenant_id)
-        .where('result_id', '=', result.resultId)
+        .where('result_id', '=', observation.resultId)
         .executeTakeFirst()
-      if (used) result = { status: 'ambiguous' }
-      if (result.status === 'matched') {
-        status = 'accepted'
-        result_id = result.resultId
-      }
+      if (used) return { ...unresolved, history_status: 'ambiguous' } as const
+      return { status: 'accepted', result_id: observation.resultId, history_status: 'matched' } as const
     }
+    const result = await historyUpdate()
     const updated = await trx
       .updateTable('actions')
       .set({
-        status,
-        result_id,
+        ...result,
         history_checked_at: sql`statement_timestamp()`,
-        history_status: result.status,
       })
       .where('tenant_id', '=', tenant_id)
       .where('execution_id', '=', execution_id)
@@ -588,7 +590,7 @@ export async function recordDeliveryHistory(
       .returning('status')
       .executeTakeFirst()
     if (!updated) return
-    if (result.status === 'matched') await move(db, run, step_index + 1, { recovered: true }, trx)
-    return result.status
+    if (result.history_status === 'matched') await move(db, run, step_index + 1, { recovered: true }, trx)
+    return result.history_status
   })
 }

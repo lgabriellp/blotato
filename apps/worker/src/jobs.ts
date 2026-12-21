@@ -136,26 +136,25 @@ export async function reconcileDeliveries(db: Database, client: Pick<InstagramCl
     const { tenant_id, execution_id, step_index } = candidate
     const step = candidate.steps[step_index]
     if (step.kind !== 'action') continue
+    const { text, type } = step
     const attemptedAt = candidate.retried_at ?? candidate.attempted_at
-    let observation: HistoryResult | { status: 'unavailable' } = { status: 'incomplete' }
-    if (attemptedAt) {
+    async function observe(): Promise<HistoryResult | { status: 'unavailable' }> {
+      if (!attemptedAt) return { status: 'incomplete' }
       try {
-        const query = { text: step.text, attemptedAt }
-        if (step.type === 'comment.send') {
-          observation = await client.lookupDelivery({
-            ...query,
-            type: step.type,
+        if (type === 'comment.send') {
+          return await client.lookupDelivery({
+            text,
+            attemptedAt,
+            type,
             commentId: candidate.last_comment_id ?? candidate.event_id,
           })
         }
-        if (step.type === 'dm.send') {
-          observation = await client.lookupDelivery({ ...query, type: step.type, contactId: candidate.contact_id })
-        }
+        return await client.lookupDelivery({ text, attemptedAt, type, contactId: candidate.contact_id })
       } catch {
-        observation = { status: 'unavailable' }
+        return { status: 'unavailable' }
       }
     }
-
+    const observation = await observe()
     const status = await recordDeliveryHistory(db, client.accountId, candidate, observation)
     if (status) outcomes.push({ tenant_id, execution_id, step_index, status })
     if (observation.status === 'unavailable') break
@@ -167,13 +166,15 @@ function credentials(raw?: string) {
   return z.record(z.string().min(1), z.string().min(1)).parse(JSON.parse(raw || '{}'))
 }
 
+function jobBudget(recover: boolean) {
+  if (recover) return { duration: 240_000, limit: 100 }
+  return { duration: 12_000, limit: 12 }
+}
+
 export async function runJobs(db: Database, env: Settings, recover: boolean, request?: typeof fetch) {
   const tokens = credentials(env.INSTAGRAM_TOKENS)
-  let duration = 12_000
-  let limit = 12
+  const { duration, limit } = jobBudget(recover)
   if (recover) {
-    duration = 240_000
-    limit = 100
     await expireWaits(db)
     const history = { ...credentials(env.INSTAGRAM_HISTORY_TOKENS), ...tokens }
     for (const [account, token] of Object.entries(history)) {

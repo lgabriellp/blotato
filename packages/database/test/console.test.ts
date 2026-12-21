@@ -829,6 +829,10 @@ test('only confirmed transient failures retry, at most three times on the same a
     ['permanent', 1, 'failed'],
     ['unknown', 1, 'unknown'],
   ] as const) {
+    function expectedStatus(attempt: number) {
+      if (attempt === attempts && status === 'failed') return 'failed'
+      return 'running'
+    }
     const [run] = await receive(tenant_id, { ...event, eventId: error })
     const key = actionKey(run)
     let firstAttempt: Date | null = null
@@ -841,9 +845,7 @@ test('only confirmed transient failures retry, at most three times on the same a
       if (i === 1) expect(claim.retried_at).toBeNull()
       if (i > 1) expect(claim.retried_at).toBeInstanceOf(Date)
       const result = await finishAction(db, claim, { error })
-      let expected = 'running'
-      if (i === attempts && status === 'failed') expected = 'failed'
-      expect(result?.status).toBe(expected)
+      expect(result?.status).toBe(expectedStatus(i))
       expect(await finishAction(db, claim, { resultId: 'late' })).toBeUndefined()
     }
     expect(await claimAction(db, key)).toBeUndefined()

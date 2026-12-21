@@ -199,14 +199,21 @@ export function validateConfig(config: Config) {
   return parse(configSchema, config)
 }
 
+function legacyInput(change: object) {
+  if ('input' in change) return change.input
+}
+
+function legacyReplies(change: object) {
+  if ('emails' in change && change.emails !== undefined) return change.emails
+  if ('email' in change) return [change.email]
+  return []
+}
+
 export function validate(change: unknown): Change {
   // Accept the original single-run approval payload from older clients.
   if (change && typeof change === 'object' && 'type' in change && change.type === 'approve' && !('runs' in change)) {
-    let input: unknown
-    if ('input' in change) input = change.input
-    let replies: unknown = []
-    if ('email' in change) replies = [change.email]
-    if ('emails' in change && change.emails !== undefined) replies = change.emails
+    const input = legacyInput(change)
+    const replies = legacyReplies(change)
     return parse(changeSchema, { ...change, runs: [{ input, replies }] })
   }
   return parse(changeSchema, change)

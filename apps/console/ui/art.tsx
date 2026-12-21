@@ -33,7 +33,17 @@ export const paths = {
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   list: 'M4 6h.5M9 6h11M4 12h.5M9 12h11M4 18h.5M9 18h11',
 }
-export function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {
+export function Icon({
+  visible = true,
+  name,
+  size = 18,
+}: {
+  visible?: boolean
+  name: keyof typeof paths
+  size?: number
+}) {
+  if (!visible) return null
+
   return (
     <svg
       aria-hidden="true"
@@ -107,7 +117,17 @@ const example = [
   { kind: 'action', type: 'dm.send' },
 ] as const
 
-export function WorkflowPreview({ index, sequence }: { index: number; sequence?: Step[] }) {
+export function WorkflowPreview({
+  hideEmpty,
+  index,
+  sequence,
+}: {
+  hideEmpty?: boolean
+  index: number
+  sequence?: Step[]
+}) {
+  if (hideEmpty && !sequence?.length) return null
+
   const { background, color } = workflowColors[index]
   const nodes = sequence ?? [...example]
   const groups = interactionGroups(nodes)

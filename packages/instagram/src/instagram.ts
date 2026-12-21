@@ -32,12 +32,15 @@ export class InstagramApiError extends Error {
   }
 }
 
+function requestMethod(body?: object) {
+  if (body) return 'POST'
+  return 'GET'
+}
+
 export function instagramGraph(accountId: string, accessToken: string, request: typeof fetch = fetch): InstagramClient {
   async function graph(path: string, body?: object) {
-    let method = 'GET'
-    if (body) method = 'POST'
     const response = await request(`https://graph.instagram.com/v27.0/${path}`, {
-      method,
+      method: requestMethod(body),
       redirect: 'error',
       cache: 'no-store',
       signal: AbortSignal.timeout(15_000),
