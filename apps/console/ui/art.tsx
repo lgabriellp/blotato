@@ -77,15 +77,26 @@ export const steps = {
 export function stepName(sequence: Step[], index: number) {
   const step = sequence[index]
   const label = steps[step.type][0]
-  return index === 0 ? label : step.kind === 'trigger' ? `${label} · after ${index}` : `${label} · ${index + 1}`
+  if (index === 0) return label
+  if (step.kind === 'trigger') return `${label} · after ${index}`
+  return `${label} · ${index + 1}`
+}
+
+export function stepSummary(step: Step) {
+  if (step.kind === 'trigger') return triggerSummary(step)
+  return `${steps[step.type][0]} “${step.text}”`
 }
 
 export function triggerSummary(trigger: Trigger) {
   const conditions = [trigger.keyword && `“${trigger.keyword}”`, trigger.containsEmail && 'an email address'].filter(
     Boolean,
   )
-  if (!conditions.length) return trigger.type === 'dm.received' ? 'Any incoming DM' : 'Enter a keyword'
-  return `${trigger.type === 'comment.received' ? 'Comment' : 'DM'} contains ${conditions.join(' and ')}`
+  if (!conditions.length) {
+    if (trigger.type === 'dm.received') return 'Any incoming DM'
+    return 'Enter a keyword'
+  }
+  const label = { 'comment.received': 'Comment', 'dm.received': 'DM' }[trigger.type]
+  return `${label} contains ${conditions.join(' and ')}`
 }
 
 const example = [

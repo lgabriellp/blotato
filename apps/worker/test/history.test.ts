@@ -52,7 +52,10 @@ async function enable(tenant_id: string, steps = [trigger, reply, dm, wait, link
   const replies = steps
     .slice(1)
     .filter((s) => s.kind === 'trigger')
-    .map((s) => (s.type === 'comment.received' ? s.keyword : message.text))
+    .map((s) => {
+      if (s.type === 'comment.received') return s.keyword
+      return message.text
+    })
   await commit(db, { ...key, type: 'approve', runs: [{ input: 'pricing', replies }] })
   await commit(db, { ...key, type: 'toggle', enabled: true })
   return key
@@ -130,7 +133,8 @@ test('rechecks missing, ambiguous or inaccessible history without sending again 
     lookups.push(q)
     if (lookups.length === 1) throw new Error('offline')
     if (lookups.length === 2) return { status: 'not_found' as const }
-    return { status: 'matched' as const, resultId: lookups.length === 3 ? 'used' : 'confirmed' }
+    if (lookups.length === 3) return { status: 'matched' as const, resultId: 'used' }
+    return { status: 'matched' as const, resultId: 'confirmed' }
   }
   const client = { accountId, lookupDelivery }
   expect(await reconcileDeliveries(db, client)).toEqual([])
@@ -151,7 +155,11 @@ test('history results cannot advance cancelled work, race a receipt or advance t
   const { tenant_id } = tenant
   const accountId = `account-${tenant_id}`
   const key = await enable(tenant_id, [trigger, reply, dm])
-  for (const race of ['workers', 'receipt', 'disable']) {
+  for (const [race, advances, count, receipt] of [
+    ['workers', 1, 2, 'workers'],
+    ['receipt', 0, 2, 'direct'],
+    ['disable', 0, 1, null],
+  ] as const) {
     const [run] = await receive(tenant_id, { ...event, eventId: race, contactId: race })
     const claim = await interrupt(run)
     const client = {
@@ -162,13 +170,12 @@ test('history results cannot advance cancelled work, race a receipt or advance t
         return { status: 'matched' as const, resultId: race }
       },
     }
-    const results =
-      race === 'workers'
-        ? (await Promise.all([reconcileDeliveries(db, client), reconcileDeliveries(db, client)])).flat()
-        : await reconcileDeliveries(db, client)
-    expect(results).toHaveLength(race === 'workers' ? 1 : 0)
+    const checks = [reconcileDeliveries(db, client)]
+    if (race === 'workers') checks.push(reconcileDeliveries(db, client))
+    const results = (await Promise.all(checks)).flat()
+    expect(results).toHaveLength(advances)
     const records = (await actions(db, tenant_id)).filter((action) => action.execution_id === run.id)
-    expect(records).toHaveLength(race === 'disable' ? 1 : 2)
-    expect(records[0].result_id).toBe(race === 'disable' ? null : race === 'receipt' ? 'direct' : race)
+    expect(records).toHaveLength(count)
+    expect(records[0].result_id).toBe(receipt)
   }
 })

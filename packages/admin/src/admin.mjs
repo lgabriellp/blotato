@@ -33,9 +33,11 @@ async function run() {
     await migrateDatabase(connectionString, tenant === '--runtime-roles')
     return { status: 'migrated' }
   }
-  const db = connectionString
-    ? connect(connectionString)
-    : await openConsole(resolve(import.meta.dirname, '../../../apps/api', process.env.PGLITE_DIR || '.data'))
+  async function openDatabase() {
+    if (connectionString) return connect(connectionString)
+    return openConsole(resolve(import.meta.dirname, '../../../apps/api', process.env.PGLITE_DIR || '.data'))
+  }
+  const db = await openDatabase()
   try {
     if (action === 'profiles') return await listProfiles(db)
     if (action === 'link') {

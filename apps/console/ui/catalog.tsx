@@ -32,9 +32,11 @@ function CopyName({ name }: { name: string }) {
     }
     setStatus('Copied')
   }
+  let icon: 'check' | 'copy' = 'copy'
+  if (status === 'Copied') icon = 'check'
   return (
     <button type="button" className="test" aria-label={`Copy name of ${name}`} onClick={copy}>
-      <Icon name={status === 'Copied' ? 'check' : 'copy'} size={15} />
+      <Icon name={icon} size={15} />
       <span aria-live="polite">{status}</span>
     </button>
   )
@@ -44,6 +46,8 @@ function Sample({ example, group }: { example: Example; group: string }) {
   const [version, setVersion] = useState(0)
   const id = slug(example.name)
   const screen = group === 'Entry points' || group === 'Workflow screens'
+  let className = 'example'
+  if (screen) className = 'screen-example'
   return (
     <section className="sample" id={id} tabIndex={-1} aria-labelledby={`${id}-name`}>
       <header>
@@ -66,7 +70,7 @@ function Sample({ example, group }: { example: Example; group: string }) {
           )}
         </div>
       </header>
-      <div key={version} className={screen ? 'screen-example' : 'example'}>
+      <div key={version} className={className}>
         {example.content}
       </div>
     </section>
@@ -143,7 +147,7 @@ export function Catalog({ groups }: { groups: Groups }) {
               <a
                 key={name}
                 href={`#${slug(name)}`}
-                aria-current={active === slug(name) ? 'location' : undefined}
+                aria-current={(active === slug(name) && 'location') || undefined}
                 onClick={() => drawer.current?.close()}
               >
                 {name}
@@ -172,7 +176,7 @@ export function Catalog({ groups }: { groups: Groups }) {
 
   return (
     <div className="catalog">
-      {mobile ? (
+      {mobile && (
         <>
           <div className="catalog-bar">
             <button
@@ -192,9 +196,8 @@ export function Catalog({ groups }: { groups: Groups }) {
             {index}
           </dialog>
         </>
-      ) : (
-        <aside className="catalog-drawer">{index}</aside>
       )}
+      {!mobile && <aside className="catalog-drawer">{index}</aside>}
       <main className="catalog-body">
         <header className="catalog-title">
           <h1>Design system</h1>

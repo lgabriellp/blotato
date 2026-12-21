@@ -16,7 +16,7 @@ function lint(workspace: string, lines: string[]) {
     for (const diagnostic of diagnostics) {
       if (diagnostic.severity === 'error') errors.push(diagnostic.location.start.line)
     }
-    expect(result.status).toBe(errors.length ? 1 : 0)
+    expect(result.status).toBe(Number(errors.length > 0))
     return errors.sort((a, b) => a - b)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -35,6 +35,16 @@ test.each(globSync('{apps,packages}/*/package.json', { cwd }))('%s declares only
   const names = Object.keys({ ...dependencies, ...devDependencies, ...peerDependencies, ...optionalDependencies })
   const imports = names.map((name) => `import ${JSON.stringify(name)}`)
   expect(lint(dirname(file), imports).map((line) => names[line - 1])).toEqual([])
+})
+
+test('runtime ternaries are forbidden but conditional types and optional access are allowed', () => {
+  expect(
+    lint('packages/domain', [
+      'use(enabled ? active : inactive)',
+      'export type Value<T> = T extends string ? string : number',
+      'use(profile?.name ?? fallback)',
+    ]),
+  ).toEqual([1])
 })
 
 test('database, network and workspace restrictions apply together', () => {

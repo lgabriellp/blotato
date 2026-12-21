@@ -25,7 +25,11 @@ import { processInbox, processOutbox, reconcileDeliveries, runJobs } from '@bloa
 import { afterAll, test as base, expect, vi } from 'vitest'
 import { health, type WithDatabase, webhook } from '../src/http.ts'
 
-const db = process.env.TEST_POSTGRES_URL ? connect(process.env.TEST_POSTGRES_URL) : await openConsole()
+async function testDatabase() {
+  if (process.env.TEST_POSTGRES_URL) return connect(process.env.TEST_POSTGRES_URL)
+  return openConsole()
+}
+const db = await testDatabase()
 const withDatabase: WithDatabase = (run) => run(db)
 const instagram = await createGraphDatabase()
 afterAll(() => db.destroy())
@@ -104,14 +108,14 @@ function post(payload: unknown, secret = secrets.INSTAGRAM_APP_SECRET) {
   return new Request(url, { method: 'POST', body, headers: { 'X-Hub-Signature-256': `sha256=${mac}` } })
 }
 function delivery(account: string, id: string, text: string, dm = false) {
-  const item = dm
-    ? {
-        messaging: [
-          { sender: { id: 'mia' }, recipient: { id: account }, timestamp: Date.now(), message: { mid: id, text } },
-        ],
-      }
-    : { changes: [{ field: 'comments', value: { id, from: { id: 'mia' }, media: { id: 'post' }, text } }] }
-  return { object: 'instagram', entry: [{ id: account, ...item }] }
+  if (dm) {
+    const messaging = [
+      { sender: { id: 'mia' }, recipient: { id: account }, timestamp: Date.now(), message: { mid: id, text } },
+    ]
+    return { object: 'instagram', entry: [{ id: account, messaging }] }
+  }
+  const changes = [{ field: 'comments', value: { id, from: { id: 'mia' }, media: { id: 'post' }, text } }]
+  return { object: 'instagram', entry: [{ id: account, changes }] }
 }
 async function visible(tenant_id: string, queue: 'inbox' | 'outbox', database = db) {
   expect(await makeVisible(database, tenant_id, queue)).toBe(1)
@@ -169,9 +173,8 @@ test('E2E-01 to E2E-04 signed events deliver one ordered guide across redeliveri
   const request: typeof fetch = async (input, init) => {
     const body = await new Request(input, init).json()
     sent.push(body)
-    return Response.json(
-      body.recipient ? { message_id: `receipt-${sent.length}`, recipient_id: 'mia' } : { id: 'reply-id' },
-    )
+    if (!body.recipient) return Response.json({ id: 'reply-id' })
+    return Response.json({ message_id: `receipt-${sent.length}`, recipient_id: 'mia' })
   }
   await notify('bad', 'priced')
   expect(await shop.outgoing(request)).toBe(false)
@@ -372,29 +375,42 @@ for (const { name, attempts, ambiguous } of [
       await graph.request(...args)
       return new Response(null, { status: 503 })
     })
-    expect((await shop.actions())[2]).toMatchObject({
-      status: 'unknown',
-      attempts,
-      retried_at: attempts === 2 ? expect.any(Date) : null,
-    })
+    const pending = (await shop.actions())[2]
+    expect(pending).toMatchObject({ status: 'unknown', attempts })
+    if (attempts === 1) expect(pending.retried_at).toBeNull()
     const delivered = await graph.deliveries()
     expect(delivered).toHaveLength(3)
     expect(delivered[2].body).toEqual({ recipient: { id: 'mia' }, message: { text: guide } })
     if (ambiguous) await instagramGraph(accountId, 'test-token', graph.request).sendMessage('mia', guide)
     // Keep any rejected attempt outside the delivery window.
-    const attemptedAt = attempts === 2 ? new Date(sentAt.getTime() - 120_000) : sentAt
-    await setAttempt(db, tenant_id, attemptedAt, 4, attempts === 2 ? sentAt : undefined)
-    const status = ambiguous ? 'ambiguous' : 'matched'
-    expect(await shop.recover()).toMatchObject([{ status, step_index: 4 }])
-    expect((await shop.actions())[2]).toMatchObject({
-      status: ambiguous ? 'unknown' : 'accepted',
-      history_status: status,
-      result_id: ambiguous ? null : String(delivered[2].id),
+    let attemptedAt = sentAt
+    let retriedAt: Date | undefined
+    if (attempts === 2) {
+      expect(pending.retried_at).toBeInstanceOf(Date)
+      attemptedAt = new Date(sentAt.getTime() - 120_000)
+      retriedAt = sentAt
+    }
+    await setAttempt(db, tenant_id, attemptedAt, 4, retriedAt)
+    const recovery = await shop.recover()
+    const action = (await shop.actions())[2]
+    const run = await shop.run()
+    expect(await shop.outgoing()).toBe(false)
+    if (ambiguous) {
+      expect(recovery).toMatchObject([{ status: 'ambiguous', step_index: 4 }])
+      expect(action).toMatchObject({ status: 'unknown', history_status: 'ambiguous', result_id: null, attempts })
+      expect(run.status).toBe('running')
+      expect(await graph.deliveries()).toHaveLength(4)
+      return
+    }
+    expect(recovery).toMatchObject([{ status: 'matched', step_index: 4 }])
+    expect(action).toMatchObject({
+      status: 'accepted',
+      history_status: 'matched',
+      result_id: String(delivered[2].id),
       attempts,
     })
-    expect((await shop.run()).status).toBe(ambiguous ? 'running' : 'completed')
-    expect(await shop.outgoing()).toBe(false)
-    expect(await graph.deliveries()).toHaveLength(ambiguous ? 4 : 3)
+    expect(run.status).toBe('completed')
+    expect(await graph.deliveries()).toHaveLength(3)
   })
 }
 
@@ -428,10 +444,23 @@ test('an aborted transition leaves the original inbox message available and roll
   expect((await shop.run()).status).toBe('running')
 })
 
-for (const cancel of [false, true]) {
-  test(`${cancel ? 'DEL-15' : 'DEL-14'} a DM arriving before the prompt receipt ${cancel ? 'cannot escape a cancelled run' : 'can advance only its original prompt'}`, async ({
-    shop,
-  }) => {
+for (const { name, cancel, status, step_index, sends } of [
+  {
+    name: 'DEL-14 a DM arriving before the prompt receipt can advance only its original prompt',
+    cancel: false,
+    status: 'running',
+    step_index: 4,
+    sends: 1,
+  },
+  {
+    name: 'DEL-15 a DM arriving before the prompt receipt cannot escape a cancelled run',
+    cancel: true,
+    status: 'cancelled',
+    step_index: 2,
+    sends: 0,
+  },
+]) {
+  test(name, async ({ shop }) => {
     const { tenant_id } = shop
     const [run] = await receiveEvent(db, shop.comment)
     await shop.outgoing(async () => Response.json({ id: 'posted' }))
@@ -453,15 +482,13 @@ for (const cancel of [false, true]) {
     await finishAction(db, claim, { resultId: 'question' })
     await visible(tenant_id, 'inbox')
     expect(await shop.incoming()).toBe(true)
-    expect(await shop.run()).toMatchObject(
-      cancel ? { status: 'cancelled', step_index: 2 } : { status: 'running', step_index: 4 },
-    )
+    expect(await shop.run()).toMatchObject({ status, step_index })
     expect(await interactions(db, tenant_id)).toHaveLength(2)
     const send = vi.fn(async () => Response.json({ message_id: 'guide', recipient_id: 'mia' }))
     // The manually confirmed question still has its original queue entry.
     expect(await shop.outgoing(send)).toBe(true)
     expect(await shop.outgoing(send)).toBe(!cancel)
-    expect(send).toHaveBeenCalledTimes(cancel ? 0 : 1)
+    expect(send).toHaveBeenCalledTimes(sends)
   })
 }
 

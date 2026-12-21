@@ -15,7 +15,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Icon, Logo, paths, steps, WorkflowPreview } from './ui/art'
 import { Catalog } from './ui/catalog'
-import { Console } from './ui/console'
+import { Console, saveError } from './ui/console'
 import { ActivationStatus, AutomationDetails, EditorHeader } from './ui/editor'
 import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './ui/forms'
 import { InteractionCards } from './ui/interaction-cards'
@@ -39,11 +39,13 @@ const examples = [
 const sample: ConsoleData = {
   tenants,
   automations: examples.map(([name, keyword, subject], cover) => {
+    let type: 'dm.received' | 'comment.received' = 'comment.received'
+    if (keyword === 'join') type = 'dm.received'
     const config: Config = {
       ...defaults,
       name,
       cover,
-      steps: [{ kind: 'trigger', type: keyword === 'join' ? 'dm.received' : 'comment.received', keyword }],
+      steps: [{ kind: 'trigger', type, keyword }],
     }
     switch (keyword) {
       case 'bloom':
@@ -66,14 +68,14 @@ const sample: ConsoleData = {
           { kind: 'action', type: 'dm.send', text: `Thanks! Here’s your ${subject}.\nhttps://example.org/${keyword}` },
         )
     }
-    const enabled = [0, 1, 3, 5].includes(cover)
-    return {
-      ...newAutomation(tenants[0].tenant_id, config),
-      approved_at: cover !== 2 ? '2026-05-10T15:00:00.000Z' : null,
-      active_config: enabled ? config : null,
-      active_revision: enabled ? 1 : null,
-      enabled_at: enabled ? new Date(Date.UTC(2026, 4, 12 + cover, 15)).toISOString() : null,
+    const item = newAutomation(tenants[0].tenant_id, config)
+    if (cover !== 2) item.approved_at = '2026-05-10T15:00:00.000Z'
+    if ([0, 1, 3, 5].includes(cover)) {
+      item.active_config = config
+      item.active_revision = item.revision
+      item.enabled_at = new Date(Date.UTC(2026, 4, 12 + cover, 15)).toISOString()
     }
+    return item
   }),
 }
 
@@ -92,7 +94,11 @@ async function mockSave(data: ConsoleData, change: Change) {
       handle: change.handle,
       test: tenants.find((t) => t.tenant_id === tenant_id)?.test ?? false,
     }
-    const profiles = change.tenant_id ? tenants.map((t) => (t.tenant_id === tenant_id ? next : t)) : [...tenants, next]
+    if (!change.tenant_id) return { tenants: [...tenants, next], automations, tenant_id }
+    const profiles = tenants.map((t) => {
+      if (t.tenant_id === tenant_id) return next
+      return t
+    })
     return { tenants: profiles, automations, tenant_id }
   }
   if (change.type === 'removeTenant') {
@@ -108,7 +114,10 @@ async function mockSave(data: ConsoleData, change: Change) {
   if (!current) throw new InputError('Automation no longer exists.')
   return {
     tenants,
-    automations: automations.map((a) => (a === current ? updateAutomation(a, change) : a)),
+    automations: automations.map((a) => {
+      if (a === current) return updateAutomation(a, change)
+      return a
+    }),
     tenant_id,
     automationId: current.id,
   }
@@ -133,7 +142,7 @@ function ProfileExample() {
       setTenant(result.tenants[0])
       close()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to save.')
+      setError(saveError(e))
     }
   }
   return (
@@ -191,9 +200,10 @@ function DetailsExample() {
 }
 
 function InspectorExample({ source, example = pricing }: { source?: number; example?: typeof pricing }) {
-  const [sequence, setSequence] = useState(() =>
-    source === undefined ? example.draft_config.steps.slice(0, 1) : example.draft_config.steps,
-  )
+  const [sequence, setSequence] = useState(() => {
+    if (source === undefined) return example.draft_config.steps.slice(0, 1)
+    return example.draft_config.steps
+  })
   const [selected, setSelected] = useState(source)
   return (
     <div className="inspector-example">

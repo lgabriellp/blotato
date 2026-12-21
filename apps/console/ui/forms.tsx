@@ -38,6 +38,11 @@ export function Avatar({ tenant }: { tenant: Tenant }) {
   )
 }
 
+export function activationLabel(enabled: boolean) {
+  if (enabled) return 'Enabled'
+  return 'Disabled'
+}
+
 export function Toggle({
   enabled,
   name,
@@ -60,7 +65,7 @@ export function Toggle({
       onClick={change}
     >
       <span />
-      {enabled ? 'Enabled' : 'Disabled'}
+      {activationLabel(enabled)}
     </button>
   )
 }
@@ -112,7 +117,8 @@ export function ProfileForm({
           Cancel
         </button>
         <button type="submit" className="button primary" disabled={busy}>
-          {tenant ? 'Save changes' : 'Create profile'}
+          {tenant && 'Save changes'}
+          {!tenant && 'Create profile'}
         </button>
       </footer>
     </form>
@@ -141,7 +147,7 @@ export function ConflictNotice({
         {matches.map(({ name, keyword, enabled }, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: These read-only warnings can have identical names and keywords.
           <li key={i}>
-            {name} · “{keyword}” · {enabled ? 'Enabled' : 'Disabled'}
+            {name} · “{keyword}” · {activationLabel(enabled)}
           </li>
         ))}
       </ul>

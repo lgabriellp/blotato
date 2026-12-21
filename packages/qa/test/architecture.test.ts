@@ -24,9 +24,10 @@ test('Moon resolves every workspace into an acyclic graph matching the dependsOn
   expect(projects.map((p) => join(p.source, 'package.json')).sort()).toEqual([...manifests].sort())
   const graph = new Map<string, Dependency[]>()
   for (const { id, config, dependencies = [] } of projects) {
-    const expected = (config.dependsOn ?? []).map((dep) =>
-      typeof dep === 'string' ? `${dep}:production` : `${dep.id}:${dep.scope}`,
-    )
+    const expected = (config.dependsOn ?? []).map((dep) => {
+      if (typeof dep === 'string') return `${dep}:production`
+      return `${dep.id}:${dep.scope}`
+    })
     const actual = dependencies.map((dep) => `${dep.id}:${dep.scope}`)
     expect(actual.sort(), `${id} dependencies`).toEqual(expected.sort())
     graph.set(id, dependencies)
@@ -104,7 +105,8 @@ function checkArchitecture(files: string[]) {
   function usesTransaction(source: ts.Expression, active: ts.ParameterDeclaration) {
     while (ts.isParenthesizedExpression(source)) source = source.expression
     const declaration = checker.getSymbolAtLocation(source)?.valueDeclaration
-    const value = declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : source
+    let value: ts.Expression | undefined = source
+    if (declaration && ts.isVariableDeclaration(declaration)) value = declaration.initializer
     return (
       value &&
       ts.isBinaryExpression(value) &&
@@ -176,7 +178,8 @@ function checkArchitecture(files: string[]) {
       }
       const call = node.expression
       if (ts.isPropertyAccessExpression(call)) {
-        const source = call.name.text === 'execute' ? args[0] : call.expression
+        let source: ts.Expression = call.expression
+        if (call.name.text === 'execute') source = args[0]
         if (source && checker.getTypeAtLocation(source) === database && !usesTransaction(source, active)) {
           report(source, `transaction-bypass: use ${active.name.getText()} ?? ${source.getText()}`)
         }

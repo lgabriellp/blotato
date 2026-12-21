@@ -31,7 +31,9 @@ export function WorkflowCanvas({
   if (pickingTrigger) groups.push({ source: sequence.length, actions: [] })
   function node(index: number) {
     const step = sequence[index] ?? null
-    const summary = step?.kind === 'trigger' ? triggerSummary(step) : step?.text.trim() || 'Write a message'
+    let summary = ''
+    if (step?.kind === 'trigger') summary = triggerSummary(step)
+    if (step?.kind === 'action') summary = step.text.trim() || 'Write a message'
     return (
       <button
         type="button"
@@ -43,10 +45,14 @@ export function WorkflowCanvas({
         aria-pressed={!adding && selected === index}
       >
         <span className="node-icon" style={{ background, color }}>
-          <Icon name={step ? steps[step.type][1] : 'flow'} />
+          {step && <Icon name={steps[step.type][1]} />}
+          {!step && <Icon name="flow" />}
         </span>
         <span>
-          <strong>{step ? stepName(sequence, index) : 'Select a trigger'}</strong>
+          <strong>
+            {step && stepName(sequence, index)}
+            {!step && 'Select a trigger'}
+          </strong>
           {step && <small>{summary}</small>}
         </span>
       </button>
@@ -58,27 +64,37 @@ export function WorkflowCanvas({
       <div className="flow-group">
         {groups.map(({ source, actions }) => {
           const trigger = sequence[source] ?? null
-          const kind = source === 0 ? 'When' : 'After'
+          let kind = 'When'
+          if (source > 0) kind = 'After'
           const label = trigger && stepName(sequence, source)
-          const target = pending?.sequence === sequence && pending.source === source ? pending.target : undefined
+          let target: number | undefined
+          if (pending?.sequence === sequence && pending.source === source) target = pending.target
           const card = target === source
-          const name = card ? `${kind} card` : target !== undefined && stepName(sequence, target)
-          const later = target === undefined ? 0 : sequence.length - removeStep(sequence, target).length - 1
+          let name = `${kind} card`
+          let later = 0
+          if (target !== undefined) {
+            if (!card) name = stepName(sequence, target)
+            later = sequence.length - removeStep(sequence, target).length - 1
+          }
           const lastGroup = !pickingTrigger && actions.at(-1) === sequence.length - 1
           const ready = !adding && !pickingTrigger && !issue
           const canAddAction = ready || (!pickingTrigger && issue === missingAction && !actions.length)
-          const actionButton =
-            adding && selected === source ? (
-              <button type="button" className="node" aria-pressed="true" onClick={() => addAction(source)}>
-                <span className="node-icon" style={{ background, color }}>
-                  <Icon name="plus" />
-                </span>
-                <span>
-                  <strong>New action</strong>
-                  <small>Select an action</small>
-                </span>
-              </button>
-            ) : (
+          let addTitle = 'Complete the current steps first'
+          if (ready) addTitle = 'Wait for a comment or DM from this follower'
+          function actionButton() {
+            if (adding && selected === source)
+              return (
+                <button type="button" className="node" aria-pressed="true" onClick={() => addAction(source)}>
+                  <span className="node-icon" style={{ background, color }}>
+                    <Icon name="plus" />
+                  </span>
+                  <span>
+                    <strong>New action</strong>
+                    <small>Select an action</small>
+                  </span>
+                </button>
+              )
+            return (
               <button
                 type="button"
                 className="add-action"
@@ -92,12 +108,13 @@ export function WorkflowCanvas({
                 Add action
               </button>
             )
+          }
           return (
             <section
               key={source}
               className="interaction"
               data-empty={(trigger && !actions.length && !(adding && selected === source)) || undefined}
-              aria-label={label ? `${kind} ${label}` : kind}
+              aria-label={[kind, label].filter(Boolean).join(' ')}
             >
               <div className="source">
                 <div className="card-heading">
@@ -132,7 +149,7 @@ export function WorkflowCanvas({
                     </button>
                   </div>
                 ))}
-                {!lastGroup && actionButton}
+                {!lastGroup && actionButton()}
               </div>
               {lastGroup && (
                 <div className="interaction-tools">
@@ -140,7 +157,7 @@ export function WorkflowCanvas({
                     type="button"
                     className="add-trigger"
                     disabled={!ready}
-                    title={ready ? 'Wait for a comment or DM from this follower' : 'Complete the current steps first'}
+                    title={addTitle}
                     onClick={() => {
                       setPending(undefined)
                       addTrigger()
@@ -149,7 +166,7 @@ export function WorkflowCanvas({
                     <Icon name="plus" size={16} />
                     Add trigger
                   </button>
-                  <div className="action-slot">{actionButton}</div>
+                  <div className="action-slot">{actionButton()}</div>
                 </div>
               )}
               {trigger && target !== undefined && (
@@ -166,7 +183,7 @@ export function WorkflowCanvas({
                     {!card && actions.length === 1 && <p>This trigger will need another action before you can save.</p>}
                     {later > 0 && (
                       <p>
-                        This also removes {later} following {later === 1 ? 'step' : 'steps'}.
+                        This also removes {later} following step{later !== 1 && 's'}.
                       </p>
                     )}
                   </div>

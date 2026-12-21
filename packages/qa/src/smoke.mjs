@@ -18,8 +18,9 @@ async function check(name, path, validate, init = {}) {
       status = response?.status
       if (response?.ok) {
         const type = response.headers.get('content-type')?.split(';')[0]
-        const data =
-          type === 'application/json' ? await response.json() : type === 'text/html' ? await response.text() : null
+        let data = null
+        if (type === 'application/json') data = await response.json()
+        if (type === 'text/html') data = await response.text()
         if (validate(data, status)) {
           console.log(`${name} passed`)
           return
@@ -34,7 +35,8 @@ async function check(name, path, validate, init = {}) {
   } catch {
     // A response or parse error can include private console data.
   }
-  throw new Error(`${name} failed (${status ? `HTTP ${status}` : 'unreachable'})`)
+  if (status) throw new Error(`${name} failed (HTTP ${status})`)
+  throw new Error(`${name} failed (unreachable)`)
 }
 
 if (!host || !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || /(^|\.)workers\.dev$/.test(host))

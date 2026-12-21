@@ -43,10 +43,11 @@ async function send(client: InstagramClient, claim: Claim): Promise<Result> {
       if (!recipient.comment_id) return { error: 'permanent' }
       return { resultId: await client.replyToComment(recipient.comment_id, step.text) }
     }
-    const receipt =
-      recipient.id !== undefined
-        ? await client.sendMessage(recipient.id, step.text)
-        : await client.sendPrivateReply(recipient.comment_id, step.text)
+    if (recipient.id !== undefined) {
+      const receipt = await client.sendMessage(recipient.id, step.text)
+      return { resultId: receipt.messageId }
+    }
+    const receipt = await client.sendPrivateReply(recipient.comment_id, step.text)
     return { resultId: receipt.messageId }
   } catch (error) {
     // A timeout or server failure may have happened after acceptance.
@@ -94,19 +95,19 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
     return run
   })
   const { tenant_id, execution_id, step_index, attempts } = claim
+  function deliveryStatus() {
+    if (!completed) return 'stale'
+    if ('resultId' in result) return 'accepted'
+    if (completed.status === 'failed') return 'failed'
+    return result.error
+  }
   log('delivery', {
     tenant_id,
     execution_id,
     step_index,
     attempts,
     queue_id: id,
-    status: !completed
-      ? 'stale'
-      : 'resultId' in result
-        ? 'accepted'
-        : completed.status === 'failed'
-          ? 'failed'
-          : result.error,
+    status: deliveryStatus(),
   })
   return true
 }
@@ -123,7 +124,8 @@ export async function drainTestTenant(db: Database, tenant_id: string): Promise<
     if (!input && !output) break
   }
   const pending = await pendingJobs(db, tenant_id)
-  return Response.json({ tenant_id, pending }, { status: pending ? 202 : 200 })
+  if (pending) return Response.json({ tenant_id, pending }, { status: 202 })
+  return Response.json({ tenant_id, pending })
 }
 
 // Read Instagram outside the transaction. Competing workers can look, but only one may commit.
@@ -138,16 +140,17 @@ export async function reconcileDeliveries(db: Database, client: Pick<InstagramCl
     let observation: HistoryResult | { status: 'unavailable' } = { status: 'incomplete' }
     if (attemptedAt) {
       try {
-        observation = await client.lookupDelivery(
-          step.type === 'comment.send'
-            ? {
-                type: step.type,
-                text: step.text,
-                commentId: candidate.last_comment_id ?? candidate.event_id,
-                attemptedAt,
-              }
-            : { type: step.type, text: step.text, contactId: candidate.contact_id, attemptedAt },
-        )
+        const query = { text: step.text, attemptedAt }
+        if (step.type === 'comment.send') {
+          observation = await client.lookupDelivery({
+            ...query,
+            type: step.type,
+            commentId: candidate.last_comment_id ?? candidate.event_id,
+          })
+        }
+        if (step.type === 'dm.send') {
+          observation = await client.lookupDelivery({ ...query, type: step.type, contactId: candidate.contact_id })
+        }
       } catch {
         observation = { status: 'unavailable' }
       }
@@ -166,7 +169,11 @@ function credentials(raw?: string) {
 
 export async function runJobs(db: Database, env: Settings, recover: boolean, request?: typeof fetch) {
   const tokens = credentials(env.INSTAGRAM_TOKENS)
+  let duration = 12_000
+  let limit = 12
   if (recover) {
+    duration = 240_000
+    limit = 100
     await expireWaits(db)
     const history = { ...credentials(env.INSTAGRAM_HISTORY_TOKENS), ...tokens }
     for (const [account, token] of Object.entries(history)) {
@@ -174,11 +181,13 @@ export async function runJobs(db: Database, env: Settings, recover: boolean, req
       for (const result of results) log('history', result)
     }
   }
-  const clientFor: ClientFor = (account) =>
-    Object.hasOwn(tokens, account) ? instagramGraph(account, tokens[account], request) : undefined
+  const clientFor: ClientFor = (account) => {
+    if (Object.hasOwn(tokens, account)) return instagramGraph(account, tokens[account], request)
+    return undefined
+  }
   // Bound work per invocation. Remaining messages stay durable for the next pass.
-  const end = Date.now() + (recover ? 240_000 : 12_000)
-  for (let i = 0; i < (recover ? 100 : 12) && Date.now() < end; i++) {
+  const end = Date.now() + duration
+  for (let i = 0; i < limit && Date.now() < end; i++) {
     const input = await processInbox(db)
     const output = await processOutbox(db, clientFor)
     if (!input && !output) break

@@ -25,7 +25,10 @@ api.onError((_error, c) => {
   return c.body(null, 500)
 })
 
-api.on('ALL', ['/console', '/test-tenants/:id/drain'], (c, next) => (c.env.consoleAllowed ? next() : c.notFound()))
+api.on('ALL', ['/console', '/test-tenants/:id/drain'], (c, next) => {
+  if (c.env.consoleAllowed) return next()
+  return c.notFound()
+})
 
 api.all('/test-tenants/:id/drain', (c) => {
   const tenant = z.uuid().safeParse(c.req.param('id'))
@@ -38,11 +41,15 @@ api.all('/test-tenants/:id/drain', (c) => {
   return c.env.drain(tenant.data)
 })
 
-api.all('/health', (c) => (c.req.method === 'GET' ? health(c.env.withDatabase) : c.body(null, 405, { Allow: 'GET' })))
+api.all('/health', (c) => {
+  if (c.req.method === 'GET') return health(c.env.withDatabase)
+  return c.body(null, 405, { Allow: 'GET' })
+})
 
-api.on('ALL', ['/console', '/instagram'], (c, next) =>
-  c.req.method === 'GET' || c.req.method === 'POST' ? next() : c.body(null, 405, { Allow: 'GET, POST' }),
-)
+api.on('ALL', ['/console', '/instagram'], (c, next) => {
+  if (c.req.method === 'GET' || c.req.method === 'POST') return next()
+  return c.body(null, 405, { Allow: 'GET, POST' })
+})
 api.all('/instagram', (c) => webhook(c.req.raw, c.env.settings, c.env.withDatabase, c.env.wake))
 
 api.get('/console', async (c) => {
@@ -67,10 +74,9 @@ export async function health(withDatabase: WithDatabase) {
   } catch {
     log('health.unavailable')
   }
-  return Response.json(
-    { status: ready ? 'ok' : 'unavailable' },
-    { status: ready ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
-  )
+  const headers = { 'Cache-Control': 'no-store' }
+  if (ready) return Response.json({ status: 'ok' }, { headers })
+  return Response.json({ status: 'unavailable' }, { status: 503, headers })
 }
 
 const encoder = new TextEncoder()

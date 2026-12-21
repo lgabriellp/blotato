@@ -15,7 +15,10 @@ const timestamp = z
   .int()
   .positive()
   .max(8640000000000000)
-  .transform((value) => (value < 1e11 ? value * 1000 : value))
+  .transform((value) => {
+    if (value < 1e11) return value * 1000
+    return value
+  })
 const actor = z.object({ id })
 const batch = z.array(z.unknown(), 'Invalid Instagram webhook batch').nullish()
 const webhook = z.object({

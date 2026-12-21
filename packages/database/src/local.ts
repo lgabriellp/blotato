@@ -20,6 +20,7 @@ export async function openConsole(path?: string): Promise<Database> {
 // The local API and its background jobs must share one PGlite instance.
 let connection: Promise<Database> | undefined
 export function database(url: string | undefined, directory: string | undefined) {
-  connection ??= url ? Promise.resolve(connect(url)) : openConsole(directory || '.data')
+  if (!connection && url) connection = Promise.resolve(connect(url))
+  connection ??= openConsole(directory || '.data')
   return connection
 }

@@ -89,7 +89,7 @@ test('ACT-06 each trigger owns its ordered actions, including after insertion an
   expect(commentOnly).not.toMatch(/class="add-trigger"[^>]*disabled/)
   for (const [i, card] of cards.entries()) {
     const [source, actions] = card.split('</section>')[0].split('<div class="responses">')
-    expect(source).toContain(i ? 'DM received' : 'Comment received')
+    expect(source).toContain(['Comment received', 'DM received'][i])
     expect(source).not.toContain('Send ')
     expect(actions.match(/class="response"/g)).toHaveLength(2)
     expect(actions).not.toContain(' received')

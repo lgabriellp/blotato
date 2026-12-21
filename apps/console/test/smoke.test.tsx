@@ -81,7 +81,9 @@ test('release smoke checks reach the console, API and worker and wait for delaye
       const { hostname, pathname } = new URL(url)
       if (hostname !== host) return new Response(null, { status: 400 })
       if (pathname !== '/') {
-        await setRole(pathname === '/api/console' ? 'console' : 'api')
+        let role: 'console' | 'api' = 'api'
+        if (pathname === '/api/console') role = 'console'
+        await setRole(role)
         const response = await consoleEdge.fetch(request, { API })
         requests.push(`${request.method} ${pathname} ${response.status}`)
         return response

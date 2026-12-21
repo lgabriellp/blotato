@@ -33,7 +33,7 @@ function asAutomation(row: Selectable<StoredAutomation>): Automation {
     revision,
     active_revision,
     draft_config: readConfig(draft_config),
-    active_config: active_config ? readConfig(active_config) : null,
+    active_config: active_config && readConfig(active_config),
     enabled_at: row.enabled_at?.toISOString() ?? null,
     last_enabled_at: row.last_enabled_at?.toISOString() ?? null,
     approved_at: row.approved_at?.toISOString() ?? null,
@@ -94,14 +94,13 @@ async function applyChange(db: Database, tenant_id: string, change: Change) {
       .executeTakeFirst()
     if (!row) throw new InputError('Automation no longer exists.')
     const next = updateAutomation(asAutomation(row), change)
+    let draft_config = row.draft_config
+    if (change.type === 'automation') draft_config = next.draft_config
+    let active_config = next.active_config && row.active_config
+    if (next.active_config && next.active_revision === next.revision) active_config = row.draft_config
     await trx
       .updateTable('automations')
-      .set({
-        ...next,
-        draft_config: change.type === 'automation' ? next.draft_config : row.draft_config,
-        active_config:
-          next.active_config && (next.active_revision === next.revision ? row.draft_config : row.active_config),
-      })
+      .set({ ...next, draft_config, active_config })
       .where('tenant_id', '=', tenant_id)
       .where('id', '=', id)
       .execute()

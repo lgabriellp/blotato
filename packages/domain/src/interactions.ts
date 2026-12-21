@@ -14,13 +14,13 @@ export function interactionGroups(sequence: Pick<Step, 'kind'>[]) {
 
 // The action that opens a reply wait owns the following groups. Other actions are siblings.
 export function removeStep(sequence: Step[], index: number) {
-  return sequence[index].kind === 'trigger' || sequence[index + 1]?.kind === 'trigger'
-    ? sequence.slice(0, index)
-    : sequence.filter((_, i) => i !== index)
+  if (sequence[index].kind === 'trigger' || sequence[index + 1]?.kind === 'trigger') return sequence.slice(0, index)
+  return sequence.filter((_, i) => i !== index)
 }
 
 // Keep the wait immediately after the action that prompted it.
 export function actionPosition(sequence: Step[], source: number) {
   const wait = sequence.findIndex((step, index) => index > source && step.kind === 'trigger')
-  return wait < 0 ? sequence.length : wait - 1
+  if (wait < 0) return sequence.length
+  return wait - 1
 }

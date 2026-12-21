@@ -25,7 +25,8 @@ export async function publish<Q extends Queue>(
 }
 
 export async function read<Q extends Queue>(db: Database, queue: Q, tenant_id?: string, trx?: Transaction) {
-  const filter = tenant_id ? { tenant_id } : {}
+  const filter: { tenant_id?: string } = {}
+  if (tenant_id) filter.tenant_id = tenant_id
   const { rows } = await sql<{
     id: string
     message: Entry[Q]

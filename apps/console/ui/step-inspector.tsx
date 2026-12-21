@@ -1,6 +1,7 @@
 import {
+  type Action,
+  actionFields,
   actionTypes,
-  dmTextLimit,
   missingAction,
   type Step,
   sequenceIssue,
@@ -66,7 +67,8 @@ function EmailToggle({ checked, change }: { checked: boolean; change: (value: bo
         onClick={() => change(!checked)}
       >
         <span />
-        {checked ? 'On' : 'Off'}
+        {checked && 'On'}
+        {!checked && 'Off'}
       </button>
     </label>
   )
@@ -94,19 +96,23 @@ export function StepInspector({
   autoFocus?: boolean
 }) {
   const step = sequence[selected] ?? null
-  const trigger = !adding && step?.kind === 'trigger' ? step : null
-  const action = !adding && step?.kind === 'action' ? step : undefined
+  let trigger: Trigger | null = null
+  let action: Action | undefined
+  if (!adding && step?.kind === 'trigger') trigger = step
+  if (!adding && step?.kind === 'action') action = step
   const { background, color } = workflowColors[cover]
-  const [label, icon] = adding
-    ? (['New action', 'plus'] as const)
-    : step
-      ? steps[step.type]
-      : ([selected ? 'New trigger' : 'When', 'flow'] as const)
-
-  const position = adding ? actionPosition(sequence, selected) : selected
+  function heading() {
+    if (adding) return ['New action', 'plus'] as const
+    if (step) return steps[step.type]
+    if (selected) return ['New trigger', 'flow'] as const
+    return ['When', 'flow'] as const
+  }
+  const [label, icon] = heading()
+  let position = selected
+  if (adding) position = actionPosition(sequence, selected)
   function replace(next: Step) {
     const updated = [...sequence]
-    updated.splice(position, adding ? 0 : 1, next)
+    updated.splice(position, Number(!adding), next)
     return updated
   }
   function asAction(type: Task): Step {
@@ -140,7 +146,8 @@ export function StepInspector({
             />
           )}
           <label>
-            {trigger.type === 'comment.received' ? 'Comment keyword (required)' : 'DM keyword (optional)'}
+            {trigger.type === 'comment.received' && 'Comment keyword (required)'}
+            {trigger.type === 'dm.received' && 'DM keyword (optional)'}
             <input
               required={trigger.type === 'comment.received'}
               aria-invalid={trigger.type === 'comment.received' && !trigger.keyword?.trim()}
@@ -151,7 +158,8 @@ export function StepInspector({
             />
           </label>
           <small>
-            {trigger.type === 'dm.received' ? `${triggerSummary(trigger)}.` : 'Matches any capitalization.'}
+            {trigger.type === 'dm.received' && `${triggerSummary(trigger)}.`}
+            {trigger.type === 'comment.received' && 'Matches any capitalization.'}
             {selected === 0 && ' Create a separate automation for each independent trigger.'}
           </small>
         </>
@@ -178,8 +186,9 @@ export function StepInspector({
                 </option>
               )}
               {actionTypes.map((type) => {
-                const issue = type === action?.type ? undefined : sequenceIssue(replace(asAction(type)))
-                const reason = issue === missingAction ? undefined : issue
+                let reason: string | undefined
+                if (type !== action?.type) reason = sequenceIssue(replace(asAction(type)))
+                if (reason === missingAction) reason = undefined
                 return (
                   <option key={type} value={type} disabled={!!reason} title={reason}>
                     {steps[type][0]}
@@ -193,16 +202,20 @@ export function StepInspector({
           )}
           {action && (
             <label>
-              {action.type === 'comment.send' ? 'Comment reply (required)' : 'Private message (required)'}
+              {actionFields[action.type].label} (required)
               <textarea
                 required
                 // biome-ignore lint/a11y/noAutofocus: Continue typing immediately after choosing the new action type.
                 autoFocus={autoFocus && !action.text}
                 aria-invalid={!action.text.trim()}
                 rows={4}
-                maxLength={action.type === 'dm.send' ? dmTextLimit : 500}
+                maxLength={actionFields[action.type].limit}
                 value={action.text}
-                placeholder={action.type === 'dm.send' ? 'Write a message or paste a link…' : 'Write a public reply…'}
+                placeholder={
+                  { 'dm.send': 'Write a message or paste a link…', 'comment.send': 'Write a public reply…' }[
+                    action.type
+                  ]
+                }
                 onChange={(e) => change(replace({ ...action, text: e.target.value }))}
               />
             </label>

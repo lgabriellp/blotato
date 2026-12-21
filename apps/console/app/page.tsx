@@ -22,16 +22,15 @@ export default function Page() {
   if (initial) return <Console initial={initial} />
   return (
     <main className="panel" role="status">
-      {failed ? (
+      {failed && (
         <>
           Unable to load the console.{' '}
           <button type="button" className="button" onClick={() => location.reload()}>
             Retry
           </button>
         </>
-      ) : (
-        'Loading console…'
       )}
+      {!failed && 'Loading console…'}
     </main>
   )
 }

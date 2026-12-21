@@ -44,13 +44,16 @@ function asFlow(nodes: Fixed): Flow {
   const actions: Flow['actions'] = []
   if (nodes.send_comment)
     actions.push({ id: 'reply', after: 'trigger', type: 'send_comment', text: nodes.send_comment.text })
-  if (nodes.send_dm)
+  if (nodes.send_dm) {
+    let after = 'trigger'
+    if (nodes.send_comment && nodes.send_dm.after !== 'trigger') after = 'reply'
     actions.push({
       id: 'dm',
-      after: nodes.send_comment && nodes.send_dm.after !== 'trigger' ? 'reply' : 'trigger',
+      after,
       type: 'send_dm',
       text: nodes.send_dm.text,
     })
+  }
   if (nodes.wait_email) actions.push({ id: 'email', after: 'dm', type: 'wait_email' })
   if (nodes.send_link)
     actions.push({
@@ -66,7 +69,9 @@ function asFlow(nodes: Fixed): Flow {
 // Keep separate paths for manual repair. Combining branches changes which sends wait for a reply.
 function paths({ trigger, actions }: Flow): Step[][] {
   const { event, ...filters } = trigger
-  const start: Step = { kind: 'trigger', type: event === 'message.received' ? 'dm.received' : event, ...filters }
+  let type = event
+  if (type === 'message.received') type = 'dm.received'
+  const start: Step = { kind: 'trigger', type, ...filters }
   const parents = new Map<string, { step: Step; after: string }>()
   const leaves = new Set(['trigger'])
   function add(id: string, after: string, step: Step) {
@@ -88,9 +93,12 @@ function paths({ trigger, actions }: Flow): Step[][] {
       add(a.id, a.after, { kind: 'action', type: 'dm.send', text: `${a.text}\n${a.link}` })
       continue
     }
-    add(a.id, a.after, { kind: 'action', type: a.type === 'send_dm' ? 'dm.send' : 'comment.send', text: a.text })
-    if (a.type === 'send_dm' && a.reply)
-      add(a.reply.id, a.id, { kind: 'trigger', type: 'dm.received', containsEmail: a.reply.containsEmail })
+    if (a.type === 'send_comment') {
+      add(a.id, a.after, { kind: 'action', type: 'comment.send', text: a.text })
+      continue
+    }
+    add(a.id, a.after, { kind: 'action', type: 'dm.send', text: a.text })
+    if (a.reply) add(a.reply.id, a.id, { kind: 'trigger', type: 'dm.received', containsEmail: a.reply.containsEmail })
   }
   return Array.from(leaves, (id) => {
     const sequence: Step[] = []
@@ -107,7 +115,10 @@ function paths({ trigger, actions }: Flow): Step[][] {
 
 function legacyFlows(config: OldConfig): Flow[] {
   if ('flows' in config) return config.flows
-  if ('nodes' in config) return ['actions' in config.nodes ? config.nodes : asFlow(config.nodes)]
+  if ('nodes' in config) {
+    if ('actions' in config.nodes) return [config.nodes]
+    return [asFlow(config.nodes)]
+  }
   return [
     asFlow({
       trigger: { event: 'comment.received', keyword: config.keyword },
@@ -128,9 +139,8 @@ export function readConfig(config: StoredConfig): LoadedConfig {
     }
   const { name, cover } = config
   const sequences = legacyFlows(config).flatMap(paths)
-  return sequences.length > 1
-    ? { ...defaults, name, cover, steps: [], repair: sequences }
-    : { ...defaults, name, cover, steps: sequences[0] ?? [] }
+  if (sequences.length > 1) return { ...defaults, name, cover, steps: [], repair: sequences }
+  return { ...defaults, name, cover, steps: sequences[0] ?? [] }
 }
 
 const oldInput = z.union([
@@ -144,7 +154,9 @@ const oldInput = z.union([
 
 export function upgradeInput(input: unknown) {
   if (!input || typeof input !== 'object' || !('type' in input) || input.type !== 'automation') return input
-  const draft = 'draft_config' in input ? input.draft_config : 'config' in input ? input.config : undefined
+  let draft: unknown
+  if ('config' in input) draft = input.config
+  if ('draft_config' in input) draft = input.draft_config
   if (!draft || typeof draft !== 'object' || 'steps' in draft) return { ...input, draft_config: draft }
   const old = oldInput.safeParse(draft)
   if (!old.success) throw new InputError(old.error.issues[0].message)

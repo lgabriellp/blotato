@@ -588,7 +588,10 @@ async function enable(tenant_id: string, steps = draft_config.steps, maxStarts: 
   const replies = steps
     .slice(1)
     .filter((s) => s.kind === 'trigger')
-    .map((s) => (s.type === 'comment.received' ? s.keyword : message.text))
+    .map((s) => {
+      if (s.type === 'comment.received') return s.keyword
+      return message.text
+    })
   await commit(db, { ...key, type: 'approve', runs: [{ input: 'pricing', replies }] })
   await commit(db, { ...key, type: 'toggle', enabled: true })
   return key
@@ -718,7 +721,7 @@ test('a start counts once across retries, cancellations and revisions until the 
     await commit(db, { ...key, revision, type: 'approve', input: 'pricing' })
     await commit(db, { ...key, revision, type: 'toggle', enabled: true })
     expect(await receive(tenant_id, { ...event, eventId: `revision-${revision}` })).toHaveLength(
-      maxStarts === null ? 1 : 0,
+      Number(maxStarts === null),
     )
   }
 })
@@ -821,10 +824,13 @@ test('waits expire permanently and a later input cannot restart the execution', 
 test('only confirmed transient failures retry, at most three times on the same action', async ({ tenant }) => {
   const { tenant_id } = tenant
   await enable(tenant_id, [trigger, reply])
-  for (const error of ['transient', 'permanent', 'unknown'] as const) {
+  for (const [error, attempts, status] of [
+    ['transient', 4, 'failed'],
+    ['permanent', 1, 'failed'],
+    ['unknown', 1, 'unknown'],
+  ] as const) {
     const [run] = await receive(tenant_id, { ...event, eventId: error })
     const key = actionKey(run)
-    const attempts = error === 'transient' ? 4 : 1
     let firstAttempt: Date | null = null
     for (let i = 1; i <= attempts; i++) {
       const claim = (await claimAction(db, key))!
@@ -832,19 +838,25 @@ test('only confirmed transient failures retry, at most three times on the same a
       expect(claim.attempted_at).toBeInstanceOf(Date)
       firstAttempt ??= claim.attempted_at
       expect(claim.attempted_at).toEqual(firstAttempt)
-      expect(claim.retried_at).toEqual(i === 1 ? null : expect.any(Date))
+      if (i === 1) expect(claim.retried_at).toBeNull()
+      if (i > 1) expect(claim.retried_at).toBeInstanceOf(Date)
       const result = await finishAction(db, claim, { error })
-      expect(result?.status).toBe(i === attempts && error !== 'unknown' ? 'failed' : 'running')
+      let expected = 'running'
+      if (i === attempts && status === 'failed') expected = 'failed'
+      expect(result?.status).toBe(expected)
       expect(await finishAction(db, claim, { resultId: 'late' })).toBeUndefined()
     }
     expect(await claimAction(db, key)).toBeUndefined()
     expect(await receive(tenant_id, { ...event, eventId: error })).toEqual([])
     const records = await db.selectFrom('actions').selectAll().where('execution_id', '=', run.id).execute()
-    expect(records).toMatchObject([{ attempts, status: error === 'unknown' ? 'unknown' : 'failed' }])
+    expect(records).toMatchObject([{ attempts, status }])
   }
 })
 
-for (const operation of ['disable', 'archive'] as const) {
+for (const [operation, change, newRuns] of [
+  ['disable', { type: 'toggle', enabled: false }, 1],
+  ['archive', { type: 'archiveAutomation' }, 0],
+] as const) {
   test(`${operation} stops pending, in-flight and waiting conversations and prevents replay`, async ({ tenant }) => {
     const { tenant_id } = tenant
     const key = await enable(tenant_id, [trigger, dm, wait, link])
@@ -853,9 +865,7 @@ for (const operation of ['disable', 'archive'] as const) {
     const [active] = await receive(tenant_id, { ...event, eventId: 'active', contactId: 'leo' })
     const sending = (await claimAction(db, actionKey(active)))!
     expect(sending).toBeDefined()
-    const change =
-      operation === 'archive' ? { ...key, type: 'archiveAutomation' } : { ...key, type: 'toggle', enabled: false }
-    const result = await commit(db, change)
+    const result = await commit(db, { ...key, ...change })
     expect(await receive(tenant_id, { ...event, eventId: 'disabled' })).toEqual([])
     if (operation === 'disable') {
       await commit(db, { ...key, type: 'toggle', enabled: true })
@@ -876,7 +886,7 @@ for (const operation of ['disable', 'archive'] as const) {
     expect(runs).toHaveLength(3)
     expect(runs.every((r) => r.status === 'cancelled' && !r.expires_at)).toBe(true)
     expect(runs.find((r) => r.id === waiting.id)?.step_index).toBe(2)
-    expect(await receive(tenant_id, { ...event, eventId: 'new' })).toHaveLength(operation === 'disable' ? 1 : 0)
+    expect(await receive(tenant_id, { ...event, eventId: 'new' })).toHaveLength(newRuns)
   })
 }
 

@@ -23,6 +23,9 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "style": {
+        "noTernary": "error"
+      },
       "correctness": {
         "noUnusedImports": "error",
         "noUnusedVariables": "error"

@@ -56,7 +56,8 @@ export async function expireWaits(db: Database, tenant_id?: string, contact?: st
     .where('status', 'in', ['running', 'waiting'])
     .where('expires_at', '<=', sql<Date>`statement_timestamp()`)
   if (contact) expired = expired.where('contact_id', '=', contact)
-  return (tenant_id ? expired.where('tenant_id', '=', tenant_id) : expired).executeTakeFirst()
+  if (tenant_id) expired = expired.where('tenant_id', '=', tenant_id)
+  return expired.executeTakeFirst()
 }
 
 export function deliveryProfile(db: Database, tenant_id: string, trx?: Transaction) {
@@ -116,7 +117,8 @@ async function lockAction(db: Database, key: ActionKey, trx?: Transaction) {
 // Queue consumers commit the acknowledgement in the same transaction as the transition.
 export function atomic<T>(db: Database, work: (trx: Transaction) => Promise<T>, trx?: Transaction) {
   const connection = trx ?? db
-  return connection instanceof KyselyTransaction ? work(connection) : connection.transaction().execute(work)
+  if (connection instanceof KyselyTransaction) return work(connection)
+  return connection.transaction().execute(work)
 }
 
 async function enqueue(db: Database, run: Run, trx?: Transaction) {
@@ -162,13 +164,21 @@ async function move(
   trx?: Transaction,
 ) {
   const next = run.steps[step_index]
+  let status: Run['status'] = 'completed'
+  let expires_at: Date | typeof deadline | null = null
+  if (next?.kind === 'action') status = 'running'
+  if (next?.kind === 'trigger') {
+    status = 'waiting'
+    expires_at = deadline
+    if (options.recovered) expires_at = run.expires_at ?? deadline
+  }
   const updated = await (trx ?? db)
     .updateTable('executions')
     .set({
       step_index,
       last_comment_id: options.commentId,
-      status: !next ? 'completed' : next.kind === 'trigger' ? 'waiting' : 'running',
-      expires_at: next?.kind === 'trigger' ? (options.recovered ? (run.expires_at ?? deadline) : deadline) : null,
+      status,
+      expires_at,
     })
     .where('tenant_id', '=', run.tenant_id)
     .where('id', '=', run.id)
@@ -208,12 +218,14 @@ export async function receiveEvent(
       const { tenant_id } = profile
       await lockFollower(db, tenant_id, event.contactId, trx)
       const key = { tenant_id, event_type: event.type, event_id: event.eventId }
+      let occurred_at = null
+      if (event.occurredAt !== null) occurred_at = new Date(event.occurredAt)
       const inserted = await trx
         .insertInto('interactions')
         .values({
           ...key,
           contact_id: event.contactId,
-          occurred_at: event.occurredAt === null ? null : new Date(event.occurredAt),
+          occurred_at,
         })
         .onConflict((c) => c.doNothing())
         .returning('event_id')
@@ -233,19 +245,15 @@ export async function receiveEvent(
 
       const current = await conversation(db, tenant_id, event.contactId, trx).executeTakeFirst()
       if (queued?.active_id && queued.active_id !== current?.id) return deny('conversation_active')
-      if (
-        queued?.prompt &&
-        (current?.id !== queued.prompt.execution_id ||
-          current.step_index !==
-            (current.status === 'running' ? queued.prompt.step_index : queued.prompt.step_index + 1))
-      )
-        return []
+      if (queued?.prompt && current?.id !== queued.prompt.execution_id) return []
       if (current) {
         const sending = current.status === 'running'
-        const promptIndex = sending ? current.step_index : current.step_index - 1
+        let promptIndex = current.step_index
+        if (!sending) promptIndex--
+        if (queued?.prompt && promptIndex !== queued.prompt.step_index) return []
         if (!current.expires_at || current.steps[promptIndex + 1]?.type !== event.type)
           return deny('conversation_active')
-        const replyTo = event.type === 'dm.received' ? event.replyTo : undefined
+        const replyTo = event.type === 'dm.received' && event.replyTo
         if (replyTo && current.steps[promptIndex].type !== 'dm.send') return []
         const prompt = await trx
           .selectFrom('actions')
@@ -258,6 +266,8 @@ export async function receiveEvent(
         if (sent && event.occurredAt !== null && event.occurredAt < sent.getTime()) return []
         // A queued reply can only resume this prompt, even if the conversation ends before redelivery.
         if (queued && (sending || (replyTo && !prompt?.result_id))) {
+          let delay = 60
+          if (sending) delay = 2
           await publish(
             db,
             'inbox',
@@ -266,7 +276,7 @@ export async function receiveEvent(
               event,
               prompt: { execution_id: current.id, step_index: promptIndex },
             },
-            sending ? 2 : 60,
+            delay,
             trx,
           )
           return []
@@ -279,17 +289,9 @@ export async function receiveEvent(
         if (!replyTo && !sent && event.occurredAt !== null && event.occurredAt < current.updated_at.getTime()) return []
         const step_index = advance(current.steps, current.step_index, event)
         if (step_index === current.step_index) return []
-        return [
-          await move(
-            db,
-            current,
-            step_index,
-            {
-              commentId: event.type === 'comment.received' ? event.eventId : undefined,
-            },
-            trx,
-          ),
-        ]
+        let commentId: string | undefined
+        if (event.type === 'comment.received') commentId = event.eventId
+        return [await move(db, current, step_index, { commentId }, trx)]
       }
 
       if (
@@ -433,19 +435,23 @@ export async function claimAction(db: Database, key: ActionKey & { attempts?: nu
           .where('id', '=', run.id)
           .execute()
       const trigger = run.steps.slice(0, run.step_index).findLast((s) => s.kind === 'trigger')
-      const useComment = step.type === 'comment.send' || trigger?.type === 'comment.received'
-      return {
-        ...claimed,
-        accountId,
-        step,
-        recipient: useComment ? { comment_id: run.last_comment_id ?? run.event_id } : { id: run.contact_id },
-      }
+      const claim = { ...claimed, accountId, step }
+      if (step.type === 'comment.send' || trigger?.type === 'comment.received')
+        return { ...claim, recipient: { comment_id: run.last_comment_id ?? run.event_id } }
+      return { ...claim, recipient: { id: run.contact_id } }
     },
     transaction,
   )
 }
 
 export type Result = { resultId: string } | { error: 'transient' | 'permanent' | 'unknown' }
+
+function deliveryResult(result: Result, attempts: number) {
+  if ('resultId' in result && result.resultId.trim()) return { status: 'accepted', result_id: result.resultId } as const
+  if (!('error' in result) || result.error === 'unknown') return { status: 'unknown', result_id: null } as const
+  if (result.error === 'transient' && attempts <= maxRetries) return { status: 'pending', result_id: null } as const
+  return { status: 'failed', result_id: null } as const
+}
 
 export async function finishAction(
   db: Database,
@@ -461,15 +467,7 @@ export async function finishAction(
       if (!run) return
       const step = run.steps[run.step_index]
       if (step.kind !== 'action') return
-      const result_id = 'resultId' in result && result.resultId.trim() ? result.resultId : null
-      const error = 'error' in result ? result.error : 'unknown'
-      const status = result_id
-        ? 'accepted'
-        : error === 'unknown'
-          ? 'unknown'
-          : error === 'transient' && claim.attempts <= maxRetries
-            ? 'pending'
-            : 'failed'
+      const { status, result_id } = deliveryResult(result, claim.attempts)
       const updated = await trx
         .updateTable('actions')
         .set({ status, result_id })
@@ -490,15 +488,17 @@ export async function finishAction(
         const base = 2 ** attempts
         await publish(db, 'outbox', action, base + Math.floor(Math.random() * base), trx)
       }
-      if (status === 'failed' && error === 'transient') {
+      if (status === 'failed' && 'error' in result && result.error === 'transient') {
         await trx
           .insertInto('dead_letters')
           .values({ ...action, reason: 'transient_retries_exhausted' })
           .execute()
       }
+      let nextStatus: Run['status'] = 'running'
+      if (status === 'failed') nextStatus = 'failed'
       return trx
         .updateTable('executions')
-        .set({ status: status === 'failed' ? 'failed' : 'running', expires_at: null })
+        .set({ status: nextStatus, expires_at: null })
         .where('tenant_id', '=', run.tenant_id)
         .where('id', '=', run.id)
         .returningAll()
@@ -554,6 +554,8 @@ export async function recordDeliveryHistory(
     const run = await pendingRun(db, candidate, trx)
     if (!run) return
     let result = observation
+    let status: ActionRecord['status'] = 'unknown'
+    let result_id: string | null = null
     if (result.status === 'matched') {
       const used = await trx
         .selectFrom('actions')
@@ -562,12 +564,16 @@ export async function recordDeliveryHistory(
         .where('result_id', '=', result.resultId)
         .executeTakeFirst()
       if (used) result = { status: 'ambiguous' }
+      if (result.status === 'matched') {
+        status = 'accepted'
+        result_id = result.resultId
+      }
     }
     const updated = await trx
       .updateTable('actions')
       .set({
-        status: result.status === 'matched' ? 'accepted' : 'unknown',
-        result_id: result.status === 'matched' ? result.resultId : null,
+        status,
+        result_id,
         history_checked_at: sql`statement_timestamp()`,
         history_status: result.status,
       })

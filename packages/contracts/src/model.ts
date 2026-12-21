@@ -95,6 +95,11 @@ const triggerSchema = z
     }
   })
 
+export const actionFields = {
+  'comment.send': { label: 'Comment reply', limit: 500 },
+  'dm.send': { label: 'Private message', limit: dmTextLimit },
+} as const
+
 const actionSchema = z
   .strictObject({
     kind: z.literal('action'),
@@ -105,9 +110,7 @@ const actionSchema = z
       .refine((s) => !s.includes('\0'), 'Invalid message.'),
   })
   .superRefine((action, ctx) => {
-    const comment = action.type === 'comment.send'
-    const label = comment ? 'Comment reply' : 'Private message'
-    const limit = comment ? 500 : dmTextLimit
+    const { label, limit } = actionFields[action.type]
     if (!action.text) ctx.addIssue({ code: 'custom', message: `${label} is required.`, path: ['text'] })
     if (action.text.length > limit)
       ctx.addIssue({ code: 'custom', message: `${label} cannot exceed ${limit} characters.`, path: ['text'] })
@@ -199,9 +202,11 @@ export function validateConfig(config: Config) {
 export function validate(change: unknown): Change {
   // Accept the original single-run approval payload from older clients.
   if (change && typeof change === 'object' && 'type' in change && change.type === 'approve' && !('runs' in change)) {
-    const input = 'input' in change ? change.input : undefined
-    const replies =
-      'emails' in change && change.emails !== undefined ? change.emails : 'email' in change ? [change.email] : []
+    let input: unknown
+    if ('input' in change) input = change.input
+    let replies: unknown = []
+    if ('email' in change) replies = [change.email]
+    if ('emails' in change && change.emails !== undefined) replies = change.emails
     return parse(changeSchema, { ...change, runs: [{ input, replies }] })
   }
   return parse(changeSchema, change)

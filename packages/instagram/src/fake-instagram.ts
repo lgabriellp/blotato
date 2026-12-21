@@ -28,21 +28,25 @@ export function createFakeGraph(
       .filter((row) => row.path === `/v27.0/${accountId}/messages`)
       .map(({ id, body }) => {
         const recipient = body.recipient as { id?: string; comment_id?: string }
-        const to = { data: [{ id: recipient.comment_id ? commenterId : recipient.id }] }
+        let idTo = recipient.id
+        if (recipient.comment_id) idTo = commenterId
+        const to = { data: [{ id: idTo }] }
         return { id: String(id), created_time: sentAt, from, to, message: (body.message as { text: string }).text }
       })
       .filter((row) => row.to.data[0].id === commenterId)
       .reverse()
     if (pathname === '/v27.0/me/conversations') {
       const found = messages.length && searchParams.get('user_id') === commenterId
-      return Response.json({ data: found ? [{ id: 'thread' }] : [] })
+      if (!found) return Response.json({ data: [] })
+      return Response.json({ data: [{ id: 'thread' }] })
     }
     if (pathname === '/v27.0/thread') {
       const data = messages.map(({ id, created_time }) => ({ id, created_time }))
       return Response.json({ id: 'thread', messages: { data } })
     }
     const message = messages.find(({ id }) => pathname === `/v27.0/${id}`)
-    return message ? Response.json(message) : new Response(null, { status: 404 })
+    if (message) return Response.json(message)
+    return new Response(null, { status: 404 })
   }
 
   const request: typeof fetch = async (input, init) => {
@@ -58,9 +62,8 @@ export function createFakeGraph(
     const delivery = await db.record(tenantId, pathname, body)
     if (!delivery) return Response.json({ error: { code: 10 } }, { status: 400 })
     const id = String(delivery.id)
-    return Response.json(
-      pathname.endsWith('/replies') ? { id } : { message_id: id, recipient_id: body.recipient.id ?? commenterId },
-    )
+    if (pathname.endsWith('/replies')) return Response.json({ id })
+    return Response.json({ message_id: id, recipient_id: body.recipient.id ?? commenterId })
   }
 
   return { request, deliveries }

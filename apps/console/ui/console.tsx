@@ -9,7 +9,7 @@ import {
   workflowIssue,
 } from '@bloatato/contracts'
 import { useRef, useState } from 'react'
-import { Icon, Logo, steps, triggerSummary, WorkflowPreview } from './art'
+import { Icon, Logo, stepSummary, WorkflowPreview } from './art'
 import { Editor } from './editor'
 import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './forms'
 
@@ -33,13 +33,39 @@ const persist: Save = async (_, change) => {
 
 type Preview = { save: Save; page?: Page; item?: Automation; edit?: boolean }
 
+export function saveError(error: unknown) {
+  if (error instanceof Error) return error.message
+  return 'Unable to save.'
+}
+
+function dialogTitle(dialog: Dialog) {
+  if (dialog.type === 'enable') return 'Enable automation?'
+  if (dialog.type === 'disable') return 'Disable automation?'
+  if (dialog.type === 'remove') {
+    if ('draft_config' in dialog.item) return 'Archive automation?'
+    return 'Delete profile?'
+  }
+  if (dialog.item) return 'Edit profile'
+  return 'New profile'
+}
+
+function firstKeyword(config: Automation['draft_config']) {
+  const [first] = config.steps
+  if (first?.kind === 'trigger') return first.keyword
+}
+
 export function Console({ initial, preview }: { initial: ConsoleData; preview?: Preview }) {
   const shell = useRef<HTMLDivElement>(null)
-  const Content = preview ? 'div' : 'main'
+  let Content: 'div' | 'main' = 'main'
+  if (preview) Content = 'div'
   const [data, setData] = useState(initial)
   const [active, setActive] = useState(initial.tenants[0]?.tenant_id)
   const tenant = data.tenants.find((t) => t.tenant_id === active) ?? data.tenants[0]
-  const [page, setPage] = useState<Page>(preview?.page ?? (tenant ? 'Automations' : 'Profiles'))
+  const [page, setPage] = useState<Page>(() => {
+    if (preview?.page) return preview.page
+    if (tenant) return 'Automations'
+    return 'Profiles'
+  })
   const [{ item: selection, edit }, setSelection] = useState<{ item?: Automation; edit: boolean }>({
     item: preview?.item,
     edit: !!preview?.edit,
@@ -82,14 +108,15 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
       if (change.type === 'automation') {
         setActive(result.tenant_id)
         const item = result.automations.find((a) => a.tenant_id === result.tenant_id && a.id === result.automationId)
-        go(item ? 'Editor' : 'Automations', item)
+        if (item) return go('Editor', item)
+        go('Automations')
       }
       if (change.type === 'removeTenant') {
         if (active === change.tenant_id) setActive(result.tenants[0]?.tenant_id)
         go('Profiles')
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to save.')
+      setError(saveError(e))
     } finally {
       setBusy(false)
     }
@@ -102,9 +129,9 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
       {error}
     </div>
   )
-  const removed = dialog?.type === 'remove' ? dialog.item : null
-  const review = dialog?.type === 'enable' ? dialog.item : null
-  const disabling = dialog?.type === 'disable' ? dialog.item : null
+  const removed = dialog?.type === 'remove' && dialog.item
+  const review = dialog?.type === 'enable' && dialog.item
+  const disabling = dialog?.type === 'disable' && dialog.item
   const toggle = (a: Automation, enabled: boolean) =>
     save({ type: 'toggle', id: a.id, tenant_id: a.tenant_id, revision: a.revision, enabled })
 
@@ -114,7 +141,7 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
         {!preview?.page && (
           <aside className="sidebar">
             <Logo />
-            {tenant ? (
+            {tenant && (
               <div className="profile-select">
                 <Avatar tenant={tenant} />
                 <div>
@@ -128,7 +155,10 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                 <select
                   aria-label="Switch profile"
                   value={tenant.tenant_id}
-                  onChange={(e) => (e.target.value === 'new' ? newProfile() : switchProfile(e.target.value))}
+                  onChange={(e) => {
+                    if (e.target.value === 'new') return newProfile()
+                    return switchProfile(e.target.value)
+                  }}
                 >
                   {data.tenants.map((t) => (
                     <option key={t.tenant_id} value={t.tenant_id}>
@@ -139,13 +169,13 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                   <option value="new">+ Create profile</option>
                 </select>
               </div>
-            ) : null}
+            )}
             <nav aria-label="Workspace">
               <span className="eyebrow">Workspace</span>
               <button
                 type="button"
                 disabled={!tenant}
-                aria-current={page === 'Automations' || page === 'Editor' ? 'page' : undefined}
+                aria-current={(page !== 'Profiles' && 'page') || undefined}
                 onClick={back}
               >
                 <Icon name="flow" />
@@ -153,7 +183,7 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
               </button>
               <button
                 type="button"
-                aria-current={page === 'Profiles' ? 'page' : undefined}
+                aria-current={(page === 'Profiles' && 'page') || undefined}
                 onClick={() => go('Profiles')}
               >
                 <Icon name="profiles" />
@@ -177,7 +207,7 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
             </button>
           )}
           {!dialog && alert}
-          {page === 'Profiles' ? (
+          {page === 'Profiles' && (
             <>
               <header className="page-heading">
                 <div>
@@ -191,50 +221,51 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                   </button>
                 )}
               </header>
-              {data.tenants.length ? (
+              {data.tenants.length > 0 && (
                 <div className="profiles">
-                  {data.tenants.map((t) => (
-                    <section className="profile-row" key={t.tenant_id}>
-                      <Avatar tenant={t} />
-                      <div>
-                        <h3>{t.name}</h3>
-                        <span className="muted">
-                          @{t.handle}
-                          {t.test && ' · Test · No Meta calls'}
-                        </span>
-                      </div>
-                      <button type="button" className="button" onClick={() => switchProfile(t.tenant_id)}>
-                        Open
-                        <Icon name="right" size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon"
-                        aria-label={`Edit ${t.name}`}
-                        onClick={() => open({ type: 'tenant', item: t })}
-                      >
-                        <Icon name="edit" />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon"
-                        disabled={t.test || data.automations.some((a) => a.tenant_id === t.tenant_id)}
-                        title={
-                          t.test
-                            ? 'Test profiles cannot be deleted.'
-                            : data.automations.some((a) => a.tenant_id === t.tenant_id)
-                              ? 'Profiles with automations cannot be deleted.'
-                              : 'Delete profile'
-                        }
-                        aria-label={`Delete ${t.name}`}
-                        onClick={() => open({ type: 'remove', item: t })}
-                      >
-                        <Icon name="trash" />
-                      </button>
-                    </section>
-                  ))}
+                  {data.tenants.map((t) => {
+                    let reason: string | undefined
+                    if (data.automations.some((a) => a.tenant_id === t.tenant_id))
+                      reason = 'Profiles with automations cannot be deleted.'
+                    if (t.test) reason = 'Test profiles cannot be deleted.'
+                    return (
+                      <section className="profile-row" key={t.tenant_id}>
+                        <Avatar tenant={t} />
+                        <div>
+                          <h3>{t.name}</h3>
+                          <span className="muted">
+                            @{t.handle}
+                            {t.test && ' · Test · No Meta calls'}
+                          </span>
+                        </div>
+                        <button type="button" className="button" onClick={() => switchProfile(t.tenant_id)}>
+                          Open
+                          <Icon name="right" size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon"
+                          aria-label={`Edit ${t.name}`}
+                          onClick={() => open({ type: 'tenant', item: t })}
+                        >
+                          <Icon name="edit" />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon"
+                          disabled={!!reason}
+                          title={reason ?? 'Delete profile'}
+                          aria-label={`Delete ${t.name}`}
+                          onClick={() => open({ type: 'remove', item: t })}
+                        >
+                          <Icon name="trash" />
+                        </button>
+                      </section>
+                    )
+                  })}
                 </div>
-              ) : (
+              )}
+              {!data.tenants.length && (
                 <Empty
                   title="Create your first profile"
                   text="Use a mock Instagram username to start building your first automation."
@@ -243,7 +274,8 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                 />
               )}
             </>
-          ) : page === 'Editor' ? (
+          )}
+          {page === 'Editor' && (
             <Editor
               tenant={tenant}
               items={automations}
@@ -264,7 +296,8 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                 save({ type: 'approve', tenant_id: a.tenant_id, id: a.id, revision: a.revision, runs })
               }
             />
-          ) : (
+          )}
+          {page === 'Automations' && (
             <>
               <header className="page-heading">
                 <div>
@@ -281,15 +314,19 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                   </button>
                 )}
               </header>
-              {automations.length ? (
+              {automations.length > 0 && (
                 <Library
                   items={automations}
                   go={go}
                   busy={busy}
-                  toggle={(a, enabled) => open({ type: enabled ? 'enable' : 'disable', item: a })}
+                  toggle={(item, enabled) => {
+                    if (enabled) return open({ type: 'enable', item })
+                    open({ type: 'disable', item })
+                  }}
                   remove={(item) => open({ type: 'remove', item })}
                 />
-              ) : (
+              )}
+              {!automations.length && (
                 <Empty
                   title="No automations yet"
                   text="Choose a trigger, add actions, then save to simulate the conversation."
@@ -302,22 +339,7 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
         </Content>
       </div>
       {dialog && (
-        <Modal
-          title={
-            review
-              ? 'Enable automation?'
-              : disabling
-                ? 'Disable automation?'
-                : removed
-                  ? 'draft_config' in removed
-                    ? 'Archive automation?'
-                    : 'Delete profile?'
-                  : dialog.item
-                    ? 'Edit profile'
-                    : 'New profile'
-          }
-          close={() => open()}
-        >
+        <Modal title={dialogTitle(dialog)} close={() => open()}>
           {alert}
           {review && (
             <div className="stack">
@@ -327,9 +349,8 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                 </strong>
               </p>
               <p>
-                {review.active_config
-                  ? 'Enable this version to replace the currently enabled workflow.'
-                  : 'Ready to enable this automation?'}
+                {review.active_config && 'Enable this version to replace the currently enabled workflow.'}
+                {!review.active_config && 'Ready to enable this automation?'}
               </p>
               {review.draft_config.steps[0]?.kind === 'trigger' && (
                 <ConflictNotice
@@ -380,12 +401,13 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
           )}
           {removed && (
             <div className="stack">
-              {'draft_config' in removed ? (
+              {'draft_config' in removed && (
                 <p>
                   Archiving <strong>{removed.draft_config.name}</strong> stops all running conversations. The automation
                   stays in Archived as a read-only record.
                 </p>
-              ) : (
+              )}
+              {!('draft_config' in removed) && (
                 <p>
                   This permanently deletes the profile <strong>{removed.name}</strong>.
                 </p>
@@ -398,20 +420,15 @@ export function Console({ initial, preview }: { initial: ConsoleData; preview?: 
                   type="button"
                   className="button danger"
                   disabled={busy}
-                  onClick={() =>
-                    save(
-                      'draft_config' in removed
-                        ? {
-                            type: 'archiveAutomation',
-                            id: removed.id,
-                            tenant_id: removed.tenant_id,
-                            revision: removed.revision,
-                          }
-                        : { type: 'removeTenant', tenant_id: removed.tenant_id },
-                    )
-                  }
+                  onClick={() => {
+                    const { tenant_id } = removed
+                    if ('draft_config' in removed)
+                      return save({ type: 'archiveAutomation', id: removed.id, tenant_id, revision: removed.revision })
+                    return save({ type: 'removeTenant', tenant_id })
+                  }}
                 >
-                  {'draft_config' in removed ? 'Archive' : 'Delete'}
+                  {'draft_config' in removed && 'Archive'}
+                  {!('draft_config' in removed) && 'Delete'}
                 </button>
               </footer>
             </div>
@@ -451,15 +468,16 @@ function Library({
 }) {
   const [filter, setFilter] = useState('All')
   const [query, setQuery] = useState('')
-  const matches = (a: Automation, key: string) =>
-    key === 'Archived' ? a.archived_at : !a.archived_at && (key === 'All' || !!a.enabled_at === (key === 'Enabled'))
+  const matches = (a: Automation, key: string) => {
+    if (key === 'Archived') return a.archived_at
+    return !a.archived_at && (key === 'All' || !!a.enabled_at === (key === 'Enabled'))
+  }
   const visible = items.filter(
     (a) =>
       matches(a, filter) &&
-      [
-        a.draft_config.name,
-        a.draft_config.steps[0]?.kind === 'trigger' ? (a.draft_config.steps[0].keyword ?? '') : '',
-      ].some((v) => v.toLowerCase().includes(query.trim().toLowerCase())),
+      [a.draft_config.name, firstKeyword(a.draft_config) ?? ''].some((v) =>
+        v.toLowerCase().includes(query.trim().toLowerCase()),
+      ),
   )
   return (
     <>
@@ -514,9 +532,7 @@ function Library({
                       <ol key={i}>
                         {path.map((step, j) => (
                           // biome-ignore lint/suspicious/noArrayIndexKey: This is a read-only sequence of steps that may repeat.
-                          <li key={j}>
-                            {step.kind === 'trigger' ? triggerSummary(step) : `${steps[step.type][0]} “${step.text}”`}
-                          </li>
+                          <li key={j}>{stepSummary(step)}</li>
                         ))}
                       </ol>
                     ))}
@@ -552,29 +568,23 @@ function Library({
                 </div>
                 <div className="revision">
                   <span>
-                    v{a.revision} · {a.approved_at ? 'Approved' : 'Saved'}
+                    v{a.revision} · {a.approved_at && 'Approved'}
+                    {!a.approved_at && 'Saved'}
                   </span>
                   {a.active_config && a.active_revision !== a.revision && (
-                    <span
-                      title={
-                        a.active_config.steps[0]?.kind === 'trigger' ? a.active_config.steps[0].keyword : undefined
-                      }
-                    >
-                      Previous version enabled
-                    </span>
+                    <span title={firstKeyword(a.active_config)}>Previous version enabled</span>
                   )}
                 </div>
                 <footer>
-                  {invalid ? (
+                  {invalid && (
                     <button type="button" className="test" title={invalid} onClick={() => go('Editor', a)}>
                       Fix workflow
                     </button>
-                  ) : (
-                    !a.approved_at && (
-                      <button type="button" className="test" onClick={() => go('Editor', a)}>
-                        Review
-                      </button>
-                    )
+                  )}
+                  {!invalid && !a.approved_at && (
+                    <button type="button" className="test" onClick={() => go('Editor', a)}>
+                      Review
+                    </button>
                   )}
                   {((a.approved_at && !invalid) || a.enabled_at) && (
                     <Toggle

@@ -7,7 +7,10 @@ test.concurrent('a failed admin migration rolls back before a retry and preserve
   const tenant = crypto.randomUUID()
   try {
     await expect(
-      migratePostgres((statement) => query(statement.includes('create table dead_letters') ? 'select 1/0' : statement)),
+      migratePostgres((statement) => {
+        if (statement.includes('create table dead_letters')) return query('select 1/0')
+        return query(statement)
+      }),
     ).rejects.toThrow('division by zero')
     expect(
       (await db.query("select to_regclass('public.tenants') as tenants, to_regclass('pgmq.meta') as queues")).rows,

@@ -15,15 +15,24 @@ const smokeHash = process.env.SMOKE_TOKEN_HASH
 if (smokeHash && !/^[a-f0-9]{64}$/.test(smokeHash)) throw new Error('Invalid SMOKE_TOKEN_HASH.')
 function database(role, binding = 'DB') {
   const id = process.env[`${role}_HYPERDRIVE_ID`]
-  return id ? `${binding}: bindings.hyperdrive({ id: ${JSON.stringify(id)} }),` : ''
+  if (id) return `${binding}: bindings.hyperdrive({ id: ${JSON.stringify(id)} }),`
+  return ''
 }
+let domains = ''
+let consoleHost = ''
+let smokeToken = ''
+if (host) {
+  domains = `domains: [${JSON.stringify(host)}],`
+  consoleHost = `CONSOLE_HOST: bindings.text(${JSON.stringify(host)}),`
+}
+if (smokeHash) smokeToken = `SMOKE_TOKEN_HASH: bindings.text(${JSON.stringify(smokeHash)}),`
 const options = {
   console: `assets: { runWorkerFirst: ['/api/*'] },
-    ${host ? `domains: [${JSON.stringify(host)}],` : ''}
+    ${domains}
     env: { API: bindings.worker({ worker: '${names.api}' }) },`,
   api: `env: {
-      ${host ? `CONSOLE_HOST: bindings.text(${JSON.stringify(host)}),` : ''}
-      ${smokeHash ? `SMOKE_TOKEN_HASH: bindings.text(${JSON.stringify(smokeHash)}),` : ''}
+      ${consoleHost}
+      ${smokeToken}
       ${database('API')}
       ${database('CONSOLE', 'CONSOLE_DB')}
       JOBS: bindings.worker({ worker: '${names.worker}' }),
@@ -41,16 +50,20 @@ await rm('.edge', { recursive: true, force: true })
 await mkdir('.edge')
 await writeFile('.edge/package.json', JSON.stringify(pkg, null, 2))
 await symlink(resolve(import.meta.dirname, '../node_modules'), '.edge/node_modules', 'dir')
+let entrypoint = '../src/edge.ts'
+if (app === 'console') entrypoint = '../edge.ts'
+let imports = 'bindings, defineConfig'
+if (app === 'worker') imports += ', triggers'
 await writeFile(
   '.edge/cloudflare.config.ts',
-  `import { bindings, defineConfig${app === 'worker' ? ', triggers' : ''} } from 'cf/config'
+  `import { ${imports} } from 'cf/config'
 
 export default defineConfig({
   worker: {
     name: '${names[app]}',
     compatibilityDate: '2026-12-01',
     compatibilityFlags: ['nodejs_compat'],
-    entrypoint: '${app === 'console' ? '../edge.ts' : '../src/edge.ts'}',
+    entrypoint: '${entrypoint}',
     previewUrls: false,
     workersDev: false,
     // Webhook verification tokens travel in query strings. Keep only application logs.
@@ -74,8 +87,9 @@ export default defineWranglerConfig({ assetsDirectory: './assets' })
   )
 }
 
+const flags = { check: '--dry-run', deploy: '--no-provision' }
 if (action !== 'build') {
-  execFileSync('cf', ['deploy', action === 'check' ? '--dry-run' : '--no-provision'], {
+  execFileSync('cf', ['deploy', flags[action]], {
     cwd: '.edge',
     stdio: 'inherit',
   })

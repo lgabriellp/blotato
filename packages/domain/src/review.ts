@@ -31,11 +31,13 @@ export function updateAutomation(
     throw new InputError('This draft has changed. Reload and review the latest version.')
   if (item.archived_at) throw new InputError('Archived automations are read-only.')
   if (change.type === 'archiveAutomation' || (change.type === 'toggle' && !change.enabled)) {
+    let archived_at = null
+    if (change.type === 'archiveAutomation') archived_at = new Date().toISOString()
     return {
       ...item,
       enabled_at: null,
       last_enabled_at: item.enabled_at ?? item.last_enabled_at,
-      archived_at: change.type === 'archiveAutomation' ? new Date().toISOString() : null,
+      archived_at,
       active_config: null,
       active_revision: null,
     }
@@ -83,9 +85,9 @@ export function conflicts(
     return versions.flatMap(({ config, enabled }) =>
       (config.repair ?? [config.steps]).flatMap(([first]) => {
         if (first?.kind !== 'trigger' || !overlaps(first, trigger, input)) return []
-        return [
-          { name: config.name, keyword: first.keyword || (first.containsEmail ? 'Contains email' : 'Any DM'), enabled },
-        ]
+        let keyword = first.keyword || 'Any DM'
+        if (!first.keyword && first.containsEmail) keyword = 'Contains email'
+        return [{ name: config.name, keyword, enabled }]
       }),
     )
   })

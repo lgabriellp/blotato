@@ -12,20 +12,23 @@ import {
   workflowIssue,
 } from '@bloatato/contracts'
 import { useState } from 'react'
-import { Icon, steps, triggerSummary } from './art'
+import { Icon, stepSummary, steps, triggerSummary } from './art'
+import { activationLabel } from './forms'
 import { InteractionCards } from './interaction-cards'
 import { Conversation } from './simulator'
 
 export function ActivationStatus({ item }: { item?: Automation }) {
   const date = item?.enabled_at ?? item?.last_enabled_at
+  const enabled = !!item?.enabled_at
+  let dateLabel = 'Last enabled'
+  if (enabled) dateLabel = 'Since'
   return (
     <div className="activation">
-      <strong className={item?.enabled_at ? 'enabled' : undefined}>{item?.enabled_at ? 'Enabled' : 'Disabled'}</strong>
+      <strong className={(enabled && 'enabled') || undefined}>{activationLabel(enabled)}</strong>
       {item?.active_config && item.active_revision !== item.revision && <span>Previous version</span>}
       {date && (
         <span>
-          {item?.enabled_at ? 'Since' : 'Last enabled'}{' '}
-          <time dateTime={date}>{new Date(date).toLocaleDateString('en-US', { dateStyle: 'medium' })}</time>
+          {dateLabel} <time dateTime={date}>{new Date(date).toLocaleDateString('en-US', { dateStyle: 'medium' })}</time>
         </span>
       )}
     </div>
@@ -48,9 +51,8 @@ export function Editor(props: EditorProps) {
   const [editing, setEditing] = useState(startEditing)
 
   const canReview = automation && !automation.approved_at && !workflowIssue(automation.draft_config.steps)
-  if (!canReview || editing) {
-    return <DraftEditor {...props} cancel={canReview ? () => setEditing(false) : cancel} />
-  }
+  if (!canReview) return <DraftEditor {...props} cancel={cancel} />
+  if (editing) return <DraftEditor {...props} cancel={() => setEditing(false)} />
 
   const { draft_config: config, revision } = automation
   const [trigger] = config.steps
@@ -66,8 +68,8 @@ export function Editor(props: EditorProps) {
             <div className="trigger">
               <Icon name={steps[trigger.type][1]} size={15} />
               <span>
-                {triggerSummary(trigger)} · {config.maxStarts ?? 'Unlimited'}{' '}
-                {config.maxStarts === 1 ? 'start' : 'starts'} per follower
+                {triggerSummary(trigger)} · {config.maxStarts ?? 'Unlimited'} start{config.maxStarts !== 1 && 's'} per
+                follower
                 {config.steps.slice(1).some((s) => s.kind === 'trigger') && ` · ${config.replyDays}-day reply window`}
               </span>
             </div>
@@ -113,7 +115,7 @@ function DraftEditor({ automation, items, tenant, save, cancel, busy }: EditorPr
         save={() => save(draft)}
       />
       <AutomationDetails draft={draft} change={setDraft} />
-      {repair ? (
+      {repair && (
         <div className="panel stack repair">
           <h2>Choose one sequence to keep</h2>
           <p>
@@ -136,13 +138,12 @@ function DraftEditor({ automation, items, tenant, save, cancel, busy }: EditorPr
                 })
               }
             >
-              {path
-                .map((s) => (s.kind === 'trigger' ? triggerSummary(s) : `${steps[s.type][0]} “${s.text}”`))
-                .join(' → ')}
+              {path.map(stepSummary).join(' → ')}
             </button>
           ))}
         </div>
-      ) : (
+      )}
+      {!repair && (
         <InteractionCards
           sequence={sequence}
           cover={cover}
@@ -174,12 +175,16 @@ export function EditorHeader({
   return (
     <header className="page-heading">
       <div>
-        <h1>{automation ? 'Edit automation' : 'New automation'}</h1>
+        <h1>
+          {automation && 'Edit automation'}
+          {!automation && 'New automation'}
+        </h1>
         <ActivationStatus item={automation} />
       </div>
       <div className="actions">
         <button type="button" className="button" onClick={cancel}>
-          {saved ? 'Close' : 'Cancel'}
+          {saved && 'Close'}
+          {!saved && 'Cancel'}
         </button>
         <button type="button" className="button primary" disabled={disabled} onClick={save}>
           Save
@@ -193,6 +198,8 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
   const { cover } = draft
   const [touched, setTouched] = useState(false)
   const invalid = (touched || !!draft.name) && !automationName.safeParse(draft.name).success
+  let replyDays: number | string = draft.replyDays
+  if (Number.isNaN(replyDays)) replyDays = ''
   const invalidWindow = !replyWindow.safeParse(draft.replyDays).success
   const invalidLimit = !startLimit.safeParse(draft.maxStarts).success
   return (
@@ -220,7 +227,10 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
           placeholder="Unlimited"
           aria-invalid={invalidLimit}
           title="Includes the first start and all earlier versions. Leave blank for unlimited starts."
-          onChange={(e) => change({ ...draft, maxStarts: e.target.value === '' ? null : e.target.valueAsNumber })}
+          onChange={({ target }) => {
+            if (target.value === '') return change({ ...draft, maxStarts: null })
+            change({ ...draft, maxStarts: target.valueAsNumber })
+          }}
         />
         {invalidLimit && <small className="field-error">Use a positive whole number or leave blank.</small>}
       </label>
@@ -232,7 +242,7 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
           max={365}
           required
           step={1}
-          value={Number.isNaN(draft.replyDays) ? '' : draft.replyDays}
+          value={replyDays}
           aria-invalid={invalidWindow}
           title="How long to wait after each question. Existing conversations keep their original deadline."
           onChange={(e) => change({ ...draft, replyDays: e.target.valueAsNumber })}

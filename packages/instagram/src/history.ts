@@ -14,7 +14,9 @@ const id = z.string().regex(/^\S+$/)
 const actor = z.object({ id })
 const time = z.union([z.number(), z.string()]).transform((value, ctx) => {
   const n = Number(value)
-  const ms = Number.isFinite(n) ? (n < 1e11 ? n * 1000 : n) : Date.parse(String(value))
+  let ms = n
+  if (Number.isFinite(n) && n < 1e11) ms = n * 1000
+  if (!Number.isFinite(n)) ms = Date.parse(String(value))
   if (Number.isSafeInteger(ms) && ms > 0) return ms
   ctx.addIssue({ code: 'custom', message: 'Invalid history timestamp' })
   return z.NEVER
@@ -90,5 +92,6 @@ export async function lookupDelivery(get: Get, accountId: string, lookup: Delive
   }
   if (matches.size > 1) return { status: 'ambiguous' }
   const [resultId] = matches
-  return resultId ? { status: 'matched', resultId } : { status: 'not_found' }
+  if (resultId) return { status: 'matched', resultId }
+  return { status: 'not_found' }
 }

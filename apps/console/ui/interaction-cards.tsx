@@ -45,7 +45,10 @@ export function InteractionCards({
         adding={adding}
         issue={issue}
         cover={cover}
-        select={(index) => select(index, index === sequence.length ? 'trigger' : undefined)}
+        select={(index) => {
+          if (index === sequence.length) return select(index, 'trigger')
+          select(index)
+        }}
         addAction={(source) => select(source, 'action')}
         addTrigger={() => select(sequence.length, 'trigger')}
         remove={(from) => {
@@ -66,18 +69,22 @@ export function InteractionCards({
         select={select}
         autoFocus
       >
-        {adding || addingTrigger ? (
-          <button type="button" className="button" onClick={() => select(addingTrigger ? selected - 1 : selected)}>
+        {(adding || addingTrigger) && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              if (addingTrigger) return select(selected - 1)
+              select(selected)
+            }}
+          >
             Cancel
           </button>
-        ) : (
-          first &&
-          issue &&
-          issue !== missingAction && (
-            <div className="wait" role="status">
-              {issue}
-            </div>
-          )
+        )}
+        {!adding && !addingTrigger && first && issue && issue !== missingAction && (
+          <div className="wait" role="status">
+            {issue}
+          </div>
         )}
         {first?.kind === 'trigger' && <ConflictNotice items={items} tenant={tenant} id={id} trigger={first} />}
       </StepInspector>
