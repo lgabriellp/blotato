@@ -3,8 +3,8 @@ import { InputError, type SandboxMessage, type TestConversation, validateConfig 
 import type { InstagramEvent } from '@blotato/instagram'
 import { type Generated, sql } from 'kysely'
 import type { Audit, Database, Transaction } from './database.ts'
-import { readConfig } from './legacy.ts'
 import { publish } from './queue.ts'
+import type { RuntimeTables } from './runtime.ts'
 import { atomic } from './transaction.ts'
 
 export const sandboxTenant = '48607c3d-4979-4d99-950c-dc6f4682b4ca'
@@ -14,6 +14,7 @@ export type SandboxSession = Audit &
 export type SandboxEvent = Audit &
   Pick<SandboxMessage, 'session_id' | 'step_index' | 'event_id' | 'type'> & {
     queued: Generated<boolean>
+    outcome: RuntimeTables['interactions']['outcome']
     message_hash: string | null
   }
 
@@ -37,7 +38,7 @@ function findSourceDraft(db: Database, message: SandboxMessage, trx?: Transactio
 // A retry can refer to any earlier attempt. Only a new message depends on the latest outcome.
 function previousAttempt(db: Database, { session_id, event_id }: SandboxMessage, trx?: Transaction) {
   return (trx ?? db)
-    .selectFrom('sandbox_results as e')
+    .selectFrom('sandbox_events as e')
     .innerJoin('sandbox_sessions as s', 's.id', 'e.session_id')
     .select(['s.tenant_id', 's.automation_id', 's.revision', 's.username', 'e.event_id', 'e.message_hash', 'e.outcome'])
     .where('e.session_id', '=', session_id)
@@ -104,7 +105,7 @@ export function prepareTest(db: Database, message: SandboxMessage) {
     await lockSession(db, session_id, trx)
     const source = await findSourceDraft(db, message, trx)
     if (!source) throw new InputError('This version has changed. Reopen the automation to test it.')
-    const config = validateConfig(readConfig(source.draft_config))
+    const config = validateConfig(source.draft_config)
     if (config.steps[step_index]?.type !== type) throw new InputError('Check the next step and try again.')
     const hash = createHash('sha256')
       .update(JSON.stringify([event_id, step_index, type, message.text]))
@@ -173,13 +174,17 @@ export function enqueueTest(db: Database, events: InstagramEvent[]) {
   })
 }
 
-export async function testResult(db: Database, message: SandboxMessage) {
-  const event = await db
-    .selectFrom('sandbox_results')
+function sandboxEventOutcome(db: Database, message: SandboxMessage) {
+  return db
+    .selectFrom('sandbox_events')
     .select('outcome')
     .where('event_id', '=', message.event_id)
     .where('session_id', '=', message.session_id)
     .executeTakeFirstOrThrow()
+}
+
+export async function testResult(db: Database, message: SandboxMessage) {
+  const event = await sandboxEventOutcome(db, message)
   if (!event.outcome || event.outcome === 'deferred') return
   const run = await sessionConversation(db, message.session_id)
   if (!run) {
@@ -210,7 +215,7 @@ export async function testHistory(db: Database, tenant: string, session?: string
         select s.created_at as at, s.type, s.step_index as step, a.draft_config->'steps'->s.step_index as rule, null::text as reply,
           case when s.outcome is not null then s.outcome
             when s.queued then 'queued' else 'requested' end as status
-        from sandbox_results s where s.session_id=r.session_id
+        from sandbox_events s where s.session_id=r.session_id
         union all
         select d.created_at, e.steps->d.step_index->>'type', d.step_index, null::jsonb, e.steps->d.step_index->>'text', d.status
         from actions d where d.tenant_id=e.tenant_id and d.conversation_id=e.id

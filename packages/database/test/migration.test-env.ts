@@ -1,42 +1,36 @@
 import { defaults, type Step } from '@blotato/contracts'
 import type { InstagramEvent } from '@blotato/instagram'
-import { random } from '@blotato/testing/random'
+import { type EventId, random } from '@blotato/testing/random'
+import { sql } from 'kysely'
 import { onTestFinished } from 'vitest'
-import { migratePostgres as migrateBase } from '#base-migration'
+import { smokeSession as deployedSession } from '#base-migration'
+import type { Database } from '../src/database.ts'
 import { actions, deadLetters, migrationSession, seedProfile } from '../src/fixtures.ts'
-import { migrateBeforeConversations, migratePostgres } from '../src/migrate.ts'
+import { migrate } from '../src/migrate.ts'
+import { up as installBaseline } from '../src/migrations/001_baseline.ts'
 import { read } from '../src/queue.ts'
 import { receiveEvent } from '../src/runtime.ts'
 
-type LegacyJob = {
-  tenant_id: string
-  execution_id: string
-  step_index: number
-}
+type Job = { tenant_id: string; conversation_id: string; step_index: number }
 
 export class TestEnv {
-  private session!: ReturnType<typeof migrationSession>
+  private db!: Database
   private error: unknown
   setupDatabase() {
-    this.session = migrationSession()
-    onTestFinished(() => this.session.pglite.close())
+    this.db = migrationSession().db
+    onTestFinished(() => this.db.destroy())
   }
   async setupDeployedDatabase() {
-    this.setupDatabase()
-    await this.session.query('create role api; create role console; create role worker')
-    await migrateBase(this.session.query, true)
+    this.db = (await deployedSession()).db
+    onTestFinished(() => this.db.destroy())
   }
-  async setupPreviousSchema() {
+  async setupUnversionedDatabase() {
     this.setupDatabase()
-    await this.session.pglite.transaction(migrateBeforeConversations)
+    await installBaseline(this.db)
   }
-  async migrateWithFailure({ statement }: { statement: string }) {
-    const { query } = this.session
+  async tryMigration({ runtimeRoles = false } = {}) {
     try {
-      await migratePostgres((sql) => {
-        if (sql.includes(statement)) return query('select 1/0')
-        return query(sql)
-      })
+      await this.migrate({ runtimeRoles })
     } catch (error) {
       this.error = error
     }
@@ -46,22 +40,23 @@ export class TestEnv {
   }
   async getTables() {
     return (
-      await this.session.pglite.query(
-        "select to_regclass('public.tenants') as tenants, to_regclass('pgmq.meta') as queues",
-      )
+      await sql`select to_regclass('public.tenants') as tenants, to_regclass('pgmq.meta') as queues,
+       to_regclass('public.kysely_migration') as migrations`.execute(this.db)
     ).rows
   }
+  async getVersions() {
+    return (await sql<{ name: string }>`select name from kysely_migration order by name`.execute(this.db)).rows.map(
+      (row) => row.name,
+    )
+  }
   migrate({ runtimeRoles = false } = {}) {
-    return migratePostgres(this.session.query, runtimeRoles)
+    return migrate(this.db, runtimeRoles)
   }
   async insertProfile({ tenantId, handle }: { tenantId: string; handle: string }) {
-    await this.session.pglite.query("insert into tenants(tenant_id,name,handle) values ($1,'North',$2)", [
-      tenantId,
-      handle,
-    ])
+    await this.db.insertInto('tenants').values({ tenant_id: tenantId, name: 'North', handle }).execute()
   }
   async getProfiles() {
-    return (await this.session.pglite.query('select tenant_id, test from tenants order by test, tenant_id')).rows
+    return this.db.selectFrom('tenants').select(['tenant_id', 'test']).orderBy('test').orderBy('tenant_id').execute()
   }
   async setupAutomation({
     tenantId,
@@ -76,42 +71,53 @@ export class TestEnv {
     draftLimit: number | null
     activeLimit: number | null
   }) {
-    await seedProfile(this.session.db, tenantId, accountId, false)
+    await seedProfile(this.db, tenantId, accountId, false)
     const automationId = random.id()
-    const { name, cover, replyDays } = defaults
-    const config = { name, cover, replyDays, steps }
-    await this.session.pglite.query(
-      `insert into automations (tenant_id,id,draft_config,active_config,revision,active_revision,enabled_at)
-       values ($1,$2,$3,$4,2,1,now())`,
-      [
-        tenantId,
-        automationId,
-        JSON.stringify({ ...config, maxStarts: draftLimit }),
-        JSON.stringify({ ...config, maxStarts: activeLimit }),
-      ],
-    )
+    const config = { ...defaults, name: random.text(), steps }
+    await this.db
+      .insertInto('automations')
+      .values({
+        tenant_id: tenantId,
+        id: automationId,
+        revision: 2,
+        active_revision: 1,
+        enabled_at: new Date().toISOString(),
+        draft_config: { ...config, maxConversationsPerPerson: draftLimit },
+        active_config: { ...config, maxConversationsPerPerson: activeLimit },
+      })
+      .execute()
     return automationId
   }
   async getAutomation({ automationId }: { automationId: string }) {
-    return this.session.db
-      .selectFrom('automations')
-      .selectAll()
-      .where('id', '=', automationId)
-      .executeTakeFirstOrThrow()
+    return this.db.selectFrom('automations').selectAll().where('id', '=', automationId).executeTakeFirstOrThrow()
   }
   async insertInteraction({
     tenantId,
     event,
     deniedReason,
+    conversationId,
+    step,
   }: {
     tenantId: string
     event: InstagramEvent
-    deniedReason?: 'start_limit'
+    deniedReason?: 'conversation_limit'
+    conversationId?: string
+    step?: number
   }) {
-    await this.session.pglite.query(
-      'insert into interactions (tenant_id,event_type,event_id,contact_id,denied_reason) values ($1,$2,$3,$4,$5)',
-      [tenantId, event.type, event.eventId, event.contactId, deniedReason ?? null],
-    )
+    await this.db
+      .insertInto('interactions')
+      .values({
+        tenant_id: tenantId,
+        event_type: event.type,
+        event_id: event.eventId,
+        contact_id: event.contactId,
+        occurred_at: null,
+        denied_reason: deniedReason,
+        conversation_id: conversationId,
+        step_index: step,
+        outcome: (deniedReason && 'denied') || (conversationId && 'deferred') || null,
+      })
+      .execute()
   }
   async insertConversation({
     tenantId,
@@ -128,14 +134,17 @@ export class TestEnv {
   }) {
     await this.insertInteraction({ tenantId, event })
     const conversationId = random.id()
-    await this.session.pglite.query(
-      `insert into executions (tenant_id,id,automation_id,automation_revision,event_type,event_id,contact_id,steps,
+    await sql`insert into conversations (tenant_id,id,automation_id,automation_revision,event_type,event_id,contact_id,steps,
         step_index,status,expires_at,finished_at)
-       select tenant_id,$3,id,active_revision,$4,$5,$6,active_config->'steps',$7,$8,
-        case when $8='waiting' then now()+interval '1 day' end,case when $8='failed' then now() end
-       from automations where tenant_id=$1 and id=$2`,
-      [tenantId, automationId, conversationId, event.type, event.eventId, event.contactId, step, status],
-    )
+       select tenant_id,${conversationId},id,active_revision,${event.type},${event.eventId},${event.contactId},active_config->'steps',${step},${status},
+        case when ${status}::text='waiting' then now()+interval '1 day' end,case when ${status}::text='failed' then now() end
+       from automations where tenant_id=${tenantId} and id=${automationId}`.execute(this.db)
+    await this.db
+      .updateTable('interactions')
+      .set({ outcome: 'matched', conversation_id: conversationId, step_index: 0 })
+      .where('tenant_id', '=', tenantId)
+      .where('event_id', '=', event.eventId)
+      .execute()
     return conversationId
   }
   async insertAction({
@@ -144,51 +153,93 @@ export class TestEnv {
     attempts,
     receipt,
   }: {
-    job: LegacyJob
+    job: Job
     status: 'pending' | 'failed' | 'accepted'
     attempts: number
     receipt?: string
   }) {
-    await this.session.pglite.query(
-      'insert into actions (tenant_id,execution_id,step_index,status,attempts,result_id) values ($1,$2,$3,$4,$5,$6)',
-      [job.tenant_id, job.execution_id, job.step_index, status, attempts, receipt ?? null],
-    )
+    await this.db
+      .insertInto('actions')
+      .values({ ...job, status, attempts, result_id: receipt ?? null })
+      .execute()
   }
-  async insertDeadLetter({ job, attempts }: { job: LegacyJob; attempts: number }) {
-    await this.session.pglite.query(
-      "insert into dead_letters (tenant_id,execution_id,step_index,attempts,reason) values ($1,$2,$3,$4,'permanent')",
-      [job.tenant_id, job.execution_id, job.step_index, attempts],
-    )
+  async insertDeadLetter({ job, attempts }: { job: Job; attempts: number }) {
+    await this.db
+      .insertInto('dead_letters')
+      .values({ ...job, attempts, reason: 'transient_retries_exhausted' })
+      .execute()
   }
   async enqueue({ queue, message, delay = 0 }: { queue: 'inbox' | 'outbox'; message: object; delay?: number }) {
-    await this.session.pglite.query('select pgmq.send($1::text,$2::jsonb,$3::integer)', [
-      queue,
-      JSON.stringify(message),
-      delay,
-    ])
+    await sql`select pgmq.send(${queue}::text,${JSON.stringify(message)}::jsonb,${delay}::integer)`.execute(this.db)
   }
   async getJobs({ queue }: { queue: 'inbox' | 'outbox' }) {
     return (
-      await this.session.pglite.query<{ message: object }>(
-        `select msg_id,read_ct,vt,message from pgmq.q_${queue} order by msg_id`,
-      )
+      await sql`select msg_id,read_ct,vt,message from pgmq.${sql.id(`q_${queue}`)} order by msg_id`.execute(this.db)
     ).rows
   }
+  async setupSandboxEvent({
+    sessionId,
+    sandboxTenant,
+    eventId,
+    tenantId,
+    automationId,
+  }: {
+    sessionId: string
+    sandboxTenant: string
+    eventId: EventId
+    tenantId: string
+    automationId: string
+  }) {
+    await this.db
+      .insertInto('sandbox_sessions')
+      .values({
+        tenant_id: tenantId,
+        id: sessionId,
+        automation_id: automationId,
+        username: random.username(),
+        revision: 1,
+      })
+      .execute()
+    await this.db
+      .insertInto('sandbox_events')
+      .values({ event_id: eventId, session_id: sessionId, step_index: 0, type: 'dm.received', message_hash: null })
+      .execute()
+    await this.db
+      .insertInto('interactions')
+      .values({
+        tenant_id: sandboxTenant,
+        event_id: eventId,
+        event_type: 'dm.received',
+        contact_id: sessionId,
+        occurred_at: null,
+        outcome: 'unmatched',
+      })
+      .execute()
+  }
+  async getSandboxViewPresence() {
+    const { rows } = await sql<{
+      present: boolean
+    }>`select to_regclass('public.sandbox_results') is not null as present`.execute(this.db)
+    return rows[0].present
+  }
+  getSandboxEvent({ eventId }: { eventId: EventId }) {
+    return this.db.selectFrom('sandbox_events').selectAll().where('event_id', '=', eventId).executeTakeFirstOrThrow()
+  }
   async processQueuedDm() {
-    const { message } = await read(this.session.db, 'inbox')
-    await receiveEvent(this.session.db, message.event, message)
+    const { message } = await read(this.db, 'inbox')
+    await receiveEvent(this.db, message.event, message)
   }
   async getInteraction({ event }: { event: InstagramEvent }) {
-    return this.session.db
+    return this.db
       .selectFrom('interactions')
       .selectAll()
       .where('event_id', '=', event.eventId)
       .executeTakeFirstOrThrow()
   }
   getActions({ tenantId }: { tenantId: string }) {
-    return actions(this.session.db, tenantId)
+    return actions(this.db, tenantId)
   }
   getDeadLetters({ tenantId }: { tenantId: string }) {
-    return deadLetters(this.session.db, tenantId)
+    return deadLetters(this.db, tenantId)
   }
 }

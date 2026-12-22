@@ -84,12 +84,11 @@ export function conflicts(
     const versions = [{ config: item.draft_config, enabled: item.active_revision === item.revision }]
     if (item.active_config && item.active_revision !== item.revision)
       versions.unshift({ config: item.active_config, enabled: true })
-    return versions.flatMap(({ config, enabled }) =>
-      (config.repair ?? [config.steps]).flatMap(([first]) => {
-        if (first?.kind !== 'trigger' || !overlaps(first, trigger, input)) return []
-        return [{ name: config.name, keyword: triggerLabel(first), enabled }]
-      }),
-    )
+    return versions.flatMap(({ config, enabled }) => {
+      const [first] = config.steps
+      if (first?.kind !== 'trigger' || !overlaps(first, trigger, input)) return []
+      return [{ name: config.name, keyword: triggerLabel(first), enabled }]
+    })
   })
 }
 

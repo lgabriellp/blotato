@@ -78,7 +78,7 @@ object properties for keyed choices. Biome and GritQL reject dynamic imports,
 CommonJS, ternaries, `else` clauses and `switch` statements during `pnpm test`.
 
 Define React components at module scope. Pass optional data or a visibility
-prop to the child, as in `<RepairPanel paths={repair} onSelect={selectPath} />`.
+prop to the child, as in `<CurrentTest test={test} />`.
 Return `null` inside the child when the data is absent. Keep hooks above that
 return. Biome flags both `ready && <Panel />` and `if (ready) return <Panel />`.
 The same rule covers HTML and SVG elements rendered with `&&` or `||`.
@@ -112,7 +112,9 @@ and administrative queries in [`admin.ts`](packages/database/src/admin.ts).
 Reuse an existing repository method when multiple callers need the same query.
 
 Keep each Kysely execution in a named function, with at most one direct
-execution per function. Inside `atomic()` call these functions with the same
+execution per function. Return `executeTakeFirstOrThrow()` directly from a
+named query function or method. Await that function in the caller to process
+the row. Inside `atomic()` call these functions with the same
 transaction. Batch database lookups and writes outside loops and collection
 callbacks. For example, `enqueueEvents` joins a webhook batch to live profiles
 and current conversations before calling `pgmq.send_batch` in input order.
@@ -222,8 +224,7 @@ card to make changes. Saving edits to an enabled automation keeps the previous
 sequence active until you enable the edits or turn the automation off.
 The editor shows the most recent activation date in your local time zone.
 Saving or approving edits preserves that date. Enabling a replacement or
-turning the workflow back on records a new date. An enabled workflow
-with no historical activation date uses the migration date.
+turning the workflow back on records a new date.
 
 Enabling a replacement affects new conversations only. Existing conversations
 finish on their original version. Disabling an automation cancels all
@@ -383,8 +384,10 @@ next action transactionally, just like a direct receipt.
 
 ### Database
 
-The [migrations](packages/database/src/migrate.ts) upgrade the local database in one
-transaction on first open. All eight application tables have `created_at` and `updated_at`.
+Kysely applies pending [numbered TypeScript migrations](packages/database/src/migrations)
+in order when PGlite opens or the PostgreSQL deployment starts. The baseline creates
+the conversation schema on a fresh install and verifies existing installations in place.
+All eight application tables have `created_at` and `updated_at`.
 The database preserves the creation time and stamps each update.
 
 | Table | Stored information |
@@ -395,7 +398,7 @@ The database preserves the creation time and stamps each update.
 | `interactions` | `tenant_id`, `event_type`, `event_id`, `contact_id`, source timestamp, `outcome`, optional `conversation_id`, evaluated `step_index` and `denied_reason` when blocked. |
 | `actions` | One delivery per conversation and action step. `attempted_at` records the first attempt and `retried_at` the latest retry. Only an accepted delivery has a `result_id`. |
 | `sandbox_sessions` | Source profile, saved automation revision and test username. A test can exist before any message matches. |
-| `sandbox_events` | One attempt per test message with the session, event type, step and queue status. The `sandbox_results` view reads its outcome from the corresponding interaction. |
+| `sandbox_events` | One attempt per test message with the session, event type, step, queue status and outcome. A trigger copies the outcome from the corresponding sandbox interaction. |
 | `dead_letters` | Exhausted action key, attempt count, failure reason and optional resolution timestamp. |
 
 Approval sets `approved_at` for the current revision. Editing clears it.
@@ -419,9 +422,7 @@ the profile.
 
 The editor, design system and API share Zod schemas in
 `packages/contracts/src/model.ts`. The API rechecks the stored workflow before
-approval and activation. Older linear workflows load as typed steps.
-For older branches, **Fix workflow** lets you select one path before saving.
-The other paths are omitted from the new revision.
+approval and activation.
 
 | Operation | Checks |
 | --- | --- |
@@ -503,10 +504,24 @@ Run just that test with `pnpm --dir apps/console exec vitest run test/smoke.test
 
 ### Pull request upgrades
 
-Each PR must work on an installation of its target branch. Keep released
-migrations intact and add a migration for each change to stored data or queued
-messages. Include a regression test that seeds the previous format and verifies
-the new code can use it. Preserve pending work and delivery receipts across retries.
+Each PR must work on an installation of its target branch. For each database
+change, add the next numbered TypeScript file in
+[`src/migrations/`](packages/database/src/migrations) and register it in
+[`migrate.ts`](packages/database/src/migrate.ts). Leave released migrations
+unchanged. Use Kysely's Schema API for tables, columns, constraints and
+indexes, and the query builder for backfills. Keep PostgreSQL-specific
+operations such as triggers, locks and PGMQ setup in SQL.
+Any new database view needs an explicit design decision.
+
+Follow **expand–contract** for schema, stored data and queue formats.
+
+1. **Expand** before deployment. Add the columns or tables the new Workers
+   need and backfill existing data as needed. Test both versions against
+   the expanded schema. As readers and writers switch over, preserve pending
+   work, retry timing and delivery receipts.
+2. **Contract** in a later migration. Drop unused columns, tables, constraints
+   or message fields once the new Workers are live, older versions have
+   retired, old messages have been handled and the rollback window has closed.
 
 Run `pnpm --dir packages/database test:upgrade origin/main` with the latest
 target revision available locally. For a stacked PR, substitute its base branch.

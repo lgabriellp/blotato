@@ -2,18 +2,19 @@ import { InputError, type Step } from '@blotato/contracts'
 import {
   defineSteps,
   dm,
+  pricingConfig as draft_config,
   emailRequest,
   incoming,
-  legacy,
   link,
   pricingEvents,
+  pricingKeyword,
   reply,
   trigger,
   wait,
 } from '@blotato/testing/pricing'
 import { random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
-import { activation, draft_config, TestEnv } from './console.test-env.ts'
+import { activation, TestEnv } from './console.test-env.ts'
 
 const pricingFlow = defineSteps({
   receiveComment: trigger,
@@ -30,31 +31,6 @@ const variants: [string, Step[]][] = [
   ['private then public reply', [trigger, dm, reply]],
   ['incoming DM', [incoming, dm, link]],
 ]
-
-test('preserves automation state and comment and DM deduplication across the event_id upgrade', async () => {
-  const env = new TestEnv()
-  await env.setupTenant()
-
-  const events = pricingEvents()
-  const { event, message } = events
-  await env.upgradeEventIds(events)
-
-  expect(env.getEnabledAt()).toEqual(expect.any(String))
-  expect(env.getUpgradedAutomations()).toMatchObject([
-    { tenant_id: env.getTenantId(), enabled_at: env.getEnabledAt(), draft_config },
-  ])
-  expect(env.getUpgradedInteractions()).toEqual([
-    { event_type: event.type, event_id: event.eventId },
-    { event_type: message.type, event_id: event.eventId },
-  ])
-  expect(env.getDuplicateComment()).toEqual([])
-  expect(env.getRecipient()).toEqual({ comment_id: event.eventId })
-  expect(env.getResumedStep()).toEqual(dm)
-  expect(env.getDuplicateMessage()).toEqual([])
-  expect(env.getReply()).toMatchObject([
-    { id: env.getRun().id, event_id: event.eventId, step_index: pricingFlow.stepNames.sendLinkDm },
-  ])
-})
 
 test('prevents profile deletion from removing automations', async () => {
   const env = new TestEnv()
@@ -85,7 +61,8 @@ test('requires a completed simulation and approval before enabling each revision
   const { revision } = env.getAutomation({ id })
   expect(env.getAutomation({ id })).toMatchObject({ archived_at: null, enabled_at: null, approved_at: null })
   const enable = { type: 'toggle', id, revision, enabled: true }
-  const approve = { type: 'approve', id, revision, input: 'Pricing', emails: [random.email()] }
+  const run = { input: 'Pricing', replies: [random.email()] }
+  const approve = { type: 'approve', id, revision, runs: [run] }
   const other = await env.createProfile()
   await env.tryChange({ change: { ...enable, tenant_id: other.tenant_id } })
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('Automation no longer exists') })
@@ -93,13 +70,13 @@ test('requires a completed simulation and approval before enabling each revision
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('Approve') })
   for (const invalid of [
     { input: random.text() },
-    { emails: [random.invalidEmail()] },
-    { emails: [random.email(), random.email()] },
+    { replies: [random.invalidEmail()] },
+    { replies: [random.email(), random.email()] },
   ]) {
-    await env.tryChange({ change: { ...approve, ...invalid } })
+    await env.tryChange({ change: { ...approve, runs: [{ ...run, ...invalid }] } })
     expect(env.getError()).toMatchObject({ message: expect.stringContaining('test conversation') })
   }
-  await env.tryChange({ change: { ...approve, runs: [approve, approve] } })
+  await env.tryChange({ change: { ...approve, runs: [run, run] } })
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('one test conversation') })
   await env.applyChange({ change: approve })
   expect(env.getAutomation({ id })).toMatchObject({ approved_at: expect.any(String), enabled_at: null })
@@ -123,7 +100,7 @@ test('requires a completed simulation and approval before enabling each revision
   const replace = { ...enable, revision: 2 }
   await env.tryChange({ change: replace })
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('Approve') })
-  await env.applyChange({ change: { ...approve, revision: 2, input: keyword, emails: undefined } })
+  await env.applyChange({ change: { ...approve, revision: 2, runs: [{ input: keyword, replies: [] }] } })
   expect(env.getAutomation({ id }).enabled_at).toBe(activation)
   await env.applyChange({ change: replace })
   const replacement = env.getAutomation({ id })
@@ -177,7 +154,7 @@ test('competing edits preserve the enabled sequence and reject the stale writer'
 
   const { id } = await env.setupAutomation({
     steps: publicFlow.steps,
-    approval: { input: legacy.keyword, replies: [] },
+    approval: { input: pricingKeyword, replies: [] },
   })
   const edit = (revision: number) => ({
     id,
@@ -202,15 +179,13 @@ test('competing edits preserve the enabled sequence and reject the stale writer'
   expect(env.getMatches()).toEqual([{ name: draft_config.name, keyword: trigger.keyword, enabled: true }])
 })
 
-test('rejects duplicate handles and unsafe links', async () => {
+test('rejects duplicate handles regardless of case', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
   const handle = `@${env.getProfile().handle.toUpperCase()}`
   await env.tryPayload({ payload: { type: 'tenant', name: 'Other', handle } })
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('already has a profile') })
-  env.tryReadConfig({ config: { ...legacy, link: 'javascript:alert(1)' } })
-  expect(env.getError()).toMatchObject({ message: expect.stringContaining('link') })
 })
 
 test('simulation ignores a missed keyword, waits on an invalid email and returns the link for a valid email', async () => {
@@ -236,25 +211,6 @@ test('simulation ignores a missed keyword, waits on an invalid email and returns
   })
 })
 
-test('saving typed steps for a legacy automation keeps its active version and clears approval', async () => {
-  const env = new TestEnv()
-  await env.setupTenant()
-
-  const id = random.id()
-  await env.setupStoredAutomation({ id, revision: 1, draft: legacy, active: legacy, approvedAt: activation })
-  const saved = await env.getStoredAutomation({ id })
-  expect(await env.getStoredAutomation({ id })).toMatchObject({ enabled_at: activation })
-  expect(await env.getStoredAutomation({ id }).then((row) => row.draft_config)).toEqual(draft_config)
-  await env.applyChange({ change: { type: 'automation', id, revision: 1, draft_config: saved.draft_config } })
-  expect(await env.getStoredRow({ id })).toMatchObject({
-    tenant_id: env.getProfile().tenant_id,
-    id,
-    enabled_at: new Date(activation),
-    draft_config,
-    active_config: legacy,
-    approved_at: null,
-  })
-})
 for (const [name, steps] of variants) {
   test(`runs ${name} without requiring an email`, async () => {
     const env = new TestEnv()
@@ -300,7 +256,7 @@ test('DM rules filter simulation inputs and require matching follow-up replies f
   const saved = await env.applyChange({ change: { type: 'automation', draft_config: { ...draft_config, steps } } })
   env.checkConflicts({ items: saved.automations, rule: incoming })
   expect(env.getMatches()).toEqual([])
-  const input = legacy.keyword
+  const input = pricingKeyword
   env.simulate({ steps, input, replies: [message, random.text()] })
   expect(env.getSimulation()).toEqual({
     stage: 'waiting',
@@ -327,92 +283,7 @@ test('DM rules filter simulation inputs and require matching follow-up replies f
   expect(env.getAutomation({ id }).approved_at).toEqual(expect.any(String))
 })
 
-test('converts legacy linear graphs, including their active versions, to flat typed steps', async () => {
-  const env = new TestEnv()
-  await env.setupTenant()
-
-  const oldTrigger = { event: 'comment.received' as const, keyword: legacy.keyword }
-  const fixed = {
-    name: 'Pricing',
-    cover: 1,
-    nodes: {
-      trigger: oldTrigger,
-      send_comment: { after: 'trigger', text: legacy.reply },
-      send_dm: { after: 'send_comment', text: legacy.prompt },
-      wait_email: { after: 'send_dm' },
-      send_link: { after: 'wait_email', text: legacy.followUp, link: legacy.link },
-    },
-  }
-  const graph = {
-    name: 'Pricing',
-    cover: 1,
-    flows: [
-      {
-        trigger: oldTrigger,
-        actions: [
-          { id: 'a', after: 'trigger', type: 'send_comment' as const, text: reply.text },
-          { id: 'b', after: 'a', type: 'send_dm' as const, text: dm.text, reply: { id: 'r', containsEmail: true } },
-          { id: 'c', after: 'r', type: 'send_dm' as const, text: link.text },
-        ],
-      },
-    ],
-  }
-
-  const id = random.id()
-  await env.setupStoredAutomation({ id, revision: 2, draft: graph, active: fixed, approvedAt: null })
-  const converted = {
-    name: legacy.name,
-    cover: 1,
-    maxConversationsPerPerson: null,
-    replyDays: 7,
-    steps: pricingFlow.steps,
-  }
-  expect(await env.getStoredAutomation({ id }).then((row) => row.draft_config)).toEqual(converted)
-  expect(await env.getStoredAutomation({ id }).then((row) => row.active_config)).toEqual(converted)
-  const saved = await env.applyChange({ change: { type: 'automation', draft_config: graph } })
-  expect(env.getAutomation({ id: saved.automationId! }).draft_config).toEqual(converted)
-})
-
-test('preserves older branches for repair and blocks implicit approval or activation', async () => {
-  const env = new TestEnv()
-  await env.setupTenant()
-
-  const start = { event: 'comment.received' as const, keyword: legacy.keyword }
-  const publicReply = { id: 'a', after: 'trigger', type: 'send_comment' as const, text: reply.text }
-  const prompt = { id: 'b', after: 'trigger', type: 'send_dm' as const, text: dm.text }
-  for (const flows of [
-    [{ trigger: start, actions: [publicReply, prompt] }],
-    [
-      { trigger: start, actions: [publicReply] },
-      { trigger: start, actions: [prompt] },
-    ],
-  ]) {
-    const old = { name: 'Pricing', cover: 1, flows }
-
-    await env.tryChange({ change: { type: 'automation', draft_config: old } })
-    expect(env.getError()).toBeInstanceOf(InputError)
-    const key = { id: random.id(), revision: 1 }
-    await env.setupStoredAutomation({ ...key, draft: old, active: old, approvedAt: activation })
-    await env.applyChange({ change: { ...key, type: 'toggle', enabled: false } })
-    expect(env.getAutomation(key).draft_config.repair).toEqual([
-      [trigger, reply],
-      [trigger, dm],
-    ])
-    const steps = env.getAutomation(key).draft_config.repair![1]
-    await env.tryChange({ change: { ...key, type: 'approve', input: legacy.keyword } })
-    expect(env.getError()).toBeInstanceOf(InputError)
-    await env.tryChange({ change: { ...key, type: 'toggle', enabled: true } })
-    expect(env.getError()).toBeInstanceOf(InputError)
-    await env.applyChange({ change: { ...key, type: 'automation', draft_config: { ...draft_config, steps } } })
-    expect(env.getAutomation(key)).toMatchObject({
-      revision: 2,
-      approved_at: null,
-      draft_config: { steps: [trigger, dm] },
-    })
-  }
-})
-
-test('rejects invalid ordering, mixed step shapes, incompatible tasks and legacy connections', async () => {
+test('rejects invalid ordering, mixed step shapes and incompatible tasks', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -440,13 +311,6 @@ test('rejects invalid ordering, mixed step shapes, incompatible tasks and legacy
     await env.tryChange({ change: { type: 'automation', draft_config: { ...draft_config, steps } } })
     expect(env.getError(), JSON.stringify(steps)).toBeInstanceOf(InputError)
   }
-  const action = { type: 'send_dm', id: 'a', after: 'trigger', text: 'Hi' }
-  for (const actions of [[action, action], [{ ...action, after: 'a' }], [{ ...action, after: 'missing' }]]) {
-    const nodes = { trigger: { event: 'message.received' }, actions }
-
-    await env.tryChange({ change: { type: 'automation', draft_config: { name: 'Old', cover: 1, nodes } } })
-    expect(env.getError(), JSON.stringify(nodes)).toBeInstanceOf(InputError)
-  }
 })
 
 test('rejects malformed API payloads without changing a saved workflow', async () => {
@@ -460,7 +324,7 @@ test('rejects malformed API payloads without changing a saved workflow', async (
     {},
     { ...key, type: 'toggle', enabled: 'false' },
     { ...key, type: 'removeAutomation', revision: undefined },
-    { ...key, type: 'approve', runs: [{ input: legacy.keyword, replies: random.email() }] },
+    { ...key, type: 'approve', runs: [{ input: pricingKeyword, replies: random.email() }] },
     { ...key, type: 'automation', draft_config: { ...draft_config, steps: [trigger, null] } },
     {
       ...key,
@@ -489,8 +353,8 @@ test('requires actions on the entry trigger and every DM reply before saving, ap
     await env.tryChange({ change: { ...create, ...key } })
     expect(env.getError()).toMatchObject(error)
     const stored = { id: random.id(), revision: 1 }
-    await env.setupStoredAutomation({ ...stored, draft, active: null, approvedAt: activation })
-    await env.tryChange({ change: { ...stored, type: 'approve', input: legacy.keyword } })
+    await env.setupStoredAutomation({ id: stored.id, draft, approvedAt: activation })
+    await env.tryChange({ change: { ...stored, type: 'approve', runs: [{ input: pricingKeyword, replies: [] }] } })
     expect(env.getError()).toMatchObject(error)
     await env.tryChange({ change: { ...stored, type: 'toggle', enabled: true } })
     expect(env.getError()).toMatchObject(error)
@@ -744,7 +608,7 @@ test('a conversation counts once across retries, cancellations and revisions unt
         draft_config: { ...draft_config, steps, maxConversationsPerPerson },
       },
     })
-    await env.applyChange({ change: { ...key, revision, type: 'approve', input: event.text } })
+    await env.applyChange({ change: { ...key, revision, type: 'approve', runs: [{ input: event.text, replies: [] }] } })
     await env.applyChange({ change: { ...key, revision, type: 'toggle', enabled: true } })
     await env.receiveComment({ comment: { ...event, eventId: random.eventId() } })
     expect(env.getReceived()).toHaveLength(count)
@@ -877,7 +741,7 @@ test('only confirmed transient failures retry, at most three times on the same a
   const env = new TestEnv()
   await env.setupTenant()
   const { steps, stepNames } = publicFlow
-  await env.setupAutomation({ steps, approval: { input: legacy.keyword, replies: [] } })
+  await env.setupAutomation({ steps, approval: { input: pricingKeyword, replies: [] } })
   for (const [error, attempts, status] of [
     ['transient', 4, 'failed'],
     ['permanent', 1, 'failed'],
@@ -1022,12 +886,13 @@ test('schema enforces ownership, a single wait, lifecycle constraints and delive
     'conversations',
     'dead_letters',
     'interactions',
+    'kysely_migration',
+    'kysely_migration_lock',
     'sandbox_events',
-    'sandbox_results',
     'sandbox_sessions',
     'tenants',
   ])
-  expect(env.getAuditColumns()).toEqual(Array(9).fill(expect.arrayContaining(['created_at', 'updated_at'])))
+  expect(env.getAuditColumns()).toEqual(Array(8).fill(expect.arrayContaining(['created_at', 'updated_at'])))
   expect(env.getObsoleteColumns()).toEqual([])
   expect(env.getIndexes()).toEqual(
     expect.arrayContaining(['one_active_conversation', 'conversation_expiration', 'active_automation_conversations']),
@@ -1059,44 +924,6 @@ test('expiration closes in-flight work without guessing delivery or accepting la
   expect(env.getResult()).toBeUndefined()
   await env.claimDelivery({ run })
   expect(env.getClaim()).toBeUndefined()
-})
-
-test('upgrades boolean flags, active drafts and legacy waits without replaying deliveries', async () => {
-  const env = new TestEnv()
-
-  await env.upgradeLegacyWaits({ ...pricingEvents(), prompt: pricingFlow.stepNames.askForEmailDm })
-
-  expect(env.getAutomations()).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        id: env.getLegacyAutomationId(),
-        active_config: draft_config,
-        enabled_at: activation,
-        approved_at: null,
-      }),
-      expect.objectContaining({
-        enabled_at: null,
-        approved_at: expect.any(String),
-        archived_at: null,
-        last_enabled_at: activation,
-      }),
-      expect.objectContaining({ enabled_at: null, archived_at: expect.any(String) }),
-    ]),
-  )
-  expect(env.getRaw()).toEqual([])
-  expect(env.getCancelledWaits()).toHaveLength(2)
-  expect(env.getMigratedStatuses()).toEqual(['running', 'cancelled'])
-  expect(env.getDuplicateClaim()).toBeUndefined()
-  expect(env.getUnverifiedReply()).toMatchObject({ message: expect.stringContaining('Missing legacy prompt receipt') })
-  expect(env.getVerifiedReply()).toMatchObject([
-    { id: env.getLegacyWait().id, step_index: pricingFlow.stepNames.sendLinkDm },
-  ])
-  expect(env.getLegacyReplay()).toEqual([])
-  expect(env.getCompetingStarts()).toEqual([])
-  expect(env.getFresh()).toMatchObject([{ steps: draft_config.steps }])
-  expect(env.getLegacyRemovalError()).toMatchObject({
-    message: expect.stringContaining('cannot be deleted'),
-  })
 })
 
 test('a delayed DM cannot answer a newer prompt or start an overlapping automation', async () => {
@@ -1190,7 +1017,7 @@ test('active revisions remain authoritative through edits, activation and archiv
   const run = await env.receiveComment({ comment: event })
   expect(env.getReceived()).toMatchObject([{ automation_revision: 1, steps, step_index: stepNames.publicReply }])
   const next = { ...key, revision: 2 }
-  await env.applyChange({ change: { ...next, type: 'approve', input: event.text } })
+  await env.applyChange({ change: { ...next, type: 'approve', runs: [{ input: event.text, replies: [] }] } })
   await env.applyChange({ change: { ...next, type: 'toggle', enabled: true } })
   await env.receiveComment({ comment: pricingEvents().event })
   expect(env.getReceived()).toMatchObject([{ automation_revision: 2, steps: draft.steps }])
@@ -1203,33 +1030,5 @@ test('active revisions remain authoritative through edits, activation and archiv
     active_revision: null,
     enabled_at: null,
     archived_at: expect.any(String),
-  })
-})
-
-test('a conflicting old account blocks the entire upgrade, then a verified mapping preserves DM history', async () => {
-  const env = new TestEnv()
-
-  const events = pricingEvents()
-  const { message } = events
-  await env.repairAccount(events)
-
-  expect(env.getConflict()).toMatchObject({ message: expect.stringContaining('conflicting Instagram account') })
-  expect(env.getOldAccount()).toEqual([{ account_id: message.accountId }])
-  expect(env.getRepairAccountReplay()).toEqual([])
-  expect(env.getResumedConversation()).toMatchObject({
-    automation_revision: 1,
-    event_type: 'dm.received',
-    step_index: directFlow.stepNames.answerDm,
-    contact_id: message.contactId,
-  })
-  expect(env.getMigratedActions()).toMatchObject({
-    status: 'pending',
-    attempted_at: null,
-    retried_at: new Date(activation),
-  })
-  expect(env.getRepairAccountClaim()).toMatchObject({
-    attempts: 3,
-    accountId: message.accountId,
-    attempted_at: null,
   })
 })

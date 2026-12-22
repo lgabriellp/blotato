@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#base-migration": "./src/migrate.ts"
+    "#base-migration": "./src/fixtures.ts"
   },
   "exports": {
     ".": "./src/database.ts",
@@ -12,14 +12,12 @@
     "./conversations": "./src/conversations.ts",
     "./fixtures": "./src/fixtures.ts",
     "./graph-fixture": "./src/graph-fixture.ts",
-    "./legacy": "./src/legacy.ts",
     "./local": "./src/local.ts",
     "./migrate": "./src/migrate.ts",
     "./postgres": "./src/postgres.ts",
     "./queue": "./src/queue.ts",
     "./runtime": "./src/runtime.ts",
-    "./sandbox": "./src/sandbox.ts",
-    "./schema": "./src/schema.ts"
+    "./sandbox": "./src/sandbox.ts"
   },
   "scripts": {
     "test": "vitest run",

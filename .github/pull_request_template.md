@@ -4,6 +4,8 @@
 
 Describe how existing data, saved settings and queued work survive the change.
 Include any deployment order or recovery steps. If nothing persisted changes, say so.
+For schema or message changes, identify the expand–contract phase and migration
+number. Explain how older Workers can roll back or why cleanup is now safe.
 
 ## Verification
 

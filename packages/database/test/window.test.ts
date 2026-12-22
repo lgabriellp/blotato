@@ -1,20 +1,18 @@
 import { InputError } from '@blotato/contracts'
-import { emailRequest, legacy, link } from '@blotato/testing/pricing'
+import { emailRequest, keywordAutomation, link, pricingConfig } from '@blotato/testing/pricing'
 import { random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { TestEnv } from './window.test-env.ts'
 
 describe('comment → request email by DM → send link within the configured reply window', () => {
   const { steps, stepNames } = emailRequest
-  const config = { name: legacy.name, cover: 1, steps }
+  const config = { name: pricingConfig.name, cover: 1, steps }
   const day = 86400000
 
-  test('WF-11 older workflows default to seven days and only valid edits replace them', async () => {
+  test('WF-11 new workflows default to seven days and only valid edits replace them', async () => {
     const env = new TestEnv()
     await env.setupTenant()
     const id = await env.saveAutomation({ config })
-    expect(await env.getAutomation({ id })).toMatchObject({ draft_config: { replyDays: 7 } })
-    await env.setupLegacyConfig({ id, config })
     expect(await env.getAutomation({ id })).toMatchObject({ draft_config: { replyDays: 7 } })
     for (const replyDays of [null, '', 0, -1, 1.5, '7', 366]) {
       await env.tryEdit({ id, revision: 1, config, replyDays })
@@ -27,12 +25,12 @@ describe('comment → request email by DM → send link within the configured re
   test('WF-11 existing waits and pending prompts keep their version’s deadline', async () => {
     const env = new TestEnv()
     await env.setupTenant()
-    const text = legacy.keyword
+    const { keyword: text, steps: workflow, approval } = keywordAutomation({ steps })
     const originalContact = random.contactId()
     const newContact = random.contactId()
     const id = await env.setupAutomation({
-      config: { ...config, replyDays: 7 },
-      approval: { input: text, replies: [random.email()] },
+      config: { ...config, steps: workflow, replyDays: 7 },
+      approval,
     })
     const first = await env.receiveComment({ contactId: originalContact, text })
     expect(env.getReceived()).toMatchObject([{ step_index: stepNames.askForEmailDm }])
@@ -51,8 +49,8 @@ describe('comment → request email by DM → send link within the configured re
     await env.setupAutomation({
       id,
       revision: 1,
-      config: { ...config, replyDays: 1 },
-      approval: { input: text, replies: [random.email()] },
+      config: { ...config, steps: workflow, replyDays: 1 },
+      approval,
     })
     expect(await env.getConversation({ id: original.id })).toEqual(original)
     await env.tryRewrite({ id: original.id, days: 1 })

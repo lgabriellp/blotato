@@ -302,7 +302,7 @@ describe('comment → request email, confirmation and billing email → send lin
     expect(await env.getLatestDmDelivery({ conversation })).toMatchObject({ status: 'sending' })
     await env.receiveEarlyEmailDm({ conversation, eventId })
     expect(env.getVisibleCount()).toBe(1)
-    expect(await env.getDmOutcome({ conversation, eventId })).toBe('deferred')
+    expect(await env.getDmInteraction({ conversation, eventId })).toMatchObject({ outcome: 'deferred' })
     await env.confirmDmDelivery({ claim: first })
     expect(await env.getConversation({ conversation })).toMatchObject({
       status: 'waiting',
@@ -327,6 +327,6 @@ describe('comment → request email, confirmation and billing email → send lin
     expect(env.getResult()).toEqual([])
     expect(await env.getConversation({ conversation })).toEqual(before)
     expect(await env.getDmDeliveries({ conversation })).toHaveLength(3)
-    expect(await env.getDmOutcome({ conversation, eventId })).toBe('ignored')
+    expect(await env.getDmInteraction({ conversation, eventId })).toMatchObject({ outcome: 'ignored' })
   })
 })

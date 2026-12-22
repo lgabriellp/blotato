@@ -617,6 +617,18 @@ pre i { font-style: normal; color: var(--honey) }
   </dl>
 </section>
 
+<section class="dark">
+  <header>07 / Decisions I made <span>Expand–contract</span></header>
+  <h2>Incremental migrations with Kysely</h2>
+  <p class="lead">I give each schema change the next numbered TypeScript migration. Kysely applies each migration once, in order.</p>
+  <dl>
+    <dt>Expand</dt>
+    <dd>Before deploying new Workers, add the columns or tables they need. Keep the existing schema usable while both versions run.</dd>
+    <dt>Contract</dt>
+    <dd>Once the new Workers are live and older versions have retired, drop unused columns, tables and constraints in a later migration.</dd>
+  </dl>
+</section>
+
 <section class="green">
   <header>07 / Decisions I made <span>System design</span></header>
   <h2>Queue and concurrency decisions</h2>

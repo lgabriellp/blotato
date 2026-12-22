@@ -10,6 +10,19 @@ function memberName(expr: ts.Expression) {
   return ''
 }
 
+export function inlineRequiredRow(node: ts.CallExpression) {
+  if (memberName(node.expression) !== 'executeTakeFirstOrThrow') return false
+  const parent = node.parent
+  if (ts.isArrowFunction(parent) && ts.isVariableDeclaration(parent.parent)) return false
+  if (!ts.isReturnStatement(parent) || !ts.isBlock(parent.parent)) return true
+  const owner = parent.parent.parent
+  return !(
+    ts.isFunctionDeclaration(owner) ||
+    ts.isMethodDeclaration(owner) ||
+    ((ts.isFunctionExpression(owner) || ts.isArrowFunction(owner)) && ts.isVariableDeclaration(owner.parent))
+  )
+}
+
 // Consumers claim one durable job at a time. Recovery records each remote observation under its own lock.
 function sequentialJob(owner: ts.Node, target: ts.Node) {
   if (!owner.getSourceFile().fileName.endsWith('/apps/worker/src/jobs.ts')) return false

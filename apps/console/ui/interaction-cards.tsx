@@ -6,7 +6,6 @@ import { StepInspector } from './step-inspector'
 import { WorkflowCanvas } from './workflow-canvas'
 
 export function InteractionCards({
-  repairing,
   sequence,
   cover,
   change,
@@ -16,7 +15,6 @@ export function InteractionCards({
   issue,
   onChoosing,
 }: {
-  repairing?: boolean
   sequence: Step[]
   cover: number
   change: (sequence: Step[]) => void
@@ -29,7 +27,6 @@ export function InteractionCards({
   const [selected, setSelected] = useState(0)
   const [adding, setAdding] = useState(false)
   const pickerRef = useRef<HTMLSelectElement>(null)
-  if (repairing) return null
 
   function select(index: number, add?: 'action' | 'trigger') {
     setSelected(index)

@@ -1,20 +1,14 @@
-import type { Action, Step, Trigger } from '@blotato/contracts'
+import { type Action, defaults, type Step, type Trigger } from '@blotato/contracts'
 import { type Keyword, random } from './random.ts'
-export const legacy = {
-  name: 'Pricing',
-  cover: 1,
-  keyword: 'pricing',
-  reply: 'Sent you a DM!',
-  prompt: 'Your email?',
-  followUp: 'Thanks!',
-  link: 'https://example.org/pricing',
-}
-export const trigger: Trigger = { kind: 'trigger', type: 'comment.received', keyword: 'pricing' }
-export const reply: Action = { kind: 'action', type: 'comment.send', text: legacy.reply }
-export const dm: Action = { kind: 'action', type: 'dm.send', text: legacy.prompt }
+export const pricingKeyword = 'pricing'
+export const trigger: Trigger = { kind: 'trigger', type: 'comment.received', keyword: pricingKeyword }
+export const reply: Action = { kind: 'action', type: 'comment.send', text: 'Sent you a DM!' }
+export const dm: Action = { kind: 'action', type: 'dm.send', text: 'Your email?' }
 export const wait: Trigger = { kind: 'trigger', type: 'dm.received', containsEmail: true }
-export const link: Action = { kind: 'action', type: 'dm.send', text: `${legacy.followUp}\n${legacy.link}` }
+export const link: Action = { kind: 'action', type: 'dm.send', text: 'Thanks!\nhttps://example.org/pricing' }
 export const incoming: Trigger = { kind: 'trigger', type: 'dm.received' }
+
+export const pricingConfig = { ...defaults, name: 'Pricing', cover: 1, steps: [trigger, reply, dm, wait, link] }
 
 export function pricingEvents() {
   const contact = { accountId: random.accountId(), contactId: random.contactId() }
@@ -24,7 +18,7 @@ export function pricingEvents() {
     ...contact,
     eventId: random.eventId(),
     mediaId: random.id(),
-    text: legacy.keyword,
+    text: pricingKeyword,
   }
   const message = {
     type: 'dm.received' as const,
