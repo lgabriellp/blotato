@@ -77,6 +77,18 @@ export async function runSmoke() {
     (html, status) =>
       status === 200 &&
       typeof html === 'string' &&
+      html.match(/<section\b/g)?.length === 7 &&
+      html.includes('href="full_presentation.html"') &&
+      html.includes('href="/design-system.html"') &&
+      html.includes('href="/#console"'),
+  )
+  await check(
+    'Full presentation',
+    '/full_presentation',
+    (html, status) =>
+      status === 200 &&
+      typeof html === 'string' &&
+      html.includes('<h2>The inbox and outbox patterns</h2>') &&
       html.includes('href="/design-system.html"') &&
       html.includes('href="/#console"'),
   )
