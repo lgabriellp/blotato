@@ -196,9 +196,9 @@ pre i { font-style: normal; color: var(--honey) }
   body { display: grid; min-height: 100dvh; align-items: center }
 }
 @media (aspect-ratio > 1/1), print {
-  .components :is(dt,dd) { padding-block: .7cqw }
+  :is(.components,.scope) :is(dt,dd) { padding-block: .7cqw }
   .components dt { min-width: max-content }
-  .components { grid-template-columns: 29% 1fr }
+  .components, .scope { grid-template-columns: 29% 1fr }
 }
 @media screen and (max-aspect-ratio: 1/1) {
   body { display: block }
@@ -539,7 +539,7 @@ pre i { font-style: normal; color: var(--honey) }
 <section>
   <header>Project scope</header>
   <h2>Out of scope</h2>
-  <dl>
+  <dl class="scope">
     <dt>Console authentication</dt>
     <dd>The demo has no sign-in or user roles. Anyone with access can edit automations.</dd>
     <dt>Meta for Developers setup</dt>
@@ -547,7 +547,9 @@ pre i { font-style: normal; color: var(--honey) }
     <dt>Meta Business authentication</dt>
     <dd>An administrator verifies ownership and manually links each tenant to its Instagram profile.</dd>
     <dt>End-to-end testing against Meta APIs</dt>
-    <dd>The automation preview tests comments and DMs with simulated delivery receipts. Live delivery through Meta still needs verification.</dd>
+    <dd>The automation preview simulates delivery receipts for comments and DMs. Live delivery still needs verification.</dd>
+    <dt>MCP server</dt>
+    <dd>The project doesn’t include a Model Context Protocol (MCP) server for AI tools to control automations through the API.</dd>
   </dl>
 </section>
 
