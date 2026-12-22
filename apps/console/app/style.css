@@ -1492,20 +1492,45 @@ dialog header {
   flex: 1 1 220px;
   max-width: 360px;
 }
+.history-filters label[hidden] {
+  display: none;
+}
+.history-filters .include-tests {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  cursor: pointer;
+}
+.include-tests input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.test-badge {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 2px 9px;
+  border-radius: 12px;
+  background: #efedff;
+  color: #4737b9;
+  font-size: 12px;
+}
 .history-filters .text-link {
   min-height: 40px;
 }
-.test-history details {
+.conversations details {
   margin-bottom: 12px;
   padding: 16px 20px;
 }
-.test-history summary,
+.conversations summary,
 .current-test summary {
   cursor: pointer;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.test-history summary small {
+.conversations summary small {
   display: block;
   margin: 5px 0 0 16px;
   font-weight: 400;

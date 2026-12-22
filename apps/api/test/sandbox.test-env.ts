@@ -43,11 +43,12 @@ export class TestEnv {
   private inbox = false
   private outbox = false
 
-  async setupHttpServer() {
+  async setupHttpServer(profile?: LiveProfile) {
     this.server = await openServer()
+    if (profile) await seedProfile(this.server.db, profile.tenantId, profile.accountId, false)
   }
-  async setupAutomation({ shared, ...definition }: Automation & { shared?: Session }) {
-    const session = await openSandbox(definition, this.server, shared?.db)
+  async setupAutomation({ shared, tenantId, ...definition }: Automation & { shared?: Session; tenantId?: string }) {
+    const session = await openSandbox(definition, this.server, shared?.db, tenantId)
     if (!shared) this.sandbox = session
     return session
   }
@@ -266,31 +267,34 @@ export class TestEnv {
   async retryOpeningDm({ dm }: { dm: Awaited<ReturnType<TestEnv['interruptOpeningDm']>> }) {
     this.responses.push(await this.sandbox.post(dm))
   }
-  async setupLiveAutomation({
-    session,
-    accountId,
-    tenantId,
-    approval,
-  }: InSession & LiveProfile & { approval: Sample }) {
+  async setupLiveAutomation({ accountId, tenantId, approval }: LiveProfile & { approval: Sample }) {
     const { db, save } = this.sandbox
     await seedProfile(db, tenantId, accountId, false)
     const key = { tenant_id: tenantId, id: await save(tenantId), revision: 1 }
     await commit(db, { ...key, type: 'approve', runs: [approval] })
     await commit(db, { ...key, type: 'toggle', enabled: true })
-    this.request.mockResolvedValue(Response.json({ message_id: 'live-question', recipient_id: session.session_id }))
   }
-  async processLiveDm({ session, eventId, accountId, tenantId }: InSession & LiveProfile & { eventId: EventId }) {
+  async processLiveDm({
+    session,
+    eventId = random.eventId(),
+    accountId,
+    tenantId,
+    text = session.keyword,
+  }: InSession & LiveProfile & { eventId?: EventId; text?: string }) {
     const { db } = this.sandbox
+    this.request.mockResolvedValue(Response.json({ message_id: 'live-question', recipient_id: session.session_id }))
+    await this.server?.setRole('api')
     await enqueueEvents(db, [
       {
         accountId,
         contactId: session.session_id,
         eventId,
-        text: session.keyword,
+        text,
         type: 'dm.received',
         occurredAt: Date.now(),
       },
     ])
+    await this.server?.setRole('worker')
     this.inbox = await processInbox(db, tenantId)
     this.outbox = await processOutbox(db, () => instagramGraph(accountId, 'test-token', this.request), tenantId)
   }
@@ -436,6 +440,11 @@ export class TestEnv {
     this.historyStatuses.push(response.status)
     this.history = await response.json()
   }
+  async requestConversations({ tenantId, includeTests = false }: { tenantId: string; includeTests?: boolean }) {
+    const query = new URLSearchParams({ tenant_id: tenantId })
+    if (includeTests) query.set('include_tests', 'true')
+    this.responses.push(await this.server!.conversations(query))
+  }
   getHistoryStatuses() {
     return this.historyStatuses
   }
@@ -518,19 +527,22 @@ async function openServer() {
       headers: { 'Content-Type': 'application/json' },
       body,
     })
-  return { db, setRole, history, post }
+  const conversations = (query: URLSearchParams) => fetch(`http://127.0.0.1:${port}/api/conversations?${query}`)
+  return { db, setRole, history, conversations, post }
 }
 
 async function openSandbox(
   { steps, keyword, openingIndex, replyIndex, username = random.username() }: Automation,
   server?: Server,
   shared?: Server['db'],
+  tenantId?: string,
 ) {
   const db = shared ?? server?.db ?? (await openConsole())
   if (!shared && !server) onTestFinished(() => db.destroy())
   await server?.setRole('console')
   const session_id = random.id()
-  const { tenant_id } = await commit(db, { type: 'tenant', name: 'Shop', handle: random.username() })
+  const tenant_id =
+    tenantId ?? (await commit(db, { type: 'tenant', name: 'Shop', handle: random.username() })).tenant_id
   const draft_config = { name: 'Pricing', cover: 0, steps }
   async function save(tenant_id: string) {
     const saved = await commit(db, { type: 'automation', tenant_id, draft_config })

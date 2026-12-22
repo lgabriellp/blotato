@@ -2,7 +2,7 @@ import { InputError } from '@blotato/contracts'
 import { log, type Settings } from '@blotato/contracts/settings'
 import type { Database } from '@blotato/database'
 import { Hono } from 'hono'
-import { consoleRoutes } from './routes/console.ts'
+import { consoleRoutes, conversationRoutes } from './routes/console.ts'
 import { healthRoutes } from './routes/health.ts'
 import { instagramRoutes } from './routes/instagram.ts'
 import { sandboxRoutes } from './routes/sandbox.ts'
@@ -32,4 +32,5 @@ api.route('/health', healthRoutes)
 api.route('/instagram', instagramRoutes)
 api.route('/sandbox', sandboxRoutes)
 api.route('/console', consoleRoutes)
+api.route('/conversations', conversationRoutes)
 api.route('/test-tenants', testTenantRoutes)

@@ -196,9 +196,10 @@ count toward the test. Open **See what happened** to see which messages matched,
 the replies sent and what the automation needs next. **Start over** begins a
 new test with a new guest username. **Change** lets you start a test with a
 username you choose. A conversation starts only when the first rule matches.
-Choose **Test history** in the sidebar to review
-the last 100 tests for this profile. Filter by automation, status, or whether
-a conversation started. Expand a row to see the timeline or focus on one conversation.
+Open **Conversations** to see the selected profile’s latest 100 live conversations.
+Select **Include test conversations** to add up to 100 recent sandbox sessions,
+including attempts that didn’t start a conversation. The **Test** label marks
+these rows. Filter by automation and status, then expand a row to see its timeline.
 Use sample details because the console shows the test username.
 After the final reply, choose **Approve this version**.
 The API checks the simulation against the saved revision. Approval returns
@@ -426,7 +427,7 @@ synthetic Instagram payload with a single-use key and passes it through the webh
 handler. Each test uses an isolated copy of the saved workflow on an
 internal test profile. The worker processes real inbox and outbox jobs and records
 synthetic delivery receipts. It never contacts Instagram for sandbox tests.
-The inbox holds incoming messages until processing. Test history retains workflow
+The inbox holds incoming messages until processing. The sandbox retains workflow
 snapshots, test handles, times and outcomes without storing the incoming message
 body. Approval rechecks matching inputs against the original saved revision.
 Each POST uses a stable `session_id` and a fresh `event_id` per message. Reuse
@@ -436,6 +437,10 @@ An expired conversation has a null next index and requires a new session.
 The returned `conversation_id` is null
 until the first match. Filter `GET /api/sandbox?tenant_id=…` by
 `conversation_id` or `session_id` to retrieve one timeline.
+`GET /api/conversations?tenant_id=…` lists live timelines for the selected
+profile. Add `&include_tests=true` to include tests. Live timelines show
+rule matches, automated replies and delivery status without exposing contact
+IDs or incoming message text.
 The standalone design system uses in-memory examples.
 
 By default the local API stores data in `apps/api/.data/` using Kysely and PGlite.

@@ -88,4 +88,4 @@ As an administrator, I want to approve only the version I tested.
 
 **Act** She selects **Preview**, comments “pricing” and sends “mia@example.org” in the sandbox.
 
-**Assert** The conversation completes without another approval prompt. The preview appears in Test history. Approval and activation stay unchanged, and no messages reach Instagram.
+**Assert** The conversation completes without another approval prompt. The preview appears under **Conversations** when **Include test conversations** is selected. Approval and activation stay unchanged, and no messages reach Instagram.

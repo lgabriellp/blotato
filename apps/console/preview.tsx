@@ -3,10 +3,10 @@ import {
   type Change,
   type Config,
   type ConsoleData,
+  type ConversationEntry,
   defaults,
   InputError,
   type Tenant,
-  type TestConversation,
   triggerEvents,
   validate,
   workflowColors,
@@ -18,12 +18,12 @@ import { createRoot } from 'react-dom/client'
 import { Icon, Logo, paths, steps, WorkflowPreview } from './ui/art'
 import { Catalog } from './ui/catalog'
 import { Console, SaveAlert, saveError } from './ui/console'
+import { Conversations } from './ui/conversations'
 import { ActivationStatus, AutomationDetails, EditorHeader, SavedHeader } from './ui/editor'
 import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './ui/forms'
 import { InteractionCards } from './ui/interaction-cards'
 import { Conversation, guestUsername } from './ui/simulator'
 import { StepInspector } from './ui/step-inspector'
-import { TestHistory } from './ui/test-history'
 
 const tenants: ConsoleData['tenants'] = [
   { tenant_id: crypto.randomUUID(), name: 'Northbound', handle: 'northbound.co', test: false },
@@ -266,8 +266,9 @@ const stepGuide = {
   ] as const,
 }
 
-const historyExamples: TestConversation[] = [
+const historyExamples: ConversationEntry[] = [
   {
+    test: true,
     session_id: crypto.randomUUID(),
     conversation_id: null,
     automation_id: pricing.id,
@@ -292,6 +293,7 @@ const historyExamples: TestConversation[] = [
     automation_id: pricing.id,
     name: pricing.draft_config.name,
     revision: 1,
+    test: true,
     username: guestUsername(),
     status: 'waiting',
     next: { kind: 'trigger', type: 'dm.received', containsEmail: true },
@@ -321,12 +323,13 @@ const historyExamples: TestConversation[] = [
     ],
   },
   {
-    session_id: crypto.randomUUID(),
+    test: false,
+    session_id: null,
     conversation_id: crypto.randomUUID(),
     automation_id: giveaway.id,
     name: 'Spring giveaway',
     revision: 2,
-    username: 'alex.r',
+    username: null,
     status: 'completed',
     next: null,
     events: [
@@ -357,9 +360,9 @@ const groups = {
       content: <Console initial={sample} preview={{ save: mockSave }} />,
     },
     {
-      name: 'Test history',
+      name: 'Conversations',
       keywords: 'conversation filter activity observability sandbox replies',
-      content: <TestHistory visible tenant={tenants[0]} examples={historyExamples} />,
+      content: <Conversations visible tenant={tenants[0]} examples={historyExamples} />,
     },
     {
       name: 'Profiles',

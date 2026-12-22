@@ -6,6 +6,8 @@ test.each([
   ['health', false, 405, 'GET'],
   ['instagram', false, 405, 'GET, POST'],
   ['console', true, 405, 'GET, POST'],
+  ['conversations', true, 405, 'GET'],
+  ['conversations', false, 404, null],
   ['sandbox', true, 405, 'GET, POST'],
   ['console', false, 404, null],
   ['sandbox', false, 404, null],

@@ -157,6 +157,10 @@ const revision = z.int().positive('Invalid revision.')
 const key = { tenant_id: entityId, id: entityId, revision }
 
 export const testTenantId = z.uuid()
+export const conversationsQuery = z.strictObject({
+  tenant_id: entityId.toLowerCase(),
+  include_tests: z.enum(['true', 'false']).optional(),
+})
 export const sandboxHistoryQuery = z.object({
   tenant_id: entityId,
   session_id: z.uuid().optional(),
@@ -175,23 +179,29 @@ export const sandboxMessage = z.strictObject({
   text: text('Test message'),
 })
 export type SandboxMessage = z.infer<typeof sandboxMessage>
-export type TestConversation = {
+export type ConversationEntry = {
   automation_id: string
-  session_id: string
+  test: boolean
+  session_id: string | null
   conversation_id: string | null
   name: string
-  revision: number
-  username: string
+  revision: number | null
+  username: string | null
   status: string
   next: Trigger | null
   events: {
     at: string
     type: Step['type']
     status: string
-    step: number
+    step: number | null
     rule?: Trigger | null
     reply?: string | null
   }[]
+}
+export type TestConversation = Omit<ConversationEntry, 'test'> & {
+  session_id: string
+  revision: number
+  username: string
 }
 
 const changeSchema = z.discriminatedUnion('type', [

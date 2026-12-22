@@ -13,8 +13,8 @@ import {
 import { simulate } from '@blotato/domain/simulation'
 import { type Ref, useEffect, useId, useRef, useState } from 'react'
 import { Icon, WorkflowPreview } from './art'
+import { CurrentTest, requirements } from './conversations'
 import { Avatar, ConflictNotice, FieldError } from './forms'
-import { CurrentTest, requirements } from './test-history'
 
 type Run = {
   index: number
