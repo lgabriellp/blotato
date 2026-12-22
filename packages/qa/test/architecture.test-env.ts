@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
+import { checkQueries } from '../src/check-queries.ts'
 import { checkTestEnv } from '../src/check-test-env.ts'
 
 const root = resolve(import.meta.dirname, '../../..')
@@ -21,6 +22,45 @@ const { projects }: { projects: Project[] } = JSON.parse(
 const manifests = globSync('{apps,packages}/*/package.json', { cwd: root })
 
 export class TestEnv {
+  private queryErrors: string[] = []
+  inspectQueries() {
+    const dir = mkdtempSync(join(tmpdir(), 'query-check-'))
+    try {
+      const folder = join(dir, 'packages/database/src')
+      mkdirSync(folder, { recursive: true })
+      const file = join(folder, 'lookup.ts')
+      writeFileSync(
+        file,
+        `
+        import type { Database } from ${JSON.stringify(join(src, 'database.ts'))}
+        declare const db: Database
+        declare function lookup(db: Database, id: string): void
+        const ids = ['a','b']
+        function one() { return db.selectFrom('tenants').executeTakeFirst() }
+        function wrapper() { return one() }
+        function many() {
+          one()
+          db.selectFrom('tenants').execute()
+          db.selectFrom('tenants')['executeTakeFirstOrThrow']()
+        }
+        for (const id of ids) lookup(db, id)
+        ids.map(wrapper)
+        ids.forEach(() => wrapper())
+        const load = () => db.selectFrom('tenants').execute()
+        while (true) { load(); break }
+        ids.map(id => id.length)
+        atomic(db, async () => db.selectFrom('tenants').execute())
+      `,
+      )
+      this.queryErrors = checkArchitecture([file]).map((error) => error.split(' ')[1])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  getQueryErrors() {
+    return this.queryErrors
+  }
+
   private environmentErrors: string[] = []
   inspectEnvironments({ files }: { files: Record<string, string> }) {
     const directory = mkdtempSync(join(tmpdir(), 'environment-'))
@@ -343,14 +383,22 @@ function checkArchitecture(files: string[]) {
     ts.forEachChild(node, (child) => visit(child, active))
   }
 
+  const querySources: ts.SourceFile[] = []
   for (const file of files) {
     const source = program.getSourceFile(file)
     if (!source) throw new Error(`Unable to check ${file}`)
     if (file.startsWith(src + sep) && dirname(file) !== src)
       report(source, 'repository-location: keep database modules directly in packages/database/src')
+    if (/\/(?:packages\/(?:database|admin)|apps\/(?:api|worker))\/src\//.test(file)) querySources.push(source)
     checkTestEnv(source, checker, report)
     visit(source)
   }
+  checkQueries(
+    querySources,
+    checker,
+    (node) => checker.getTypeAtLocation(node) === database || isTransaction(node),
+    report,
+  )
   return errors
 }
 

@@ -322,6 +322,33 @@ test('backend catches must handle failures and preserve translated causes', () =
   expect(env.getErrorLines({ workspace: 'apps/worker/src' })).toEqual([1, 2, 3, 4, 5, 7, 8])
 })
 
+test('repository executions stay outside iteration and atomic callbacks', () => {
+  const env = new TestEnv()
+  const workspace = 'packages/database/src'
+  env.lint({
+    workspace,
+    lines: [
+      'for (const item of items) await select(item).execute()',
+      'for (const key in items) await select(key).executeTakeFirst()',
+      'for (let i = 0; i < items.length; i++) await query.executeTakeFirstOrThrow()',
+      'while (more) await db.executeQuery(query)',
+      "do { await q['execute']() } while (more)",
+      'await Promise.all(items.map(item => select(item).execute()))',
+      'items.forEach(item => { select(item).execute() })',
+      'items.reduce((_a, item) => select(item).execute(), start)',
+      'atomic(db, async trx => trx.selectFrom(table).execute())',
+      'repo.atomic(db, async trx => sqlQuery.execute(trx))',
+      'export function profiles(db, ids) { return db.selectFrom(table).where(key, op, ids.map(toId)).execute() }',
+      'atomic(db, async trx => profiles(db, ids, trx))',
+      'for (const row of await query.execute()) use(row)',
+      'use((await query.execute()).map(toId))',
+      "items['flatMap'](item => select(item).execute())",
+    ],
+  })
+
+  expect(env.getErrorLines({ workspace })).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15])
+})
+
 test('only database owners open connections and start transactions', () => {
   const env = new TestEnv()
   env.lint({

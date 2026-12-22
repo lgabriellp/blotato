@@ -109,6 +109,17 @@ queries by responsibility, such as queue operations in [`queue.ts`](packages/dat
 and administrative queries in [`admin.ts`](packages/database/src/admin.ts).
 Reuse an existing repository method when multiple callers need the same query.
 
+Keep each Kysely execution in a named function, with at most one direct
+execution per function. Inside `atomic()` call these functions with the same
+transaction. Batch database lookups and writes outside loops and collection
+callbacks. For example, `enqueueEvents` joins a webhook batch to live profiles
+and current conversations before calling `pgmq.send_batch` in input order.
+
+Biome catches inline executions in loops and transactions. The QA architecture
+check follows repository calls through helpers and checks execution counts.
+The worker may claim jobs sequentially and record individual delivery checks
+under separate locks.
+
 Always put the optional transaction last, after the method's other arguments.
 For example, call `deliveryProfile(db, tenantId)` on the default connection
 or `deliveryProfile(db, tenantId, trx)` inside a transaction. Use the shared

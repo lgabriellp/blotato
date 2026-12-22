@@ -49,20 +49,28 @@ function asAutomation(row: Selectable<StoredAutomation>): Automation {
   }
 }
 
-export async function readConsole(db: Database) {
-  const tenants = await db
+function listTenants(db: Database) {
+  return db
     .selectFrom('tenants')
     .select(['tenant_id', 'name', 'handle', 'test'])
     .where('tenant_id', '!=', sandboxTenant)
     .orderBy('test')
     .orderBy('name')
     .execute()
-  const rows = await db
+}
+
+function listAutomations(db: Database) {
+  return db
     .selectFrom('automations')
     .selectAll()
     .where('tenant_id', '!=', sandboxTenant)
     .orderBy('id', 'desc')
     .execute()
+}
+
+export async function readConsole(db: Database) {
+  const tenants = await listTenants(db)
+  const rows = await listAutomations(db)
   return { tenants, automations: rows.map(asAutomation) }
 }
 
@@ -77,54 +85,77 @@ function storedActive(row: Selectable<StoredAutomation>, next: Automation) {
   return row.active_config
 }
 
+function insertTenant(db: Database, tenant_id: string, name: string, handle: string) {
+  return db.insertInto('tenants').values({ tenant_id, name, handle }).execute()
+}
+
+function updateTenant(db: Database, tenant_id: string, name: string, handle: string) {
+  return db.updateTable('tenants').set({ name, handle }).where('tenant_id', '=', tenant_id).executeTakeFirst()
+}
+
+function deleteTenant(db: Database, tenant_id: string) {
+  return db.deleteFrom('tenants').where('tenant_id', '=', tenant_id).where('test', '=', false).executeTakeFirst()
+}
+
+function insertAutomation(db: Database, item: ReturnType<typeof newAutomation>) {
+  return db.insertInto('automations').values(item).execute()
+}
+
+function lockAutomation(db: Database, tenant_id: string, id: string, trx?: Transaction) {
+  return (trx ?? db)
+    .selectFrom('automations')
+    .selectAll()
+    .where('tenant_id', '=', tenant_id)
+    .where('id', '=', id)
+    .forUpdate()
+    .executeTakeFirst()
+}
+
+function saveAutomation(
+  db: Database,
+  row: Selectable<StoredAutomation>,
+  next: Automation,
+  change: Change,
+  trx?: Transaction,
+) {
+  const { tenant_id, id } = row
+  return (trx ?? db)
+    .updateTable('automations')
+    .set({ ...next, draft_config: storedDraft(row, next, change), active_config: storedActive(row, next) })
+    .where('tenant_id', '=', tenant_id)
+    .where('id', '=', id)
+    .execute()
+}
+
 async function applyChange(db: Database, tenant_id: string, change: Change) {
   if (change.type === 'tenant') {
     const { name, handle } = change
     if (change.tenant_id === undefined) {
-      await db.insertInto('tenants').values({ tenant_id, name, handle }).execute()
+      await insertTenant(db, tenant_id, name, handle)
       return
     }
-    const result = await db
-      .updateTable('tenants')
-      .set({ name, handle })
-      .where('tenant_id', '=', tenant_id)
-      .executeTakeFirst()
+    const result = await updateTenant(db, tenant_id, name, handle)
     if (!result.numUpdatedRows) throw new InputError('Profile no longer exists.')
     return
   }
   if (change.type === 'removeTenant') {
-    const result = await db
-      .deleteFrom('tenants')
-      .where('tenant_id', '=', tenant_id)
-      .where('test', '=', false)
-      .executeTakeFirst()
+    const result = await deleteTenant(db, tenant_id)
     if (!result.numDeletedRows) throw new InputError('Profile no longer exists.')
     return
   }
   if (change.type === 'automation' && !change.id) {
     const item = newAutomation(tenant_id, change.draft_config)
-    await db.insertInto('automations').values(item).execute()
+    await insertAutomation(db, item)
     return item.id
   }
   const { id } = change
   if (!id) throw new InputError('Missing automation ID.')
   await atomic(db, async (trx) => {
     await lockProfile(db, tenant_id, trx)
-    const row = await trx
-      .selectFrom('automations')
-      .selectAll()
-      .where('tenant_id', '=', tenant_id)
-      .where('id', '=', id)
-      .forUpdate()
-      .executeTakeFirst()
+    const row = await lockAutomation(db, tenant_id, id, trx)
     if (!row) throw new InputError('Automation no longer exists.')
     const next = updateAutomation(asAutomation(row), change)
-    await trx
-      .updateTable('automations')
-      .set({ ...next, draft_config: storedDraft(row, next, change), active_config: storedActive(row, next) })
-      .where('tenant_id', '=', tenant_id)
-      .where('id', '=', id)
-      .execute()
+    await saveAutomation(db, row, next, change, trx)
   })
   return id
 }

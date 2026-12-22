@@ -27,7 +27,9 @@ export async function smokeSession() {
     return {
       db,
       profile,
-      setRole: (role: 'console' | 'worker' | 'api') => sql`set role ${sql.id(role)}`.execute(db),
+      setRole(role: 'console' | 'worker' | 'api') {
+        return sql`set role ${sql.id(role)}`.execute(db)
+      },
       readInbox: () => pglite.query('select * from pgmq.q_inbox'),
       changeTestFlag: () => pglite.query('update tenants set test=false'),
     }

@@ -1,7 +1,6 @@
 import type { InstagramEvent } from '@bloatato/instagram'
 import { sql } from 'kysely'
 import type { Database, Transaction } from './database.ts'
-import { atomic } from './transaction.ts'
 
 export type InboxContext = {
   tenant_id: string
@@ -56,31 +55,24 @@ export async function queuesReady(db: Database) {
   return rows[0].ready
 }
 
-export function enqueueEvents(db: Database, events: InstagramEvent[]) {
-  return atomic(db, async (trx) => {
-    const profiles = await trx
-      .selectFrom('tenants')
-      .select(['tenant_id', 'instagram_account_id'])
-      .where('test', '=', false)
-      .where('instagram_account_id', 'in', [...new Set(events.map((e) => e.accountId))])
-      .execute()
-    const ids = new Map(profiles.map((t) => [t.instagram_account_id, t.tenant_id]))
-    let accepted = 0
-    for (const event of events) {
-      const tenant_id = ids.get(event.accountId)
-      if (!tenant_id) continue
-      // Preserve ownership if a queue delay outlasts this conversation.
-      const active = await trx
-        .selectFrom('conversations')
-        .select('id')
-        .where('tenant_id', '=', tenant_id)
-        .where('contact_id', '=', event.contactId)
-        .where('finished_at', 'is', null)
-        .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', sql<Date>`statement_timestamp()`)]))
-        .executeTakeFirst()
-      await publish(db, 'inbox', { tenant_id, event, active_conversation_id: active?.id }, 0, trx)
-      accepted++
-    }
-    return accepted
-  })
+export async function enqueueEvents(db: Database, events: InstagramEvent[]) {
+  if (!events.length) return 0
+  // Capture ownership at enqueue time and retain delivery order across the joins.
+  const { rows } = await sql<{ accepted: number }>`
+    with batch as (
+      select array_agg(
+        jsonb_build_object('tenant_id', t.tenant_id, 'event', e.event) ||
+        case when c.id is null then '{}'::jsonb else jsonb_build_object('active_conversation_id', c.id) end
+        order by e.position
+      ) as messages
+      from jsonb_array_elements(${JSON.stringify(events)}::jsonb) with ordinality as e(event, position)
+      join tenants t on t.instagram_account_id = e.event->>'accountId' and not t.test
+      left join conversations c on c.tenant_id = t.tenant_id and c.contact_id = e.event->>'contactId'
+        and c.finished_at is null and (c.expires_at is null or c.expires_at > statement_timestamp())
+      having count(*) > 0
+    )
+    select count(*)::int as accepted from batch
+    cross join lateral pgmq.send_batch('inbox', batch.messages)
+  `.execute(db)
+  return rows[0].accepted
 }

@@ -49,6 +49,13 @@
   ],
   "overrides": [
     {
+      "includes": ["packages/database/src/**"],
+      "plugins": [
+        "./packages/qa/rules/no-queries-in-loops.grit",
+        "./packages/qa/rules/no-inline-queries-in-transactions.grit"
+      ]
+    },
+    {
       "includes": ["apps/api/src/**", "apps/worker/src/**", "packages/*/src/**"],
       "plugins": ["./packages/qa/rules/no-silent-catch.grit"],
       "linter": { "rules": { "suspicious": { "noEmptyBlockStatements": "error" } } }

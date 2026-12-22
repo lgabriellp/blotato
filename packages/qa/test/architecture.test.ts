@@ -49,6 +49,20 @@ test('relative module paths cannot cross workspace boundaries', () => {
   expect(env.getPathErrors()).toEqual(Array(4).fill(expect.stringContaining('workspace-import:')))
 })
 
+test('repository queries are named, execute once per function and cannot hide in loop helpers', () => {
+  const env = new TestEnv()
+  env.inspectQueries()
+
+  expect(env.getQueryErrors()).toEqual([
+    'one-query-per-function:',
+    'named-query:',
+    'no-queries-in-loops:',
+    'no-queries-in-loops:',
+    'no-queries-in-loops:',
+    'no-queries-in-loops:',
+  ])
+})
+
 test('repository transaction parameters and forwarding are checked by type', () => {
   const env = new TestEnv()
 

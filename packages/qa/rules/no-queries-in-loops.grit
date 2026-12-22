@@ -1,0 +1,25 @@
+language js
+
+JsCallExpression(callee=or {
+  JsStaticMemberExpression(member=$method),
+  JsComputedMemberExpression(member=$method)
+}) as $query where {
+  $method <: r"^['\x22`]?(?:execute|executeTakeFirst|executeTakeFirstOrThrow|executeQuery)['\x22`]?$",
+  $query <: within or {
+    or {
+      JsForOfStatement(body=$body),
+      JsForInStatement(body=$body)
+    } where { $body <: contains $query },
+    JsWhileStatement(),
+    JsDoWhileStatement(),
+    JsForStatement(initializer=$init) where { $init <: not contains $query },
+    JsCallExpression(callee=or {
+      JsStaticMemberExpression(member=$iterator),
+      JsComputedMemberExpression(member=$iterator)
+    }, arguments=JsCallArguments(args=[$callback, ...])) where {
+      $callback <: contains $query,
+      $iterator <: r"^['\x22`]?(?:map|forEach|flatMap|reduce|reduceRight|filter|some|every|find|findIndex|findLast|findLastIndex)['\x22`]?$"
+    }
+  } ,
+  register_diagnostic(span=$query, message="Batch database operations outside the loop.", severity="error")
+}
