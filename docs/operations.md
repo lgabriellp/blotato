@@ -1,14 +1,21 @@
 # Database operations
 
-Run the [admin CLI](../packages/admin/src/admin.mjs) from the repository root on Node.js 24+ with dependencies installed.
+Run the [admin CLI](../packages/admin/src/admin.ts) from the repository root on Node.js 24+ with dependencies installed.
 They print JSON and exit with a nonzero code on failure. Keep database credentials in
 the environment.
 
 ## Migrate PostgreSQL
 
-For the first deployment of the conversation schema, provision a fresh database
-and point the API, worker and migration job at it together. Existing databases
-and pending queue messages use an incompatible format.
+The conversation migration upgrades the existing database and both queues in
+one transaction. It preserves draft and active limits, delivery receipts, retry
+timing and dead letters. Historical events without a reliable conversation link
+keep their original data. Leave pending messages in their queues.
+
+For the first rollout, coordinate the API and jobs Worker deployment. The old
+Workers reference the previous table names and can fail after migration until
+the new builds are live. Schedule a maintenance window and take a backup before
+merging. If migration succeeds but deployment fails, retry the new deployment
+before resuming traffic.
 
 [GitHub Actions](deployment.md#github-actions) migrates PostgreSQL before each
 production deployment using the `DATABASE_MIGRATION_URL` secret. For a manual

@@ -59,7 +59,7 @@ Biome and the [GritQL rules](packages/qa/rules) enforce additional boundaries.
 - Keep outbound HTTP in integration packages. The console can call `/api/` routes.
   App tests can call a loopback server, and the smoke script can contact the deployment.
 - Keep Cloudflare service bindings, scheduled handlers and `waitUntil` in app edge entry points.
-  Use [the infrastructure package](packages/infra/src/edge.mjs) and CI for deployment tooling.
+  Use [the infrastructure package](packages/infra/src/edge.ts) and CI for deployment tooling.
 - Pass Hyperdrive bindings from edge entry points to `@bloatato/database/connection`.
   Keep Neon clients, PostgreSQL connections and PGMQ operations in `packages/database`.
   Call `@bloatato/database/queue` for queue operations.
@@ -368,8 +368,8 @@ next action transactionally, just like a direct receipt.
 
 ### Database
 
-The [schema](packages/database/src/schema.ts) upgrades the local database in one
-transaction on first open. All seven application tables have `created_at` and `updated_at`.
+The [migrations](packages/database/src/migrate.ts) upgrade the local database in one
+transaction on first open. All eight application tables have `created_at` and `updated_at`.
 The database preserves the creation time and stamps each update.
 
 | Table | Stored information |
@@ -435,10 +435,10 @@ until the first match. Filter `GET /api/sandbox?tenant_id=…` by
 The standalone design system uses in-memory examples.
 
 By default the local API stores data in `apps/api/.data/` using Kysely and PGlite.
-Only one process may open that directory at a time. The conversation schema
-and queue payloads require a fresh database. Set `PGLITE_DIR` to a new absolute
-path to preserve existing local data, or set `DATABASE_URL` to a freshly
-initialized PostgreSQL database. The console and its API have no built-in
+Only one process may open that directory at a time. Keep the existing directory
+to upgrade profiles, automations, conversations and queued work in place.
+Set `PGLITE_DIR` to an absolute path for another local database, or see
+[PostgreSQL upgrades](docs/operations.md#migrate-postgresql). The console and its API have no built-in
 authentication. The configured public deployment lets visitors manage all profiles
 and automations. [Smoke checks](docs/deployment.md#post-deployment-checks) use
 a protected drain endpoint and a dedicated test profile that never contacts Meta.
@@ -462,6 +462,10 @@ Run `pnpm design-system` after editing the UI to regenerate the file.
 
 ## Checks
 
+Write repository scripts in TypeScript and include them in the owning
+workspace's type check. Keep workflow steps and package commands short.
+Put scripting logic in a TypeScript entry point and run it with Node.js.
+
 ```sh
 pnpm test
 ```
@@ -475,8 +479,20 @@ All backend integration tests use PGlite with the application migrations.
 The queue tests run the bundled PGMQ functions. Restart tests use temporary
 on-disk databases. No PostgreSQL server or database URL is required.
 The suite also runs the
-[deployment smoke script](packages/qa/src/smoke.mjs) offline.
+[deployment smoke script](packages/qa/src/smoke.ts) offline.
 Run just that test with `pnpm --dir apps/console exec vitest run test/smoke.test.tsx`.
+
+### Pull request upgrades
+
+Each PR must work on an installation of its target branch. Keep released
+migrations intact and add a migration for each change to stored data or queued
+messages. Include a regression test that seeds the previous format and verifies
+the new code can use it. Preserve pending work and delivery receipts across retries.
+
+Run `pnpm --dir packages/database test:upgrade origin/main` with the latest
+target revision available locally. For a stacked PR, substitute its base branch.
+CI builds an isolated database from the PR base commit and applies the proposed
+migration twice. Describe any rollout constraints in the PR.
 
 ### Writing tests
 

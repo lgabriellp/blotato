@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "admin": "node src/admin.mjs",
+    "admin": "node src/admin.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

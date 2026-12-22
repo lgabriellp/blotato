@@ -2,7 +2,6 @@ name: Check and deploy
 
 on:
   pull_request:
-    branches: [main]
     types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
 
@@ -24,6 +23,11 @@ jobs:
           require-lockfile: true
       # Pass through Moon and node --run to allow for cold PGlite restarts on hosted runners.
       - run: pnpm test --base HEAD^ -- -- --testTimeout=30000 --silent=passed-only
+      - name: Upgrade a database built from the PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: pnpm --dir packages/database test:upgrade "$BASE_SHA"
       - run: pnpm check:edge
 
   deploy:
@@ -40,24 +44,16 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3
+        with:
+          runtime: node@24
+          require-lockfile: true
       - name: Check release prerequisites
         env:
           HAS_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           HAS_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL != '' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
-            echo "::error::main has advanced. Deploy the latest validated commit."
-            exit 1
-          fi
-          if [[ "$HAS_DEPLOY_TOKEN" != true || "$HAS_MIGRATION_URL" != true || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
-            echo "::error::Set CLOUDFLARE_API_TOKEN, DATABASE_MIGRATION_URL and CLOUDFLARE_ACCOUNT_ID before migrating."
-            exit 1
-          fi
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3
-        with:
-          runtime: node@24
-          require-lockfile: true
+        run: node packages/infra/src/release.ts check
       - name: Migrate Neon
         timeout-minutes: 10
         env:
@@ -66,11 +62,7 @@ jobs:
       - name: Generate a smoke token for this deployment
         id: smoke
         if: env.CONSOLE_HOST != ''
-        run: |
-          token="$(openssl rand -hex 32)"
-          echo "::add-mask::$token"
-          echo "hash=$(printf %s "$token" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "token=$token" >> "$GITHUB_OUTPUT"
+        run: node packages/infra/src/release.ts smoke-token
       - name: Deploy jobs, API and console
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

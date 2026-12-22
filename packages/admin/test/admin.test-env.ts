@@ -35,7 +35,7 @@ export class TestEnv {
     try {
       const { stdout } = await promisify(execFile)(
         process.execPath,
-        ['--experimental-strip-types', 'src/admin.mjs', ...args],
+        ['--experimental-strip-types', 'src/admin.ts', ...args],
         { env: { PGLITE_DIR: this.dir } },
       )
       this.output = JSON.parse(stdout)

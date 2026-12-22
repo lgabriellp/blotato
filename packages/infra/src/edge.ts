@@ -4,8 +4,11 @@ import { resolve } from 'node:path'
 
 const [action, app] = process.argv.slice(2)
 const names = { console: 'bloatato-web', api: 'bloatato-api', worker: 'bloatato-jobs' }
-if (!['build', 'check', 'deploy'].includes(action) || !Object.hasOwn(names, app))
-  throw new Error('Usage: node src/edge.mjs build|check|deploy console|api|worker')
+if (
+  (action !== 'build' && action !== 'check' && action !== 'deploy') ||
+  (app !== 'console' && app !== 'api' && app !== 'worker')
+)
+  throw new Error('Usage: node src/edge.ts build|check|deploy console|api|worker')
 process.chdir(resolve(import.meta.dirname, '../../../apps', app))
 
 const host = process.env.CONSOLE_HOST?.toLowerCase()
@@ -13,17 +16,17 @@ if (host && (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || /(^|\.)workers\.dev$/
   throw new Error('CONSOLE_HOST must be a custom hostname without a path or scheme.')
 const smokeHash = process.env.SMOKE_TOKEN_HASH
 if (smokeHash && !/^[a-f0-9]{64}$/.test(smokeHash)) throw new Error('Invalid SMOKE_TOKEN_HASH.')
-function database(role, binding = 'DB') {
+function database(role: 'API' | 'CONSOLE' | 'WORKER', binding = 'DB') {
   const id = process.env[`${role}_HYPERDRIVE_ID`]
   if (id) return `${binding}: bindings.hyperdrive({ id: ${JSON.stringify(id)} }),`
   return ''
 }
-function domains(host) {
+function domains(host: string | undefined) {
   if (host) return `domains: [${JSON.stringify(host)}],`
   return ''
 }
 
-function textBinding(name, value) {
+function textBinding(name: string, value: string | undefined) {
   if (value) return `${name}: bindings.text(${JSON.stringify(value)}),`
   return ''
 }
@@ -53,7 +56,7 @@ await mkdir('.edge')
 await writeFile('.edge/package.json', JSON.stringify(pkg, null, 2))
 await symlink(resolve(import.meta.dirname, '../node_modules'), '.edge/node_modules', 'dir')
 const entrypoint = { console: '../edge.ts', api: '../src/edge.ts', worker: '../src/edge.ts' }[app]
-function configImports(app) {
+function configImports(app: keyof typeof names) {
   if (app === 'worker') return 'bindings, defineConfig, triggers'
   return 'bindings, defineConfig'
 }

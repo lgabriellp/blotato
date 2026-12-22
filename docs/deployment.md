@@ -41,13 +41,17 @@ Preview URLs and `workers.dev` are disabled for all three Workers.
 ## GitHub Actions
 
 [Check and deploy](../.github/workflows/deploy.yml) runs Biome, type checks,
-Vitest and Cloudflare dry runs for pull requests targeting `main`. Merging a
-pull request reruns validation on the merge result and deploys it if it is
+Vitest and Cloudflare dry runs for pull requests, including stacked PRs.
+The upgrade check uses the exact base commit to initialize a temporary PGlite
+database with runtime roles. It verifies that the proposed migrations preserve
+an existing profile and a delayed webhook across two runs.
+Merging a pull request into `main` reruns validation on the merge result and deploys it if it is
 still the tip of `main`. Direct pushes and unmerged closures do not deploy.
 Manual runs on `main` can retry a release. One production job at a time
 runs `pnpm admin migrate --runtime-roles` before `pnpm deploy:edge`. A failed migration blocks
 all three deployments. A later Worker failure leaves the migration committed,
-so keep schema changes compatible with the previous release.
+so keep schema changes compatible with the previous release or plan a
+[coordinated rollout](operations.md#migrate-postgresql).
 
 Set two Actions secrets and the account variable from the repository root.
 Enter each value at the prompt.
@@ -110,7 +114,7 @@ Existing profiles default to `test=false`. Public profile edits cannot change
 the flag or delete the test profile. Incoming Meta webhooks ignore test
 profiles. The worker records synthetic receipts and skips Meta history lookups.
 
-[The QA smoke script](../packages/qa/src/smoke.mjs) loads the console, checks
+[The QA smoke script](../packages/qa/src/smoke.ts) loads the console, checks
 `/api/health`, verifies the expected test profile in `/api/console`, then
 calls `POST /api/test-tenants/{tenant_id}/drain` with a fresh bearer token.
 The workflow masks the token and rotates it on each public release. With no

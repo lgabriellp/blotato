@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./smoke": "./src/smoke.mjs"
+    "./smoke": "./src/smoke.ts"
   },
   "scripts": {
-    "smoke": "node src/smoke.mjs",
+    "smoke": "node src/smoke.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

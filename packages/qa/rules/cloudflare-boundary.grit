@@ -11,7 +11,7 @@ or {
     or {
       $member <: r"^['\x22`]?(?:API|JOBS|waitUntil|scheduled)['\x22`]?$",
       and {
-        $filename <: not r".*(?:packages/database/.*|apps/api/src/server\.ts|packages/admin/src/admin\.mjs)$",
+        $filename <: not r".*(?:packages/database/.*|apps/api/src/server\.ts|packages/admin/src/admin\.ts)$",
         $member <: r"^['\x22`]?(?:DATABASE_URL|CONSOLE_DATABASE_URL)['\x22`]?$"
       },
       and {

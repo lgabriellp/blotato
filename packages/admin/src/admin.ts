@@ -45,11 +45,13 @@ async function run() {
   })
 }
 
-function reportError(error) {
-  if (error instanceof InputError || error.code === 'P0001') return console.error(error.message)
-  if (error.code === '23505' && process.argv[2] === 'link')
+function reportError(error: unknown) {
+  if (!(error instanceof Error)) return console.error('Admin command failed.')
+  const code = 'code' in error && error.code
+  if (error instanceof InputError || code === 'P0001') return console.error(error.message)
+  if (code === '23505' && process.argv[2] === 'link')
     return console.error('This account is already linked to another profile.')
-  console.error('Admin command failed.', error.code ?? error.name)
+  console.error('Admin command failed.', code || error.name)
 }
 
 try {

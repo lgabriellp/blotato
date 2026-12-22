@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
@@ -22,6 +22,20 @@ const { projects }: { projects: Project[] } = JSON.parse(
 const manifests = globSync('{apps,packages}/*/package.json', { cwd: root })
 
 export class TestEnv {
+  private nonTypeScriptScripts: string[] = []
+  inspectScripts() {
+    const paths = execFileSync('git', ['ls-files', '-coz', '--exclude-standard'], { cwd: root, encoding: 'utf8' })
+    this.nonTypeScriptScripts = paths.split('\0').filter((path) => {
+      const file = join(root, path)
+      if (/\.(?:[cm]?jsx?|sh|bash|zsh|ps1|py|rb)$/i.test(path)) return existsSync(file)
+      if (!/^\.github\/workflows\/.*\.ya?ml$/.test(path) || !existsSync(file)) return false
+      return /^\s*(?:- )?run:\s*[|>]/m.test(readFileSync(file, 'utf8'))
+    })
+  }
+  getNonTypeScriptScripts() {
+    return this.nonTypeScriptScripts
+  }
+
   private queryErrors: string[] = []
   inspectQueries() {
     const dir = mkdtempSync(join(tmpdir(), 'query-check-'))
@@ -164,7 +178,7 @@ function checkManifest({ file }: { file: string }) {
 }
 
 function checkRepositories() {
-  const files = ts.sys.readDirectory(root, ['.ts', '.tsx', '.mjs', '.js'], undefined, [
+  const files = ts.sys.readDirectory(root, ['.ts', '.tsx'], undefined, [
     'packages/*/src/**/*',
     'packages/*/test/**/*',
     'apps/*/src/**/*',
@@ -270,7 +284,6 @@ function checkArchitecture(files: string[]) {
     jsx: ts.JsxEmit.ReactJSX,
     target: ts.ScriptTarget.ES2023,
     strict: true,
-    allowJs: true,
     noEmit: true,
     skipLibCheck: true,
   })

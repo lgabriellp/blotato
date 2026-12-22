@@ -2,6 +2,14 @@ import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { manifests, src, TestEnv } from './architecture.test-env.ts'
 
+test('repository scripts use TypeScript and workflows keep script bodies in source files', () => {
+  const env = new TestEnv()
+
+  env.inspectScripts()
+
+  expect(env.getNonTypeScriptScripts()).toEqual([])
+})
+
 test('Moon resolves every workspace into an acyclic graph matching the dependsOn allowlist', () => {
   const env = new TestEnv()
 

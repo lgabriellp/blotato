@@ -6,7 +6,7 @@ or {
 } as $value where {
   or {
     and {
-      $filename <: not r".*packages/infra/src/edge\.mjs$",
+      $filename <: not r".*packages/infra/src/edge\.ts$",
       $value <: r"^['\x22]?(?:(?:pnpm(?: exec)?|npx) )?(?:wrangler|cf)(?:\s.*|['\x22])?$",
       $value <: within JsCallExpression(callee=$command) where {
         $command <: r"^(?:.*\.)?(?:exec|execFile|spawn)(?:Sync)?$"
@@ -14,7 +14,7 @@ or {
       register_diagnostic(span=$value, message="Run Cloudflare deployment commands only in build scripts or CI.", severity="error")
     },
     and {
-      $filename <: not r".*packages/infra/src/edge\.mjs$",
+      $filename <: not r".*packages/infra/src/edge\.ts$",
       $value <: r"(?i)^['\x22]?(?:(?:https?:)?//)?api\.cloudflare\.com(?:[/:?#'\x22].*)?$",
       register_diagnostic(span=$value, message="Keep Cloudflare management APIs in deployment tooling.", severity="error")
     },
