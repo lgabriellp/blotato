@@ -1,4 +1,17 @@
-import { defineSteps, dm, emailAutomation, incoming, link, reply, trigger, wait } from '@bloatato/testing/pricing'
+import {
+  defineSteps,
+  dm,
+  emailRequest,
+  incoming,
+  keywordAutomation,
+  link,
+  privateReply,
+  publicAndPrivateReply,
+  repeatedRequest,
+  reply,
+  trigger,
+  wait,
+} from '@bloatato/testing/pricing'
 import { type Keyword, random } from '@bloatato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { TestEnv } from './conversation.test-env.ts'
@@ -22,18 +35,10 @@ describe('receive a DM → send link', () => {
   })
 })
 
-describe('comment → ask for email by DM → receive email → send link', () => {
-  const { steps, stepNames } = defineSteps({
-    receiveComment: trigger,
-    askForEmailDm: dm,
-    waitForEmailDm: wait,
-    sendLinkDm: link,
-  })
-
+describe('comment → private DM', () => {
   test('a comment without the keyword starts no conversation', async () => {
     const env = new TestEnv()
-    const keyword = random.keyword()
-    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
+    const automation = await env.setupAutomation(keywordAutomation(privateReply))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
 
     await env.receiveComment({ automation, text: random.text() })
@@ -42,11 +47,31 @@ describe('comment → ask for email by DM → receive email → send link', () =
     expect(await env.getConversationIds({ automation })).toEqual([])
     expect(await env.getSentDms({ automation })).toEqual([])
   })
+})
+
+describe('comment → public reply → private DM', () => {
+  const { steps, stepNames } = publicAndPrivateReply
+
+  test('the opening comment advances past both a public reply and a private DM', async () => {
+    const env = new TestEnv()
+    const keyword = random.keyword()
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
+    expect(await env.getStepIndex({ automation })).toBeUndefined()
+
+    await env.receiveComment({ automation, text: keyword })
+    expect(await env.getStepIndex({ automation })).toBe(stepNames.completed)
+    expect(await env.getPublicReplies({ automation })).toEqual([reply.text])
+    expect(await env.getSentDms({ automation })).toEqual([{ text: dm.text }])
+  })
+})
+
+describe('comment → ask for email by DM → receive email → send link', () => {
+  const { steps, stepNames } = emailRequest
 
   test('a matching comment starts one conversation and asks for an email by DM', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
     expect(await env.getConversationIds({ automation })).toEqual([])
 
@@ -60,7 +85,7 @@ describe('comment → ask for email by DM → receive email → send link', () =
   test('a valid email DM sends the link and advances past the last step', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
 
     await env.performInteractions({ automation, interactions: commentThenEmail({ keyword }) })
@@ -72,7 +97,7 @@ describe('comment → ask for email by DM → receive email → send link', () =
   test('an invalid email DM keeps the same question open until a valid email arrives', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
 
     await env.receiveComment({ automation, text: keyword })
@@ -93,7 +118,7 @@ describe('comment → ask for email by DM → receive email → send link', () =
   test('ROB-18 a fresh comment after expiration starts a separate conversation and the old comment stays consumed', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
 
     const original = await env.receiveComment({ automation, text: keyword })
@@ -116,46 +141,28 @@ describe('comment → ask for email by DM → receive email → send link', () =
   })
 })
 
-describe('comment → public reply → ask for email by DM → receive email → send link', () => {
-  const { steps, stepNames } = defineSteps({
-    receiveComment: trigger,
-    replyToComment: reply,
-    askForEmailDm: dm,
-    waitForEmailDm: wait,
-    sendLinkDm: link,
-  })
+describe('comment → ask for the same email twice by DM → send link', () => {
+  const { steps, stepNames } = repeatedRequest
 
-  test('the opening comment advances past both a public reply and a private DM', async () => {
+  test('an invalid email DM leaves the second question open', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
 
-    await env.receiveComment({ automation, text: keyword })
-    expect(await env.getStepIndex({ automation })).toBe(stepNames.waitForEmailDm)
-    expect(await env.getPublicReplies({ automation })).toEqual([reply.text])
-    expect(await env.getSentDms({ automation })).toEqual([{ text: dm.text }])
+    await env.performInteractions({ automation, interactions: commentThenEmail({ keyword }) })
+    expect(env.getStepIndexes()).toEqual([stepNames.waitForEmailDm, stepNames.waitForSecondEmailDm])
+    const sent = await env.getSentDms({ automation })
 
-    await env.receiveDm({ automation, text: random.email() })
-    expect(await env.getStepIndex({ automation })).toBe(stepNames.completed)
-    expect(await env.getSentDms({ automation })).toEqual([{ text: dm.text }, { text: link.text }])
-  })
-})
-
-describe('comment → ask for the same email twice by DM → send link', () => {
-  const { steps, stepNames } = defineSteps({
-    receiveComment: trigger,
-    askForEmailDm: dm,
-    waitForEmailDm: wait,
-    askAgainDm: dm,
-    waitForSecondEmailDm: wait,
-    sendLinkDm: link,
+    await env.receiveDm({ automation, text: random.invalidEmail() })
+    expect(await env.getStepIndex({ automation })).toBe(stepNames.waitForSecondEmailDm)
+    expect(await env.getSentDms({ automation })).toEqual(sent)
   })
 
   test('ROB-12 a replay cannot answer the next question but a fresh DM with identical text can', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
 
     await env.receiveComment({ automation, text: keyword })
@@ -191,25 +198,10 @@ describe('comment → collect email, confirmation and billing email by DM → se
     sendLinkDm: link,
   })
 
-  test('an invalid confirmation DM leaves the second question open', async () => {
-    const env = new TestEnv()
-    const keyword = random.keyword()
-    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
-    expect(await env.getStepIndex({ automation })).toBeUndefined()
-
-    await env.performInteractions({ automation, interactions: commentThenEmail({ keyword }) })
-    expect(env.getStepIndexes()).toEqual([stepNames.waitForEmailDm, stepNames.waitForConfirmationDm])
-    const sent = await env.getSentDms({ automation })
-
-    await env.receiveDm({ automation, text: random.invalidEmail() })
-    expect(await env.getStepIndex({ automation })).toBe(stepNames.waitForConfirmationDm)
-    expect(await env.getSentDms({ automation })).toEqual(sent)
-  })
-
   test('ROB-11 three consecutive questions each consume one matching email DM', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
 
     await env.receiveComment({ automation, text: keyword })

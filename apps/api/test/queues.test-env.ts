@@ -13,6 +13,7 @@ import {
   interactions,
   makeVisible,
   outboxDelays,
+  seedProfile,
   setAttempt,
   actions as tenantActions,
 } from '@bloatato/database/fixtures'
@@ -223,12 +224,6 @@ export class TestEnv {
   async acceptDelivery({ args }: { args: Parameters<typeof fetch> }) {
     return this.shop.graph.request(...args)
   }
-  getDmText({ delivery }: { delivery: { body: Record<string, unknown> } }) {
-    const message = delivery.body.message
-    if (!message || typeof message !== 'object' || !('text' in message) || typeof message.text !== 'string')
-      throw new Error('Missing DM text')
-    return message.text
-  }
   async sendExtraDm({ text }: { text: string }) {
     const { accountId, graph, contactId } = this.shop
     await instagramGraph(accountId, 'test-token', graph.request).sendMessage(contactId, text)
@@ -271,8 +266,8 @@ export class TestEnv {
     this.lastJobs = await Promise.all(Array.from({ length: workers }, () => this.shop.incoming()))
   }
 
-  getPendingJobs() {
-    return pendingJobs(db, this.shop.tenant_id)
+  getPendingJobs({ tenantId }: { tenantId?: string } = {}) {
+    return pendingJobs(db, tenantId ?? this.shop.tenant_id)
   }
   getActions() {
     return this.shop.actions()
@@ -291,6 +286,9 @@ export class TestEnv {
   }
   getDeadLetters() {
     return deadLetters(db, this.shop.tenant_id)
+  }
+  async setupLinkedProfile({ accountId, tenantId }: { accountId: string; tenantId: string }) {
+    await seedProfile(db, tenantId, accountId, false)
   }
   async setupAutomation(options: ShopOptions) {
     this.shop = await createShop(db, options)

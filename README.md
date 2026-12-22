@@ -489,6 +489,11 @@ or activate an automation. Show the comments, DMs, queue deliveries and
 retries in the test body or a sequence defined beside the tests. Use the
 same named step indexes in API responses, delivery records and UI history.
 
+Use the shortest automation that can expose the bug. A queue backlog needs
+only a profile. A public reply retry needs a comment and one reply. Add a
+second action when checking that a receipt schedules it, and a waiting step
+when checking how the next input is handled.
+
 Group conversation tests by automation in a `describe` block. Start with the
 simplest interaction. Use `defineSteps` to build the automation and its typed
 `stepNames` index map from the same ordered definition. Give repeated prompts
@@ -516,7 +521,7 @@ describe('comment → ask for email by DM → receive email → send link', () =
   test('a valid email DM completes the conversation', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
 
     await env.performInteractions({ automation, interactions: commentThenEmail({ keyword }) })

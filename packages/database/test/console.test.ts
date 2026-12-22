@@ -63,7 +63,9 @@ test('prevents profile deletion from removing automations', async () => {
   const profile = env.getProfile()
   const other = await env.createProfile()
   for (const { tenant_id } of [profile, other]) {
-    await env.applyChange({ change: { type: 'automation', tenant_id, draft_config } })
+    await env.applyChange({
+      change: { type: 'automation', tenant_id, draft_config: { ...draft_config, steps: publicFlow.steps } },
+    })
   }
   const name = random.text()
   await env.applyChange({ change: { ...profile, type: 'tenant', name } })
@@ -150,7 +152,7 @@ test('requires a completed simulation and approval before enabling each revision
 test('warns about overlapping triggers and actual test matches within a tenant', async () => {
   const env = new TestEnv()
   await env.setupTenant()
-  const steps = pricingFlow.steps
+  const steps = publicFlow.steps
   const current = env.createDraft({ tenantId: env.getProfile().tenant_id, steps })
   const other = env.createDraft({ tenantId: (await env.createProfile()).tenant_id, steps })
   for (const [keyword, count, input] of [
@@ -174,8 +176,8 @@ test('competing edits preserve the enabled sequence and reject the stale writer'
   await env.setupTenant()
 
   const { id } = await env.setupAutomation({
-    steps: pricingFlow.steps,
-    approval: { input: legacy.keyword, replies: [random.email()] },
+    steps: publicFlow.steps,
+    approval: { input: legacy.keyword, replies: [] },
   })
   const edit = (revision: number) => ({
     id,
@@ -183,7 +185,7 @@ test('competing edits preserve the enabled sequence and reject the stale writer'
     type: 'automation',
     draft_config: {
       ...draft_config,
-      steps: [{ ...trigger, keyword: random.keyword() }, ...pricingFlow.steps.slice(1)],
+      steps: [{ ...trigger, keyword: random.keyword() }, reply],
     },
   })
   await env.applyConcurrently({ changes: [edit(1), edit(1)] })
@@ -191,7 +193,7 @@ test('competing edits preserve the enabled sequence and reject the stale writer'
   expect(env.getStaleWriter()).toBeInstanceOf(InputError)
   await env.applyChange({ change: edit(2) })
   expect(env.getAutomation({ id })).toMatchObject({
-    active_config: draft_config,
+    active_config: { ...draft_config, steps: publicFlow.steps },
     enabled_at: expect.any(String),
     approved_at: null,
     revision: 3,
@@ -966,7 +968,7 @@ test('routes verified accounts independently of handles and prevents reassignmen
   await env.setupTenant()
 
   const { event } = pricingEvents()
-  await env.setupAutomation({ steps: pricingFlow.steps, approval: { input: event.text, replies: [random.email()] } })
+  await env.setupAutomation({ steps: publicFlow.steps, approval: { input: event.text, replies: [] } })
   const { tenant_id: tenantId } = env.getProfile()
   await env.tryReceiveComment({ comment: event })
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('not linked') })

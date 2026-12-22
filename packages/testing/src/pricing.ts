@@ -73,26 +73,21 @@ export const billingRequest = defineSteps({
   sendLinkDm: link,
 })
 
-export function emailAutomation({ steps, keyword }: { steps: Step[]; keyword: Keyword }) {
+export function keywordAutomation({ steps, keyword = random.keyword() }: { steps: Step[]; keyword?: Keyword }) {
   const [opening, ...responses] = steps
   const replies = responses.filter((step) => step.kind === 'trigger').map(() => random.email())
-  return { steps: [{ ...opening, keyword }, ...responses], approval: { input: keyword, replies } }
+  return { keyword, steps: [{ ...opening, keyword }, ...responses], approval: { input: keyword, replies } }
 }
 export const question = "What's your email?"
 export const guide = 'https://example.org/pricing'
 export const publicText = 'Sent you a DM!'
-export const guideFlow = defineSteps({
-  receiveComment: trigger,
-  replyToComment: { ...reply, text: publicText },
+export const publicReply = defineSteps({ receiveComment: trigger, replyToComment: reply })
+export const privateReply = defineSteps({ receiveComment: trigger, sendDm: dm })
+export const publicAndPrivateReply = defineSteps({ receiveComment: trigger, replyToComment: reply, askForEmailDm: dm })
+const guideSteps = {
   askForEmailDm: { ...dm, text: question },
   waitForEmailDm: wait,
   sendGuideDm: { ...link, text: guide },
-})
-export function guideAutomation() {
-  const keyword = random.keyword()
-  return {
-    keyword,
-    steps: [{ ...trigger, keyword }, ...guideFlow.steps.slice(1)],
-    approval: { input: keyword, replies: [random.email()] },
-  }
 }
+export const privateGuide = defineSteps({ receiveComment: trigger, ...guideSteps })
+export const guideFlow = defineSteps({ receiveComment: trigger, replyToComment: reply, ...guideSteps })

@@ -20,7 +20,9 @@ export class TestEnv {
   private profile!: Profile
   private readonly request = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected Meta call'))
   private readonly batches: { events: Awaited<ReturnType<typeof interactions>>; pending: number }[] = []
-
+  async setupPrimaryProfile({ mode }: { mode: 'test' | 'live' }) {
+    this.profile = await createProfile(mode === 'test', random.text())
+  }
   async setupAutomation({
     mode,
     automation,
@@ -28,7 +30,21 @@ export class TestEnv {
     mode: 'test' | 'live'
     automation: { steps: Step[]; approval: Sample; keyword: string }
   }) {
-    this.profile = await createProfile(mode === 'test', automation)
+    const { keyword, steps, approval } = automation
+    this.profile = await createProfile(mode === 'test', keyword)
+    const { db, tenant_id } = this.profile
+    const { automationId } = await commit(db, {
+      type: 'automation',
+      tenant_id,
+      draft_config: {
+        name: 'Pricing',
+        cover: 0,
+        steps,
+      },
+    })
+    const key = { tenant_id, id: automationId, revision: 1 }
+    await commit(db, { ...key, type: 'approve', runs: [approval] })
+    await commit(db, { ...key, type: 'toggle', enabled: true })
   }
   getTenantId() {
     return this.profile.tenant_id
@@ -167,7 +183,7 @@ export class TestEnv {
   async setupBacklog({ messages }: { messages: number }) {
     const { db, tenant_id, comment } = this.profile
     for (let i = 0; i < messages; i++)
-      await publish(db, 'inbox', { tenant_id, event: { ...comment, eventId: random.eventId(), text: 'unmatched' } })
+      await publish(db, 'inbox', { tenant_id, event: { ...comment, eventId: random.eventId() } })
   }
   async processBatch() {
     const { db, tenant_id } = this.profile
@@ -199,34 +215,19 @@ export class TestEnv {
     return pendingJobs(this.profile.db, tenantId)
   }
 }
-async function createProfile(
-  test: boolean,
-  { steps, approval, keyword }: { steps: Step[]; approval: Sample; keyword: string },
-) {
+async function createProfile(test: boolean, text: string) {
   const db = await openConsole()
   onTestFinished(db.destroy.bind(db))
   const tenant_id = random.id()
   const accountId = `test:${tenant_id}`
   await seedProfile(db, tenant_id, accountId, test)
-  const { automationId } = await commit(db, {
-    type: 'automation',
-    tenant_id,
-    draft_config: {
-      name: 'Pricing',
-      cover: 0,
-      steps,
-    },
-  })
-  const key = { tenant_id, id: automationId, revision: 1 }
-  await commit(db, { ...key, type: 'approve', runs: [approval] })
-  await commit(db, { ...key, type: 'toggle', enabled: true })
   const comment = {
     accountId,
     contactId: random.contactId(),
     type: 'comment.received' as const,
     mediaId: random.id(),
     eventId: random.eventId(),
-    text: keyword,
+    text,
     occurredAt: Date.now(),
   }
   return { db, tenant_id, accountId, comment }

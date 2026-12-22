@@ -1,9 +1,10 @@
 import {
   billingRequest,
   dm,
-  emailAutomation,
   emailRequest,
+  keywordAutomation,
   link,
+  privateReply,
   repeatedRequest,
   trigger,
 } from '@bloatato/testing/pricing'
@@ -11,12 +12,54 @@ import { random } from '@bloatato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { TestEnv } from './conversation-processing.test-env.ts'
 
+describe('comment → private DM', () => {
+  const { steps, stepNames } = privateReply
+  test('ROB-17 a permanently failed DM consumes its slot and a higher limit permits only a fresh comment', async () => {
+    const env = new TestEnv()
+    const keyword = random.keyword()
+    const automation = await env.setupAutomation({
+      ...keywordAutomation({ steps, keyword }),
+      maxConversationsPerPerson: 1,
+    })
+    expect(await env.getStepIndex({ automation })).toBeUndefined()
+    await env.receiveComment({ automation, text: keyword })
+    const conversation = env.getStartedConversation({ automation })
+    expect(await env.getConversation({ conversation })).toMatchObject({ step_index: stepNames.sendDm })
+    const eventId = random.eventId()
+    expect(await env.getLatestDmDelivery({ conversation })).toMatchObject({ status: 'pending' })
+
+    const claim = await env.claimDmDelivery({ conversation })
+    expect(await env.getLatestDmDelivery({ conversation })).toMatchObject({ status: 'sending' })
+    await env.rejectDmDelivery({ claim })
+    expect(await env.getLatestDmDelivery({ conversation })).toMatchObject({ status: 'failed' })
+    expect(await env.getConversation({ conversation })).toMatchObject({ status: 'failed' })
+    const failed = await env.getConversation({ conversation })
+
+    await env.receiveComment({ automation, text: keyword, eventId })
+    expect(env.getResult()).toEqual([])
+    await env.replaceAutomation({
+      conversation,
+      ...keywordAutomation({ steps, keyword }),
+      maxConversationsPerPerson: 2,
+    })
+    expect(await env.getConversation({ conversation })).toEqual(failed)
+    await env.receiveComment({ automation, text: keyword, eventId })
+    expect(env.getResult()).toEqual([])
+
+    await env.receiveComment({ automation, text: keyword })
+    const fresh = env.getStartedConversation({ automation })
+    expect(await env.getConversation({ conversation: fresh })).toMatchObject({ automation_revision: 2 })
+    expect(await env.getConversation({ conversation })).toEqual(failed)
+    expect(await env.getConversations({ conversation })).toHaveLength(2)
+  })
+})
+
 describe('comment → request email → send link', () => {
   const { steps, stepNames } = emailRequest
   test('a private DM stays on its delivery step until the receipt arrives', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation({ ...emailAutomation({ steps, keyword }) })
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
@@ -50,7 +93,7 @@ describe('comment → request email → send link', () => {
   test('ROB-14 an email DM at the exact expiration timestamp is too late', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation({ ...emailAutomation({ steps, keyword }) })
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
@@ -80,7 +123,7 @@ describe('comment → request email → send link', () => {
     const env = new TestEnv()
     const openingId = random.eventId()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation({ ...emailAutomation({ steps, keyword }) })
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword, eventId: openingId })
     const conversation = env.getStartedConversation({ automation })
@@ -111,48 +154,14 @@ describe('comment → request email → send link', () => {
       step_index: stepNames.waitForEmailDm,
     })
   })
-
-  test('ROB-17 a permanently failed DM consumes its slot and a higher limit permits only a fresh comment', async () => {
-    const env = new TestEnv()
-    const keyword = random.keyword()
-    const automation = await env.setupAutomation({
-      ...emailAutomation({ steps, keyword }),
-      maxConversationsPerPerson: 1,
-    })
-    expect(await env.getStepIndex({ automation })).toBeUndefined()
-    await env.receiveComment({ automation, text: keyword })
-    const conversation = env.getStartedConversation({ automation })
-    expect(await env.getConversation({ conversation })).toMatchObject({ step_index: stepNames.askForEmailDm })
-    const eventId = random.eventId()
-    expect(await env.getLatestDmDelivery({ conversation })).toMatchObject({ status: 'pending' })
-
-    const claim = await env.claimDmDelivery({ conversation })
-    expect(await env.getLatestDmDelivery({ conversation })).toMatchObject({ status: 'sending' })
-    await env.rejectDmDelivery({ claim })
-    expect(await env.getLatestDmDelivery({ conversation })).toMatchObject({ status: 'failed' })
-    expect(await env.getConversation({ conversation })).toMatchObject({ status: 'failed' })
-    const failed = await env.getConversation({ conversation })
-
-    await env.receiveComment({ automation, text: keyword, eventId })
-    expect(env.getResult()).toEqual([])
-    await env.replaceAutomation({ conversation, ...emailAutomation({ steps, keyword }), maxConversationsPerPerson: 2 })
-    expect(await env.getConversation({ conversation })).toEqual(failed)
-    await env.receiveComment({ automation, text: keyword, eventId })
-    expect(env.getResult()).toEqual([])
-
-    await env.receiveComment({ automation, text: keyword })
-    const fresh = env.getStartedConversation({ automation })
-    expect(await env.getConversation({ conversation: fresh })).toMatchObject({ automation_revision: 2 })
-    expect(await env.getConversation({ conversation })).toEqual(failed)
-    expect(await env.getConversations({ conversation })).toHaveLength(2)
-  })
 })
+
 describe('comment → request email twice → send link', () => {
   const { steps, stepNames } = repeatedRequest
   test('ROB-12 replaying an email DM creates no additional delivery', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation({ ...emailAutomation({ steps, keyword }) })
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
@@ -195,7 +204,7 @@ describe('comment → request email twice → send link', () => {
   test('ROB-19 two replacements preserve the original DM prompts, reply window and final response', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation({ ...emailAutomation({ steps, keyword }) })
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
@@ -209,11 +218,11 @@ describe('comment → request email twice → send link', () => {
       automation_revision: 1,
     })
 
-    await env.replaceAutomation({ conversation, ...emailAutomation({ steps: emailRequest.steps, keyword }) })
+    await env.replaceAutomation({ conversation, ...keywordAutomation({ steps: emailRequest.steps, keyword }) })
     expect(await env.getConversation({ conversation })).toEqual(original)
     await env.replaceAutomation({
       conversation,
-      ...emailAutomation({ steps: [trigger, { ...dm, text: 'Latest' }], keyword }),
+      ...keywordAutomation({ steps: [trigger, { ...dm, text: 'Latest' }], keyword }),
     })
     expect(await env.getConversation({ conversation })).toEqual(original)
 
@@ -254,7 +263,7 @@ describe('comment → request email, confirmation and billing email → send lin
   test('ROB-11 each email DM schedules one delivery on the original conversation', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation({ ...emailAutomation({ steps, keyword }) })
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
@@ -297,7 +306,7 @@ describe('comment → request email, confirmation and billing email → send lin
   test('ROB-04 an early email DM deferred for the first prompt cannot answer the third', async () => {
     const env = new TestEnv()
     const keyword = random.keyword()
-    const automation = await env.setupAutomation({ ...emailAutomation({ steps, keyword }) })
+    const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
     expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
