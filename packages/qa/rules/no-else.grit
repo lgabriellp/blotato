@@ -1,0 +1,5 @@
+language js
+
+JsElseClause() as $clause where {
+  register_diagnostic(span=$clause, message="Avoid else and else if. Prefer a guard clause or an early return.", severity="error")
+}

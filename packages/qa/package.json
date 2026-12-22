@@ -1,0 +1,18 @@
+{
+  "name": "@bloatato/qa",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./smoke": "./src/smoke.mjs"
+  },
+  "scripts": {
+    "smoke": "node src/smoke.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

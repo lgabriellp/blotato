@@ -1,0 +1,36 @@
+language js
+
+or {
+  JsIdentifierExpression() as $name,
+  JsNamedImportSpecifier() as $name,
+  JsVariableDeclarator(id=JsObjectBindingPattern() as $name, initializer=JsInitializerClause(expression=$source)) where {
+    $source <: r"^(?:globalThis|self|window|navigator)$"
+  },
+  JsStaticMemberExpression(member=$name),
+  JsComputedMemberExpression(member=$name)
+} as $access where {
+  or {
+    and {
+      $filename <: r".*packages/(?:database|domain)/.*",
+      $name <: r"^['\x22]?(?:lookupDelivery|replyToComment|sendPrivateReply|sendMessage|instagramGraph)(?:['\x22]|\s+as\s+\w+)?$"
+    },
+    $name <: r"(?s)^\{.*\b(?:fetch|WebSocket|XMLHttpRequest|EventSource|sendBeacon)\b.*\}$",
+    $name <: r"^['\x22`]?(?:WebSocket|XMLHttpRequest|EventSource|sendBeacon)['\x22`]?$",
+    and {
+      $name <: r"^['\x22`]?fetch['\x22`]?$",
+      $access <: not within JsCallExpression() as $request where {
+        $filename <: r".*apps/console/.*",
+        $request <: r"(?s)^fetch\(\s*['\x22`]/api/.*"
+      } ,
+      $access <: not within JsCallExpression() as $test where {
+        $filename <: r".*apps/[^/]+/test/.*",
+        $test <: r"(?s)^fetch\(\s*['\x22`]http://127\.0\.0\.1:.*"
+      } ,
+      not and {
+        $filename <: r".*apps/[^/]+/(?:(?:src/)?edge\.ts|src/server\.ts|test/.*)$",
+        $access <: r"^(?:api|jobs|worker|edge|consoleEdge|apiEdge|workerEdge|env\.(?:API|JOBS))\.fetch$"
+      }
+    }
+  },
+  register_diagnostic(span=$access, message="Keep outbound HTTP in an integration package. Console requests must use /api/.", severity="error")
+}

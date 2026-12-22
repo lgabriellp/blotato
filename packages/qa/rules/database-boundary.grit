@@ -1,0 +1,26 @@
+language js
+
+or {
+  or {
+    JsIdentifierExpression(),
+    JsStringLiteralExpression(),
+    JsTemplateChunkElement()
+  } as $method where { $method <: r"(?is)^(?:pgmq|.*\bpgmq[\x22]?\s*\..*)$" },
+  or {
+    JsStaticMemberExpression(member=$method),
+    JsComputedMemberExpression(member=$method),
+    JsCallExpression(callee=$method),
+    JsTemplateExpression(tag=$method)
+  } as $access where {
+    or {
+      $method <: r"^['\x22]?(?:selectFrom|insertInto|replaceInto|mergeInto|updateTable|deleteFrom|selectNoFrom|transaction|startTransaction|executeQuery|createTable|alterTable|dropTable|createIndex|dropIndex|sql)['\x22]?$",
+      $method <: r"(?i)^(?:db|database|pg|pglite|postgres|pool|client|trx|connection)\??\.(?:query|exec|execute)$",
+      and {
+        $method <: r"(?i)^(?:.*\.)?(?:query|exec|execute)$",
+        $access <: r"(?is)^(?:.*\.)?(?:query|exec|execute)\(\s*['\x22`]\s*(?:select|insert|update|delete|create|drop|alter|with|set)\s.+"
+      }
+    }
+  }
+} as $query where {
+  register_diagnostic(span=$query, message="Keep database queries in packages/database.", severity="error")
+}

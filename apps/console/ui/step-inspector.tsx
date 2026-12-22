@@ -1,6 +1,7 @@
 import {
+  type Action,
+  actionFields,
   actionTypes,
-  dmTextLimit,
   missingAction,
   type Step,
   sequenceIssue,
@@ -14,23 +15,27 @@ import type { ReactNode, Ref } from 'react'
 import { Icon, stepName, steps, triggerSummary } from './art'
 
 function TriggerPicker({
+  visible,
   trigger,
   change,
   ref,
   focus,
 }: {
+  visible: boolean
   trigger: Trigger | null
   change: (next: Trigger) => void
   ref?: Ref<HTMLSelectElement>
   focus?: boolean
 }) {
+  if (!visible) return null
+
   return (
     <label>
       Trigger type
       <select
         ref={ref}
         // biome-ignore lint/a11y/noAutofocus: Focus a follow-up picker after Add trigger.
-        autoFocus={focus}
+        autoFocus={focus && !trigger}
         required
         value={trigger?.type ?? ''}
         onChange={(e) => {
@@ -38,11 +43,7 @@ function TriggerPicker({
           if (type) change({ kind: 'trigger', type, keyword: trigger?.keyword ?? '' })
         }}
       >
-        {!trigger && (
-          <option value="" disabled>
-            Select a trigger
-          </option>
-        )}
+        <PickerPlaceholder selected={!!trigger}>Select a trigger</PickerPlaceholder>
         {triggerEvents.map((type) => (
           <option value={type} key={type}>
             {steps[type][0]}
@@ -53,7 +54,32 @@ function TriggerPicker({
   )
 }
 
-function EmailToggle({ checked, change }: { checked: boolean; change: (value: boolean) => void }) {
+function toggleLabel(checked: boolean) {
+  if (checked) return 'On'
+  return 'Off'
+}
+
+function keywordHint(trigger: Trigger) {
+  if (trigger.type === 'dm.received') return `${triggerSummary(trigger)}.`
+  return 'Matches any capitalization.'
+}
+
+const keywordLabel = {
+  'comment.received': 'Comment keyword (required)',
+  'dm.received': 'DM keyword (optional)',
+}
+
+function EmailToggle({
+  visible,
+  checked,
+  change,
+}: {
+  visible: boolean
+  checked: boolean
+  change: (value: boolean) => void
+}) {
+  if (!visible) return null
+
   return (
     <label className="email-toggle">
       Contains email
@@ -66,7 +92,7 @@ function EmailToggle({ checked, change }: { checked: boolean; change: (value: bo
         onClick={() => change(!checked)}
       >
         <span />
-        {checked ? 'On' : 'Off'}
+        {toggleLabel(checked)}
       </button>
     </label>
   )
@@ -94,23 +120,31 @@ export function StepInspector({
   autoFocus?: boolean
 }) {
   const step = sequence[selected] ?? null
-  const trigger = !adding && step?.kind === 'trigger' ? step : null
-  const action = !adding && step?.kind === 'action' ? step : undefined
+  function selection() {
+    if (adding) return { position: actionPosition(sequence, selected), deleteCount: 0, trigger: null }
+    if (step?.kind === 'action') return { position: selected, deleteCount: 1, trigger: null, action: step }
+    return { position: selected, deleteCount: 1, trigger: step }
+  }
+  const { position, deleteCount, trigger, action } = selection()
   const { background, color } = workflowColors[cover]
-  const [label, icon] = adding
-    ? (['New action', 'plus'] as const)
-    : step
-      ? steps[step.type]
-      : ([selected ? 'New trigger' : 'When', 'flow'] as const)
-
-  const position = adding ? actionPosition(sequence, selected) : selected
+  function heading() {
+    if (adding) return ['New action', 'plus'] as const
+    if (step) return steps[step.type]
+    if (selected) return ['New trigger', 'flow'] as const
+    return ['When', 'flow'] as const
+  }
+  const [label, icon] = heading()
   function replace(next: Step) {
     const updated = [...sequence]
-    updated.splice(position, adding ? 0 : 1, next)
+    updated.splice(position, deleteCount, next)
     return updated
   }
-  function asAction(type: Task): Step {
-    return { kind: 'action', type, text: action?.text ?? '' }
+  function update(next: Step) {
+    change(replace(next))
+    if (adding) select(position)
+  }
+  function insertionHint() {
+    if (adding && position < sequence.length) return stepName(sequence, position)
   }
 
   return (
@@ -121,95 +155,173 @@ export function StepInspector({
         </span>
         {label}
       </h2>
-      {!adding && !action && (
-        <TriggerPicker
-          key={selected}
-          focus={autoFocus && selected > 0 && !trigger}
-          ref={pickerRef}
-          trigger={trigger}
-          change={(next) => change(replace(next))}
-        />
-      )}
-      {trigger && (
-        <>
-          {selected > 0 && <p>Wait for this follower after {stepName(sequence, selected - 1)}.</p>}
-          {trigger.type === 'dm.received' && (
-            <EmailToggle
-              checked={!!trigger.containsEmail}
-              change={(containsEmail) => change(replace({ ...trigger, containsEmail }))}
-            />
-          )}
-          <label>
-            {trigger.type === 'comment.received' ? 'Comment keyword (required)' : 'DM keyword (optional)'}
-            <input
-              required={trigger.type === 'comment.received'}
-              aria-invalid={trigger.type === 'comment.received' && !trigger.keyword?.trim()}
-              maxLength={60}
-              value={trigger.keyword ?? ''}
-              placeholder="Enter a keyword"
-              onChange={(e) => change(replace({ ...trigger, keyword: e.target.value }))}
-            />
-          </label>
-          <small>
-            {trigger.type === 'dm.received' ? `${triggerSummary(trigger)}.` : 'Matches any capitalization.'}
-            {selected === 0 && ' Create a separate automation for each independent trigger.'}
-          </small>
-        </>
-      )}
-      {(adding || action) && (
-        <>
-          <label>
-            Action type
-            <select
-              ref={pickerRef}
-              key={String(adding)}
-              required
-              // biome-ignore lint/a11y/noAutofocus: Focus the picker after Add action.
-              autoFocus={autoFocus && adding}
-              value={action?.type ?? ''}
-              onChange={(e) => {
-                change(replace(asAction(e.target.value as Task)))
-                if (adding) select(position)
-              }}
-            >
-              {!action && (
-                <option value="" disabled>
-                  Select an action
-                </option>
-              )}
-              {actionTypes.map((type) => {
-                const issue = type === action?.type ? undefined : sequenceIssue(replace(asAction(type)))
-                const reason = issue === missingAction ? undefined : issue
-                return (
-                  <option key={type} value={type} disabled={!!reason} title={reason}>
-                    {steps[type][0]}
-                  </option>
-                )
-              })}
-            </select>
-          </label>
-          {!action && position < sequence.length && (
-            <small>Runs before {stepName(sequence, position)} to keep the next trigger in place.</small>
-          )}
-          {action && (
-            <label>
-              {action.type === 'comment.send' ? 'Comment reply (required)' : 'Private message (required)'}
-              <textarea
-                required
-                // biome-ignore lint/a11y/noAutofocus: Continue typing immediately after choosing the new action type.
-                autoFocus={autoFocus && !action.text}
-                aria-invalid={!action.text.trim()}
-                rows={4}
-                maxLength={action.type === 'dm.send' ? dmTextLimit : 500}
-                value={action.text}
-                placeholder={action.type === 'dm.send' ? 'Write a message or paste a link…' : 'Write a public reply…'}
-                onChange={(e) => change(replace({ ...action, text: e.target.value }))}
-              />
-            </label>
-          )}
-        </>
-      )}
+      <TriggerPicker
+        visible={!adding && !action}
+        key={selected}
+        focus={autoFocus && selected > 0}
+        ref={pickerRef}
+        trigger={trigger}
+        change={update}
+      />
+      <TriggerFields trigger={trigger} sequence={sequence} selected={selected} change={update} />
+      <ActionFields
+        adding={adding}
+        action={action}
+        autoFocus={autoFocus}
+        pickerRef={pickerRef}
+        before={insertionHint()}
+        issueFor={(next) => sequenceIssue(replace(next))}
+        change={update}
+      />
       {children}
     </aside>
   )
+}
+
+function TriggerFields({
+  trigger,
+  sequence,
+  selected,
+  change,
+}: {
+  trigger: Trigger | null
+  sequence: Step[]
+  selected: number
+  change: (next: Trigger) => void
+}) {
+  if (!trigger) return null
+
+  return (
+    <>
+      <TriggerHint sequence={sequence} selected={selected} />
+      <EmailToggle
+        visible={trigger.type === 'dm.received'}
+        checked={!!trigger.containsEmail}
+        change={(containsEmail) => change({ ...trigger, containsEmail })}
+      />
+      <label>
+        {keywordLabel[trigger.type]}
+        <input
+          required={trigger.type === 'comment.received'}
+          aria-invalid={trigger.type === 'comment.received' && !trigger.keyword?.trim()}
+          maxLength={60}
+          value={trigger.keyword ?? ''}
+          placeholder="Enter a keyword"
+          onChange={(e) => change({ ...trigger, keyword: e.target.value })}
+        />
+      </label>
+      <small>
+        {keywordHint(trigger)}
+        {selected === 0 && ' Create a separate automation for each independent trigger.'}
+      </small>
+    </>
+  )
+}
+
+function ActionText({
+  action,
+  autoFocus,
+  change,
+}: {
+  action?: Action
+  autoFocus?: boolean
+  change: (next: Action) => void
+}) {
+  if (!action) return null
+
+  return (
+    <label>
+      {actionFields[action.type].label} (required)
+      <textarea
+        required
+        // biome-ignore lint/a11y/noAutofocus: Continue typing immediately after choosing the new action type.
+        autoFocus={autoFocus && !action.text}
+        aria-invalid={!action.text.trim()}
+        rows={4}
+        maxLength={actionFields[action.type].limit}
+        value={action.text}
+        placeholder={
+          { 'dm.send': 'Write a message or paste a link…', 'comment.send': 'Write a public reply…' }[action.type]
+        }
+        onChange={(e) => change({ ...action, text: e.target.value })}
+      />
+    </label>
+  )
+}
+
+function ActionFields({
+  adding,
+  action,
+  autoFocus,
+  pickerRef,
+  before,
+  issueFor,
+  change,
+}: {
+  adding?: boolean
+  action?: Action
+  autoFocus?: boolean
+  pickerRef?: Ref<HTMLSelectElement>
+  before?: string
+  issueFor: (next: Action) => string | undefined
+  change: (next: Action) => void
+}) {
+  if (!adding && !action) return null
+
+  function actionIssue(type: Task) {
+    if (type === action?.type) return
+    const issue = issueFor(asAction(type))
+    if (issue !== missingAction) return issue
+  }
+  function asAction(type: Task): Action {
+    return { kind: 'action', type, text: action?.text ?? '' }
+  }
+
+  return (
+    <>
+      <label>
+        Action type
+        <select
+          ref={pickerRef}
+          key={String(!action)}
+          required
+          // biome-ignore lint/a11y/noAutofocus: Focus the picker after Add action.
+          autoFocus={autoFocus && !action}
+          value={action?.type ?? ''}
+          onChange={(e) => change(asAction(e.target.value as Task))}
+        >
+          <PickerPlaceholder selected={!!action}>Select an action</PickerPlaceholder>
+          {actionTypes.map((type) => {
+            const reason = actionIssue(type)
+            return (
+              <option key={type} value={type} disabled={!!reason} title={reason}>
+                {steps[type][0]}
+              </option>
+            )
+          })}
+        </select>
+      </label>
+      <ActionHint before={before} />
+      <ActionText action={action} autoFocus={autoFocus} change={change} />
+    </>
+  )
+}
+
+function PickerPlaceholder({ selected, children }: { selected: boolean; children: string }) {
+  if (selected) return null
+  return (
+    <option value="" disabled>
+      {children}
+    </option>
+  )
+}
+
+function TriggerHint({ sequence, selected }: { sequence: Step[]; selected: number }) {
+  if (selected <= 0) return null
+  return <p>Wait for this follower after {stepName(sequence, selected - 1)}.</p>
+}
+
+function ActionHint({ before }: { before?: string }) {
+  if (!before) return null
+  return <small>Runs before {before} to keep the next trigger in place.</small>
 }

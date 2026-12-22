@@ -13,13 +13,59 @@ being rejected, and keep the scenario ID in the test name.
 | Workspace | Responsibilities |
 | --- | --- |
 | [apps/console](apps/console) | Next.js frontend, workflow editor, simulator and design system |
-| [apps/api](apps/api) | HTTP requests, Instagram webhook verification, health checks and admin CLI |
+| [apps/api](apps/api) | Shared Hono routes for Node.js and Cloudflare Workers, Instagram webhook verification and health checks |
 | [apps/worker](apps/worker) | Queue processing, outbound messages, reconciliation and expiration |
 | [packages/contracts](packages/contracts) | Shared Zod schemas, types and validation |
 | [packages/domain](packages/domain) | State transitions, workflow editing rules, simulation and approval |
 | [packages/database](packages/database) | Kysely queries, migrations, PGMQ, transactional execution and locking |
-| [packages/instagram](packages/instagram) | Webhook normalization, Graph API client and delivery history |
-| [packages/testing](packages/testing) | Shared pricing fixtures and a PGlite-backed fake Instagram transport |
+| [packages/instagram](packages/instagram) | Webhook normalization, Graph API client, delivery history and fake transport |
+| [packages/admin](packages/admin) | Operator CLI for migrations, profiles, account linking and dead letters |
+| [packages/infra](packages/infra) | Cloudflare build configuration, dry runs and deployment |
+| [packages/qa](packages/qa) | Architecture tests, Biome boundary rules and deployment smoke checks |
+| [packages/testing](packages/testing) | Shared pricing fixtures |
+
+### Workspace boundaries
+
+Each workspace lists its allowed direct `@bloatato/*` dependencies in
+`moon.yml` under `dependsOn`. An omitted list allows none. Use
+`scope: development` for dependencies used only by tests, as in
+[the console](apps/console/moon.yml). Vitest checks imports and
+`package.json` declarations against Moon's graph during `pnpm test`.
+
+Biome and the [GritQL rules](packages/qa/rules) enforce additional boundaries.
+
+- Keep SQL and query builders in `packages/database`. Use its public functions and
+  `@bloatato/database/fixtures` for integration test setup and assertions.
+- Keep Instagram API endpoints and SDKs in `packages/instagram`. Workers use
+  `instagramGraph` from `@bloatato/instagram` for delivery and history lookups.
+- Keep outbound HTTP in integration packages. The console can call `/api/` routes.
+  App tests can call a loopback server, and the smoke script can contact the deployment.
+- Keep Cloudflare service bindings, scheduled handlers and `waitUntil` in app edge entry points.
+  Use [the infrastructure package](packages/infra/src/edge.mjs) and CI for deployment tooling.
+- Pass Hyperdrive bindings from edge entry points to `@bloatato/database/connection`.
+  Keep Neon clients, PostgreSQL connections and PGMQ operations in `packages/database`.
+  Call `@bloatato/database/queue` for queue operations.
+- Read environment variables at entry points and in configuration. Pass settings to application code.
+  Domain code stays independent of the database and network.
+- Use public workspace exports for imports between workspaces. Packages cannot import apps.
+  React belongs in `apps/console`.
+- Export original names and shared type definitions. Rename imports locally, as in
+  `import { actions as tenantActions } from '@bloatato/database/fixtures'`, and use the alias in that file.
+
+Use static ES module imports. Keep bindings `const` unless they change. When a
+value depends on a condition, use a named function with early returns. Use
+object properties for keyed choices. Biome and GritQL reject dynamic imports,
+CommonJS, ternaries, `else` clauses and `switch` statements during `pnpm test`.
+
+Define React components at module scope. Pass optional data or a visibility
+prop to the child, as in `<RepairPanel paths={repair} onSelect={selectPath} />`.
+Return `null` inside the child when the data is absent. Keep hooks above that
+return. Biome flags both `ready && <Panel />` and `if (ready) return <Panel />`.
+The same rule covers HTML and SVG elements rendered with `&&` or `||`.
+Keep JSX props and child expressions to one `&&` or `||`. Give more complex
+conditions a name or split them into early returns in the child.
+
+### Request flow
 
 The API accepts signed Instagram notifications and wakes a background
 worker after the database commits. PostgreSQL owns execution state and both
@@ -36,6 +82,25 @@ Instagram → /api/instagram → PGMQ inbox → execution → PGMQ outbox → In
 See [deployment](docs/deployment.md) for the Cloudflare and Neon setup,
 [operations](docs/operations.md) for migrations, account linking and recovery,
 and [queues](docs/queues.md) for the transaction boundaries.
+
+### Repository conventions
+
+Use the repository pattern for all database access. Keep repository modules
+directly in [`packages/database/src`](packages/database/src). Group related
+queries by responsibility, such as queue operations in [`queue.ts`](packages/database/src/queue.ts)
+and administrative queries in [`admin.ts`](packages/database/src/admin.ts).
+Reuse an existing repository method when multiple callers need the same query.
+
+Always put the optional transaction last, after the method's other arguments.
+For example, call `deliveryProfile(db, tenantId)` on the default connection
+or `deliveryProfile(db, tenantId, trx)` inside a transaction. Use the shared
+`Transaction` type, declare `trx?: Transaction` and run queries through
+`trx ?? db`. Forward the same transaction to nested repository calls so
+all operations share the caller's commit or rollback.
+
+The [architecture test](packages/qa/test/architecture.test.ts) runs with
+`pnpm test` and checks relative imports, module placement, transaction signatures, forwarding
+and direct uses of the default connection inside transaction-aware methods.
 
 ## Run the console
 
@@ -350,19 +415,16 @@ Run `pnpm design-system` after editing the UI to regenerate the file.
 ## Checks
 
 ```sh
-pnpm check
 pnpm test
-pnpm typecheck
-pnpm build
 ```
 
-`pnpm check` runs Biome across the workspace and checks formatting, lint
-rules and import order. Use `pnpm check:fix` for safe fixes, `pnpm format`
-to format only or `pnpm lint` to lint only. The generated design system HTML
-is excluded. Regenerate it after formatting its sources.
+`pnpm test` checks formatting, lint rules and import order with Biome, type-checks
+every workspace, then runs the Vitest suites concurrently through Moon.
+Use `pnpm check:fix` for safe fixes. Regenerate the excluded design system HTML
+after formatting its sources.
 
-Moon runs the Vitest suites concurrently. Tests use distinct tenants in PGlite.
-`pnpm test` also runs the [deployment smoke script](scripts/smoke.mjs) offline.
+Integration tests use distinct tenants in PGlite. The suite also runs the
+[deployment smoke script](packages/qa/src/smoke.mjs) offline.
 Run just that test with `pnpm --dir apps/console exec vitest run test/smoke.test.tsx`.
 
 ## Instagram adapter
@@ -373,13 +435,13 @@ signature](https://developers.facebook.com/docs/graph-api/webhooks/getting-start
 against the raw request body before parsing it. The runtime deduplicates by tenant, event type and event ID.
 The normalized `eventId` is the comment ID or the
 DM's message ID. Each execution keeps its starting `event_id` even when a
-later DM advances it. Each `instagramGraph(accountId, accessToken, request)`
-client handles one professional account. Pass `fetch` for live requests.
+later DM advances it. Each `instagramGraph(accountId, accessToken)` client handles
+one professional account. Tests can pass a third argument to replace `fetch`.
 
-The concurrent Vitest suite injects a [fake transport](packages/testing/src/fake-instagram.ts)
-that records requests through Kysely in a shared in-memory PGlite database.
-Each test gets its own UUID tenant. Reads, writes, and the one-private-reply
-constraint all use `tenant_id`, so tests can reuse Instagram IDs safely.
+The concurrent Vitest suite injects a [fake transport](packages/instagram/src/fake-instagram.ts)
+from `@bloatato/instagram/testing`. API queue tests record accepted requests in
+[PGlite](packages/database/src/graph-fixture.ts). Instagram unit tests use an in-memory store.
+Both stores isolate deliveries and enforce one private reply per comment within each tenant.
 
 See the [PGMQ decision and queue comparison](docs/queues.md).
 

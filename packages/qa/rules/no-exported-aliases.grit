@@ -1,0 +1,44 @@
+language js
+
+or {
+  or {
+    JsExportNamedShorthandSpecifier(name=$name),
+    JsExportDefaultExpressionClause(expression=JsIdentifierExpression() as $name)
+  } as $ref where {
+    $ref <: within JsModule(items=$statements) ,
+    $statements <: some or {
+      JsVariableStatement(declaration=JsVariableDeclaration(declarators=$locals)) where {
+        $locals <: some or {
+          JsVariableDeclarator(id=$name, initializer=JsInitializerClause(expression=or {
+            JsIdentifierExpression(),
+            JsStaticMemberExpression(),
+            JsComputedMemberExpression()
+          })),
+          JsVariableDeclarator(id=$pattern) where {
+            $pattern <: contains JsObjectBindingPatternProperty() as $prop,
+            $prop <: contains JsIdentifierBinding() as $name
+          }
+        }
+      },
+      JsImport() as $imp where { $imp <: contains JsNamedImportSpecifier(local_name=$name) },
+      TsTypeAliasDeclaration(binding_identifier=$name, ty=TsReferenceType() as $target) where {
+        $target <: r"^[\w$.]+$"
+      }
+    }
+  },
+  JsExportNamedSpecifier(),
+  JsExportAsClause(),
+  JsExport(export_clause=TsTypeAliasDeclaration(ty=TsReferenceType() as $type)) where { $type <: r"^[\w$.]+$" },
+  JsExport(export_clause=JsVariableDeclarationClause(declaration=JsVariableDeclaration(declarators=$items))) where {
+    $items <: some or {
+      JsVariableDeclarator(id=JsIdentifierBinding(), initializer=JsInitializerClause(expression=or {
+        JsIdentifierExpression(),
+        JsStaticMemberExpression(),
+        JsComputedMemberExpression()
+      })),
+      JsVariableDeclarator(id=$binding) where { $binding <: contains JsObjectBindingPatternProperty() }
+    }
+  }
+} as $alias where {
+  register_diagnostic(span=$alias, message="Keep aliases local. Export the original name and rename it at the import site.", severity="error")
+}

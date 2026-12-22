@@ -33,7 +33,17 @@ export const paths = {
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   list: 'M4 6h.5M9 6h11M4 12h.5M9 12h11M4 18h.5M9 18h11',
 }
-export function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {
+export function Icon({
+  visible = true,
+  name,
+  size = 18,
+}: {
+  visible?: boolean
+  name: keyof typeof paths
+  size?: number
+}) {
+  if (!visible) return null
+
   return (
     <svg
       aria-hidden="true"
@@ -77,15 +87,26 @@ export const steps = {
 export function stepName(sequence: Step[], index: number) {
   const step = sequence[index]
   const label = steps[step.type][0]
-  return index === 0 ? label : step.kind === 'trigger' ? `${label} · after ${index}` : `${label} · ${index + 1}`
+  if (index === 0) return label
+  if (step.kind === 'trigger') return `${label} · after ${index}`
+  return `${label} · ${index + 1}`
+}
+
+export function stepSummary(step: Step) {
+  if (step.kind === 'trigger') return triggerSummary(step)
+  return `${steps[step.type][0]} “${step.text}”`
 }
 
 export function triggerSummary(trigger: Trigger) {
   const conditions = [trigger.keyword && `“${trigger.keyword}”`, trigger.containsEmail && 'an email address'].filter(
     Boolean,
   )
-  if (!conditions.length) return trigger.type === 'dm.received' ? 'Any incoming DM' : 'Enter a keyword'
-  return `${trigger.type === 'comment.received' ? 'Comment' : 'DM'} contains ${conditions.join(' and ')}`
+  if (!conditions.length) {
+    if (trigger.type === 'dm.received') return 'Any incoming DM'
+    return 'Enter a keyword'
+  }
+  const label = { 'comment.received': 'Comment', 'dm.received': 'DM' }[trigger.type]
+  return `${label} contains ${conditions.join(' and ')}`
 }
 
 const example = [
@@ -96,7 +117,17 @@ const example = [
   { kind: 'action', type: 'dm.send' },
 ] as const
 
-export function WorkflowPreview({ index, sequence }: { index: number; sequence?: Step[] }) {
+export function WorkflowPreview({
+  hideEmpty,
+  index,
+  sequence,
+}: {
+  hideEmpty?: boolean
+  index: number
+  sequence?: Step[]
+}) {
+  if (hideEmpty && !sequence?.length) return null
+
   const { background, color } = workflowColors[index]
   const nodes = sequence ?? [...example]
   const groups = interactionGroups(nodes)
@@ -129,9 +160,7 @@ export function WorkflowPreview({ index, sequence }: { index: number; sequence?:
                 <g key={action}>
                   <path d={`M18 0H33V${y}H47m-4 -4 4 4 -4 4`} stroke="currentColor" fill="none" strokeWidth="1.7" />
                   {symbol(action, 66, y)}
-                  {row === actions.length - 1 && group < groups.length - 1 && (
-                    <path d={`M84 ${y}H99V0H113m-4 -4 4 4 -4 4`} stroke="currentColor" fill="none" strokeWidth="1.7" />
-                  )}
+                  <NextGroupArrow lastRow={row === actions.length - 1} hasNext={group < groups.length - 1} y={y} />
                 </g>
               )
             })}
@@ -140,4 +169,9 @@ export function WorkflowPreview({ index, sequence }: { index: number; sequence?:
       </svg>
     </span>
   )
+}
+
+function NextGroupArrow({ lastRow, hasNext, y }: { lastRow: boolean; hasNext: boolean; y: number }) {
+  if (!lastRow || !hasNext) return null
+  return <path d={`M84 ${y}H99V0H113m-4 -4 4 4 -4 4`} stroke="currentColor" fill="none" strokeWidth="1.7" />
 }

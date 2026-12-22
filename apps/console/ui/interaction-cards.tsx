@@ -6,6 +6,7 @@ import { StepInspector } from './step-inspector'
 import { WorkflowCanvas } from './workflow-canvas'
 
 export function InteractionCards({
+  repairing,
   sequence,
   cover,
   change,
@@ -15,6 +16,7 @@ export function InteractionCards({
   issue,
   onChoosing,
 }: {
+  repairing?: boolean
   sequence: Step[]
   cover: number
   change: (sequence: Step[]) => void
@@ -27,15 +29,23 @@ export function InteractionCards({
   const [selected, setSelected] = useState(0)
   const [adding, setAdding] = useState(false)
   const pickerRef = useRef<HTMLSelectElement>(null)
+  if (repairing) return null
+
   function select(index: number, add?: 'action' | 'trigger') {
     setSelected(index)
     setAdding(add === 'action')
     onChoosing?.(!!add)
-    if (selected === index && (index === sequence.length || (adding && add))) pickerRef.current?.focus()
+    if (selected !== index) return
+    if (index === sequence.length || (adding && add)) pickerRef.current?.focus()
   }
 
   const addingTrigger = sequence.length > 0 && selected === sequence.length
+  const choosing = adding || addingTrigger
   const first = sequence[0]
+  function cancelSelection() {
+    if (addingTrigger) return select(selected - 1)
+    select(selected)
+  }
 
   return (
     <div className="builder">
@@ -45,7 +55,10 @@ export function InteractionCards({
         adding={adding}
         issue={issue}
         cover={cover}
-        select={(index) => select(index, index === sequence.length ? 'trigger' : undefined)}
+        select={(index) => {
+          if (index === sequence.length) return select(index, 'trigger')
+          select(index)
+        }}
         addAction={(source) => select(source, 'action')}
         addTrigger={() => select(sequence.length, 'trigger')}
         remove={(from) => {
@@ -66,21 +79,29 @@ export function InteractionCards({
         select={select}
         autoFocus
       >
-        {adding || addingTrigger ? (
-          <button type="button" className="button" onClick={() => select(addingTrigger ? selected - 1 : selected)}>
-            Cancel
-          </button>
-        ) : (
-          first &&
-          issue &&
-          issue !== missingAction && (
-            <div className="wait" role="status">
-              {issue}
-            </div>
-          )
-        )}
-        {first?.kind === 'trigger' && <ConflictNotice items={items} tenant={tenant} id={id} trigger={first} />}
+        <CancelSelection choosing={choosing} cancel={cancelSelection} />
+        <WorkflowIssue choosing={choosing} first={first} issue={issue} />
+        <ConflictNotice items={items} tenant={tenant} id={id} trigger={first} />
       </StepInspector>
+    </div>
+  )
+}
+
+function CancelSelection({ choosing, cancel }: { choosing: boolean; cancel: () => void }) {
+  if (!choosing) return null
+  return (
+    <button type="button" className="button" onClick={cancel}>
+      Cancel
+    </button>
+  )
+}
+
+function WorkflowIssue({ choosing, first, issue }: { choosing: boolean; first?: Step; issue?: string }) {
+  if (choosing || !first) return null
+  if (!issue || issue === missingAction) return null
+  return (
+    <div className="wait" role="status">
+      {issue}
     </div>
   )
 }

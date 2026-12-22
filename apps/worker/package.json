@@ -3,14 +3,15 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./edge": "./src/edge.ts",
     "./jobs": "./src/jobs.ts",
     "./recovery": "./src/recovery.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",
-    "build:edge": "node ../../scripts/build-edge.mjs worker",
-    "check:edge": "node --run build:edge && cd .edge && cf deploy --dry-run",
-    "deploy:edge": "node --run build:edge && cd .edge && cf deploy --no-provision",
+    "build:edge": "pnpm --dir ../../packages/infra build:edge worker",
+    "check:edge": "pnpm --dir ../../packages/infra check:edge worker",
+    "deploy:edge": "pnpm --dir ../../packages/infra deploy:edge worker",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -21,10 +22,9 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@bloatato/testing": "workspace:*",
     "@types/node": "24.10.1",
-    "cf": "1.2.0",
     "typescript": "5.9.3",
-    "vitest": "4.1.12",
-    "wrangler": "4.173.1"
+    "vitest": "4.1.12"
   }
 }

@@ -1,0 +1,14 @@
+{
+  "name": "@bloatato/infra",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:edge": "node src/edge.mjs build",
+    "check:edge": "node src/edge.mjs check",
+    "deploy:edge": "node src/edge.mjs deploy"
+  },
+  "devDependencies": {
+    "cf": "1.2.0",
+    "wrangler": "4.173.1"
+  }
+}

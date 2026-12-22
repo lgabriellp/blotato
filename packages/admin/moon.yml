@@ -1,0 +1,17 @@
+dependsOn:
+  - contracts
+  - database
+
+tasks:
+  test:
+    command: 'node --run test'
+    inputs:
+      - 'src/**/*'
+      - 'test/**/*'
+      - 'package.json'
+      - '/pnpm-lock.yaml'
+      - '/packages/contracts/src/**/*'
+      - '/packages/database/src/**/*'
+      - '/packages/database/vendor/**/*'
+      - '/packages/domain/src/**/*'
+      - '/packages/instagram/src/**/*'

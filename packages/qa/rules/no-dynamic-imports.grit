@@ -1,0 +1,5 @@
+language js
+
+JsImportCallExpression() as $node where {
+  register_diagnostic(span=$node, message="Use a static import at module scope.", severity="error")
+}

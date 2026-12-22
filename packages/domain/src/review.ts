@@ -23,6 +23,11 @@ export function newAutomation(tenant_id: string, config: Config): Automation {
   }
 }
 
+function archiveDate(type: 'archiveAutomation' | 'toggle') {
+  if (type === 'archiveAutomation') return new Date().toISOString()
+  return null
+}
+
 export function updateAutomation(
   item: Automation,
   change: Extract<Change, { type: 'automation' | 'approve' | 'toggle' | 'archiveAutomation' }>,
@@ -35,7 +40,7 @@ export function updateAutomation(
       ...item,
       enabled_at: null,
       last_enabled_at: item.enabled_at ?? item.last_enabled_at,
-      archived_at: change.type === 'archiveAutomation' ? new Date().toISOString() : null,
+      archived_at: archiveDate(change.type),
       active_config: null,
       active_revision: null,
     }
@@ -66,6 +71,12 @@ export function updateAutomation(
   }
 }
 
+function triggerLabel(trigger: Trigger) {
+  if (trigger.keyword) return trigger.keyword
+  if (trigger.containsEmail) return 'Contains email'
+  return 'Any DM'
+}
+
 export function conflicts(
   items: Automation[],
   tenant_id: string,
@@ -83,9 +94,7 @@ export function conflicts(
     return versions.flatMap(({ config, enabled }) =>
       (config.repair ?? [config.steps]).flatMap(([first]) => {
         if (first?.kind !== 'trigger' || !overlaps(first, trigger, input)) return []
-        return [
-          { name: config.name, keyword: first.keyword || (first.containsEmail ? 'Contains email' : 'Any DM'), enabled },
-        ]
+        return [{ name: config.name, keyword: triggerLabel(first), enabled }]
       }),
     )
   })

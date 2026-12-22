@@ -1,4 +1,5 @@
 import { commit } from '@bloatato/database'
+import { interactions } from '@bloatato/database/fixtures'
 import { openConsole } from '@bloatato/database/local'
 import { connect } from '@bloatato/database/postgres'
 import { publish } from '@bloatato/database/queue'
@@ -23,16 +24,14 @@ test('private dispatch and the scheduled sweep both drain committed inbox events
         tenant_id,
         event: { type: 'dm.received', accountId, eventId, occurredAt: Date.now(), contactId: 'mia', text: 'hi' },
       })
-    const interactions = () =>
-      db.selectFrom('interactions').select('event_id').where('tenant_id', '=', tenant_id).execute()
     await enqueue('first')
     expect((await jobs.fetch(new Request('https://internal/drain'), env)).status).toBe(404)
     expect(connect).not.toHaveBeenCalled()
     expect((await jobs.fetch(new Request('https://internal/drain', { method: 'POST' }), env)).status).toBe(204)
-    expect(await interactions()).toEqual([{ event_id: 'first' }])
+    expect(await interactions(db, tenant_id)).toMatchObject([{ event_id: 'first' }])
     await enqueue('second')
     await jobs.scheduled({}, env)
-    expect(await interactions()).toHaveLength(2)
+    expect(await interactions(db, tenant_id)).toHaveLength(2)
     expect(close).toHaveBeenCalledTimes(2)
   } finally {
     await destroy()

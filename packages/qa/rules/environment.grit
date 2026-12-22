@@ -1,0 +1,29 @@
+language js
+
+or {
+  or {
+    JsStaticMemberExpression(object=$obj, member=$key),
+    JsComputedMemberExpression(object=$obj, member=$key)
+  } where { $obj <: r"^(?:(?:globalThis\.)?process|import\.meta)$", $key <: r"^['\x22`]?env['\x22`]?$" },
+  JsVariableDeclarator(id=JsObjectBindingPattern() as $binding, initializer=JsInitializerClause(expression=$source)) where {
+    $source <: r"^(?:(?:globalThis\.)?process|import\.meta)$",
+    $binding <: r"(?s).*\benv\b.*"
+  },
+  JsVariableDeclarator(id=JsIdentifierBinding(), initializer=JsInitializerClause(expression=$alias)) where {
+    $alias <: r"^(?:(?:globalThis\.)?process|import\.meta)$"
+  },
+  or {
+    JsModuleSource(),
+    or {
+      JsStringLiteralExpression(),
+      JsTemplateExpression()
+    } as $literal where {
+      $literal <: within or {
+        JsImportCallExpression(),
+        JsCallExpression(callee=`require`)
+      }
+    }
+  } as $module where { $module <: r"^['\x22`](?:node:)?process['\x22`]$" }
+} as $access where {
+  register_diagnostic(span=$access, message="Read environment variables at an entry point or in configuration. Pass settings to other modules.", severity="error")
+}

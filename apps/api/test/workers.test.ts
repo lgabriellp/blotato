@@ -1,4 +1,5 @@
 import { createHash, createHmac } from 'node:crypto'
+import { seedProfile } from '@bloatato/database/fixtures'
 import { openConsole } from '@bloatato/database/local'
 import { connect } from '@bloatato/database/postgres'
 import { pendingJobs } from '@bloatato/database/queue'
@@ -30,6 +31,18 @@ async function openTestConnection() {
     },
   }
 }
+
+test('edge routes reject unsupported methods and disabled webhooks before opening a database', async () => {
+  const env = { JOBS: { fetch: vi.fn() } }
+  const ctx = { waitUntil: vi.fn() }
+  const post = (path: string) => api.fetch(new Request(`https://example.org/api/${path}`, { method: 'POST' }), env, ctx)
+  const health = await post('health')
+  expect(health.status).toBe(405)
+  expect(health.headers.get('Allow')).toBe('GET')
+  expect((await post('instagram')).status).toBe(404)
+  expect((await post('console')).status).toBe(404)
+  expect(env.JOBS.fetch).not.toHaveBeenCalled()
+})
 
 test('Only the configured hostname reaches the console and the API rejects unscoped job dispatch', async () => {
   const { DB, close, destroy } = await openTestConnection()
@@ -73,16 +86,7 @@ test('the edge isolates test profiles from Instagram and only forwards authorize
     return new Request(new URL(url, 'https://console.example.org'), { method, headers: { authorization } })
   }
   try {
-    await db
-      .insertInto('tenants')
-      .values({
-        tenant_id,
-        test: true,
-        name: 'Shop',
-        handle: `shop_${tenant_id.slice(0, 8)}`,
-        instagram_account_id: account,
-      })
-      .execute()
+    await seedProfile(db, tenant_id, account, true)
     const value = { id: 'comment', from: { id: 'mia' }, media: { id: 'post' }, text: 'pricing' }
     const body = JSON.stringify({
       object: 'instagram',

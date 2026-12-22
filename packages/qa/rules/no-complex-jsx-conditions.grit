@@ -1,0 +1,22 @@
+language js
+
+pattern logical($left, $right) {
+  contains or {
+    `$left && $right`,
+    `$left || $right`
+  } until not or {
+    JsParenthesizedExpression(),
+    JsUnaryExpression(),
+    JsLogicalExpression()
+  }
+}
+
+or {
+  JsxExpressionAttributeValue(expression=$expr),
+  JsxExpressionChild(expression=$expr)
+} as $value where {
+  $expr <: logical(left=$left, right=$right),
+  $right <: not contains JsxTagExpression() until not JsParenthesizedExpression(),
+  or { $left <: logical(), $right <: logical() },
+  register_diagnostic(span=$value, message="Give this condition a name or use guard clauses in the child component.", severity="error")
+}

@@ -1,14 +1,114 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "includes": ["**", "!!docs/design-system.html"] },
-  "formatter": { "enabled": true, "indentStyle": "space", "lineWidth": 120 },
-  "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "asNeeded" } },
-  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": ["**", "!!docs/design-system.html"]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "asNeeded"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        "noCommonJs": "error",
+        "noTernary": "error",
+        "useConst": "error"
+      },
+      "correctness": {
+        "noNestedComponentDefinitions": "error",
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error"
+      }
+    }
+  },
+  "plugins": [
+    "./packages/qa/rules/no-dynamic-imports.grit",
+    "./packages/qa/rules/no-else.grit",
+    "./packages/qa/rules/no-inline-jsx-blocks.grit",
+    "./packages/qa/rules/no-complex-jsx-conditions.grit",
+    "./packages/qa/rules/no-switch.grit",
+    "./packages/qa/rules/workspace-imports.grit",
+    "./packages/qa/rules/no-exported-aliases.grit",
+    "./packages/qa/rules/service-endpoints.grit"
+  ],
   "overrides": [
     {
+      "includes": [
+        "**",
+        "!apps/api/src/server.ts",
+        "!packages/admin/src/admin.mjs",
+        "!apps/console/next.config.mjs",
+        "!packages/infra/src/edge.mjs",
+        "!packages/qa/src/smoke.mjs",
+        "!apps/api/test/queues.test.ts"
+      ],
+      "plugins": ["./packages/qa/rules/environment.grit"]
+    },
+    {
+      "includes": ["**", "!apps/*/edge.ts", "!apps/*/src/edge.ts", "!apps/*/test/**", "!packages/infra/src/edge.mjs"],
+      "plugins": ["./packages/qa/rules/cloudflare-boundary.grit"]
+    },
+    {
+      "includes": ["**", "!packages/instagram/**"],
+      "plugins": ["./packages/qa/rules/instagram-boundary.grit"]
+    },
+    {
+      "includes": ["**", "!packages/instagram/**", "!packages/qa/src/smoke.mjs", "!packages/infra/src/edge.mjs"],
+      "plugins": ["./packages/qa/rules/no-network.grit"]
+    },
+    {
+      "includes": ["**", "!packages/database/**"],
+      "plugins": ["./packages/qa/rules/database-boundary.grit"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "kysely",
+                      "kysely/**",
+                      "pg",
+                      "pg/**",
+                      "@electric-sql/pglite",
+                      "@electric-sql/pglite/**",
+                      "postgres",
+                      "node:sqlite"
+                    ],
+                    "message": "Keep database queries in packages/database."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["**/*.test.ts"],
-      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "off"
+          }
+        }
+      }
     }
   ]
 }

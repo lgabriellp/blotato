@@ -15,7 +15,8 @@ export function advance(steps: Step[], stepIndex: number, outcome: Outcome) {
   const pending = steps[stepIndex]
   if (!pending) return stepIndex
   if (pending.kind === 'action') {
-    return outcome.type === pending.type && 'resultId' in outcome && outcome.resultId.trim() ? stepIndex + 1 : stepIndex
+    if (outcome.type === pending.type && 'resultId' in outcome && outcome.resultId.trim()) return stepIndex + 1
+    return stepIndex
   }
   if (!('text' in outcome)) return stepIndex
   if (

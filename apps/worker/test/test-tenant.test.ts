@@ -1,4 +1,5 @@
 import { commit, readConsole } from '@bloatato/database'
+import { actions, executions, seedProfile, setAttempt } from '@bloatato/database/fixtures'
 import { openConsole } from '@bloatato/database/local'
 import { connect } from '@bloatato/database/postgres'
 import { pendingJobs, publish } from '@bloatato/database/queue'
@@ -13,16 +14,7 @@ async function scenario(test = true) {
   const db = await openConsole()
   const tenant_id = crypto.randomUUID()
   const accountId = `test:${tenant_id}`
-  await db
-    .insertInto('tenants')
-    .values({
-      tenant_id,
-      test,
-      name: 'Smoke',
-      handle: 'smoke',
-      instagram_account_id: accountId,
-    })
-    .execute()
+  await seedProfile(db, tenant_id, accountId, test)
   const { automationId } = await commit(db, {
     type: 'automation',
     tenant_id,
@@ -75,8 +67,8 @@ test('DEL-17 the smoke endpoint drains one test profile through follow-ups and p
     const response = await drain(tenant_id)
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ tenant_id, pending: 0 })
-    const run = () => db.selectFrom('executions').select('status').where('tenant_id', '=', tenant_id).execute()
-    expect(await run()).toEqual([{ status: 'waiting' }])
+    const run = () => executions(db, tenant_id)
+    expect(await run()).toMatchObject([{ status: 'waiting' }])
     await publish(db, 'inbox', {
       tenant_id,
       event: {
@@ -89,14 +81,10 @@ test('DEL-17 the smoke endpoint drains one test profile through follow-ups and p
       },
     })
     expect((await drain(tenant_id)).status).toBe(200)
-    expect(await run()).toEqual([{ status: 'completed' }])
-    const actions = await db
-      .selectFrom('actions')
-      .select(['status', 'result_id'])
-      .where('tenant_id', '=', tenant_id)
-      .execute()
-    expect(actions).toHaveLength(3)
-    expect(actions.every((a) => a.status === 'accepted' && a.result_id?.startsWith('test:'))).toBe(true)
+    expect(await run()).toMatchObject([{ status: 'completed' }])
+    const receipts = await actions(db, tenant_id)
+    expect(receipts).toHaveLength(3)
+    expect(receipts.every((a) => a.status === 'accepted' && a.result_id?.startsWith('test:'))).toBe(true)
     expect(await pendingJobs(db, live.tenant_id)).toBe(1)
     await publish(db, 'inbox', { tenant_id, event: comment }, 60)
     const delayed = await drain(tenant_id)
@@ -112,21 +100,12 @@ test('DEL-18 scheduled recovery never sends to Meta or looks up delivery history
   try {
     const [run] = await receiveEvent(db, comment)
     await claimAction(db, { tenant_id, execution_id: run.id, step_index: run.step_index })
-    await db
-      .updateTable('actions')
-      .set({ attempted_at: new Date(0) })
-      .where('tenant_id', '=', tenant_id)
-      .execute()
+    await setAttempt(db, tenant_id, new Date(0))
     await publish(db, 'inbox', { tenant_id, event: { ...comment, eventId: 'second', contactId: 'leo' } })
     const request = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected Meta call'))
     await runJobs(db, { INSTAGRAM_TOKENS: JSON.stringify({ [accountId]: 'token' }) }, true, request)
     expect(request).not.toHaveBeenCalled()
-    const sent = await db
-      .selectFrom('actions')
-      .select('result_id')
-      .where('tenant_id', '=', tenant_id)
-      .where('status', '=', 'accepted')
-      .execute()
+    const sent = (await actions(db, tenant_id)).filter((action) => action.status === 'accepted')
     expect(sent).toHaveLength(2)
   } finally {
     await db.destroy()
@@ -139,22 +118,13 @@ test('DEL-19 without Instagram credentials the jobs worker never calls Meta and 
     const [run] = await receiveEvent(db, comment)
     await claimAction(db, { tenant_id, execution_id: run.id, step_index: run.step_index })
     // An interrupted send would trigger a history lookup if credentials existed.
-    await db
-      .updateTable('actions')
-      .set({ attempted_at: new Date(0) })
-      .where('tenant_id', '=', tenant_id)
-      .execute()
+    await setAttempt(db, tenant_id, new Date(0))
     await publish(db, 'inbox', { tenant_id, event: { ...comment, eventId: 'second', contactId: 'leo' } })
     const request = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected Meta call'))
     await runJobs(db, {}, true, request)
     await runJobs(db, { INSTAGRAM_TOKENS: '', INSTAGRAM_HISTORY_TOKENS: '' }, false, request)
     expect(request).not.toHaveBeenCalled()
-    const accepted = await db
-      .selectFrom('actions')
-      .select('result_id')
-      .where('tenant_id', '=', tenant_id)
-      .where('status', '=', 'accepted')
-      .execute()
+    const accepted = (await actions(db, tenant_id)).filter((action) => action.status === 'accepted')
     expect(accepted).toHaveLength(0)
     expect(await pendingJobs(db, tenant_id)).toBeGreaterThan(0)
   } finally {

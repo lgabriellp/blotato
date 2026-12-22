@@ -1,9 +1,10 @@
-import { type Action, defaults, type Step, workflowIssue } from '@bloatato/contracts'
+import { type Action, defaults, missingAction, type Step, workflowIssue } from '@bloatato/contracts'
 import { commit } from '@bloatato/database'
 import { readConfig } from '@bloatato/database/legacy'
 import { openConsole } from '@bloatato/database/local'
 import { linkInstagramAccount } from '@bloatato/database/runtime'
 import { actionPosition, interactionGroups, removeStep } from '@bloatato/domain/interactions'
+import { newAutomation } from '@bloatato/domain/review'
 import { simulate } from '@bloatato/domain/simulation'
 import { dm, incoming, legacy, link, reply, trigger, wait } from '@bloatato/testing/pricing'
 import { createElement } from 'react'
@@ -65,6 +66,77 @@ test('WF-01 a new automation requires an explicit trigger before any action', as
   expect(saved.automations.find((a) => a.id === saved.automationId)?.draft_config.steps).toEqual([incoming, dm])
 })
 
+test('the repair panel and workflow builder render only when their inputs apply', ({ tenant }) => {
+  const automation = newAutomation(tenant.tenant_id, draft_config)
+  function render(repair?: Step[][]) {
+    return renderToStaticMarkup(
+      createElement(Editor, {
+        tenant,
+        items: [],
+        automation: { ...automation, draft_config: { ...draft_config, repair } },
+        startEditing: true,
+        busy: false,
+        cancel() {},
+        approve() {},
+        save() {},
+      }),
+    )
+  }
+
+  const broken = render([
+    [trigger, reply],
+    [trigger, dm],
+  ])
+  expect(broken).toContain('Choose one sequence to keep')
+  expect(broken).toContain(reply.text)
+  expect(broken).toContain(dm.text)
+  expect(broken).not.toContain('aria-label="Workflow canvas"')
+
+  const normal = render()
+  expect(normal).not.toContain('Choose one sequence to keep')
+  expect(normal).toContain('aria-label="Workflow canvas"')
+})
+
+test('the editor shows only the active draft or review and renders nothing when hidden', ({ tenant }) => {
+  const automation = newAutomation(tenant.tenant_id, draft_config)
+  function render(startEditing: boolean, visible = true) {
+    return renderToStaticMarkup(
+      createElement(Editor, {
+        tenant,
+        automation,
+        items: [automation],
+        startEditing,
+        visible,
+        busy: false,
+        cancel() {},
+        approve() {},
+        save() {},
+      }),
+    )
+  }
+
+  const review = render(false)
+  expect(review).toContain('aria-label="Workflow preview"')
+  expect(review).not.toContain('Automation name')
+  const draft = render(true)
+  expect(draft).toContain('Automation name')
+  expect(draft).not.toContain('aria-label="Workflow preview"')
+  expect(render(false, false)).toBe('')
+})
+
+test('the inspector shows actionable issues only after the first step', ({ tenant }) => {
+  function render(sequence: Step[], issue?: string) {
+    return renderToStaticMarkup(
+      createElement(InteractionCards, { tenant, items: [], cover: 0, sequence, issue, change() {} }),
+    )
+  }
+  const status = '<div class="wait" role="status">'
+  expect(render([trigger], 'Check keyword')).toContain(`${status}Check keyword</div>`)
+  expect(render([], 'Check keyword')).not.toContain(status)
+  expect(render([trigger], missingAction)).not.toContain(status)
+  expect(render([trigger, reply])).not.toContain(status)
+})
+
 test('ACT-06 each trigger owns its ordered actions, including after insertion and removal', async ({ tenant }) => {
   const thanks: Action = { kind: 'action', type: 'dm.send', text: 'Thank you!' }
   const sequence: Step[] = [trigger, dm, wait, thanks]
@@ -89,7 +161,7 @@ test('ACT-06 each trigger owns its ordered actions, including after insertion an
   expect(commentOnly).not.toMatch(/class="add-trigger"[^>]*disabled/)
   for (const [i, card] of cards.entries()) {
     const [source, actions] = card.split('</section>')[0].split('<div class="responses">')
-    expect(source).toContain(i ? 'DM received' : 'Comment received')
+    expect(source).toContain(['Comment received', 'DM received'][i])
     expect(source).not.toContain('Send ')
     expect(actions.match(/class="response"/g)).toHaveLength(2)
     expect(actions).not.toContain(' received')

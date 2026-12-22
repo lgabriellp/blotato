@@ -1,0 +1,3 @@
+pgmq.send(queue, payload)
+queryText('select * from pgmq.q_inbox')
+queryText(`select pgmq.read(queue)`)

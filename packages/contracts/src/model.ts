@@ -95,6 +95,11 @@ const triggerSchema = z
     }
   })
 
+export const actionFields = {
+  'comment.send': { label: 'Comment reply', limit: 500 },
+  'dm.send': { label: 'Private message', limit: dmTextLimit },
+} as const
+
 const actionSchema = z
   .strictObject({
     kind: z.literal('action'),
@@ -105,9 +110,7 @@ const actionSchema = z
       .refine((s) => !s.includes('\0'), 'Invalid message.'),
   })
   .superRefine((action, ctx) => {
-    const comment = action.type === 'comment.send'
-    const label = comment ? 'Comment reply' : 'Private message'
-    const limit = comment ? 500 : dmTextLimit
+    const { label, limit } = actionFields[action.type]
     if (!action.text) ctx.addIssue({ code: 'custom', message: `${label} is required.`, path: ['text'] })
     if (action.text.length > limit)
       ctx.addIssue({ code: 'custom', message: `${label} cannot exceed ${limit} characters.`, path: ['text'] })
@@ -124,9 +127,13 @@ export function sequenceIssue(steps: Step[]) {
       replyingToComment = step.type === 'comment.received'
       if (replyingToComment) hasComment = true
       privateReplySent = false
-    } else if (step.type === 'comment.send') {
+      continue
+    }
+    if (step.type === 'comment.send') {
       if (!hasComment) return 'Requires a comment trigger.'
-    } else if (replyingToComment) {
+      continue
+    }
+    if (replyingToComment) {
       if (privateReplySent) return 'Only one private reply per comment. Add another DM after DM received.'
       privateReplySent = true
     }
@@ -192,12 +199,21 @@ export function validateConfig(config: Config) {
   return parse(configSchema, config)
 }
 
+function legacyInput(change: object) {
+  if ('input' in change) return change.input
+}
+
+function legacyReplies(change: object) {
+  if ('emails' in change && change.emails !== undefined) return change.emails
+  if ('email' in change) return [change.email]
+  return []
+}
+
 export function validate(change: unknown): Change {
   // Accept the original single-run approval payload from older clients.
   if (change && typeof change === 'object' && 'type' in change && change.type === 'approve' && !('runs' in change)) {
-    const input = 'input' in change ? change.input : undefined
-    const replies =
-      'emails' in change && change.emails !== undefined ? change.emails : 'email' in change ? [change.email] : []
+    const input = legacyInput(change)
+    const replies = legacyReplies(change)
     return parse(changeSchema, { ...change, runs: [{ input, replies }] })
   }
   return parse(changeSchema, change)

@@ -1,0 +1,9 @@
+language js
+
+or {
+  JsStringLiteralExpression(),
+  JsTemplateChunkElement()
+} as $value where {
+  $value <: r"(?is)^['\x22]?(?:(?:https?:)?//|://)?(?:(?:graph|api|i)\.instagram\.com|(?:www\.)?instagram\.com/api|graph(?:-video)?\.facebook\.com)(?:[/:?#'\x22].*)?$",
+  register_diagnostic(span=$value, message="Keep Instagram API requests in packages/instagram. Use instagramGraph from @bloatato/instagram.", severity="error")
+}

@@ -1,6 +1,6 @@
-import { type Automation, InputError, type Tenant, validate } from '@bloatato/contracts'
+import { type Automation, type Change, InputError, type Tenant, validate } from '@bloatato/contracts'
 import { newAutomation, updateAutomation } from '@bloatato/domain/review'
-import type { ColumnType, Generated, Kysely, Selectable } from 'kysely'
+import type { ColumnType, Generated, Kysely, Transaction as KyselyTransaction, Selectable } from 'kysely'
 import { readConfig, type StoredConfig, upgradeInput } from './legacy.ts'
 import { lockProfile, type RuntimeTables } from './runtime.ts'
 
@@ -21,7 +21,9 @@ type Profile = Omit<Tenant, 'test'> &
     test: ColumnType<boolean, boolean | undefined, never>
     instagram_account_id: Generated<string | null>
   }
-export type Database = Kysely<RuntimeTables & { tenants: Profile; automations: StoredAutomation }>
+type Tables = RuntimeTables & { tenants: Profile; automations: StoredAutomation }
+export type Database = Kysely<Tables>
+export type Transaction = KyselyTransaction<Tables>
 
 function asAutomation(row: Selectable<StoredAutomation>): Automation {
   const { tenant_id, id, revision, draft_config, active_config, active_revision } = row
@@ -31,7 +33,7 @@ function asAutomation(row: Selectable<StoredAutomation>): Automation {
     revision,
     active_revision,
     draft_config: readConfig(draft_config),
-    active_config: active_config ? readConfig(active_config) : null,
+    active_config: active_config && readConfig(active_config),
     enabled_at: row.enabled_at?.toISOString() ?? null,
     last_enabled_at: row.last_enabled_at?.toISOString() ?? null,
     approved_at: row.approved_at?.toISOString() ?? null,
@@ -50,63 +52,73 @@ export async function readConsole(db: Database) {
   return { tenants, automations: rows.map(asAutomation) }
 }
 
+function storedDraft(row: Selectable<StoredAutomation>, next: Automation, change: Change) {
+  if (change.type === 'automation') return next.draft_config
+  return row.draft_config
+}
+
+function storedActive(row: Selectable<StoredAutomation>, next: Automation) {
+  if (!next.active_config) return null
+  if (next.active_revision === next.revision) return row.draft_config
+  return row.active_config
+}
+
+async function applyChange(db: Database, tenant_id: string, change: Change) {
+  if (change.type === 'tenant') {
+    const { name, handle } = change
+    if (change.tenant_id === undefined) {
+      await db.insertInto('tenants').values({ tenant_id, name, handle }).execute()
+      return
+    }
+    const result = await db
+      .updateTable('tenants')
+      .set({ name, handle })
+      .where('tenant_id', '=', tenant_id)
+      .executeTakeFirst()
+    if (!result.numUpdatedRows) throw new InputError('Profile no longer exists.')
+    return
+  }
+  if (change.type === 'removeTenant') {
+    const result = await db
+      .deleteFrom('tenants')
+      .where('tenant_id', '=', tenant_id)
+      .where('test', '=', false)
+      .executeTakeFirst()
+    if (!result.numDeletedRows) throw new InputError('Profile no longer exists.')
+    return
+  }
+  if (change.type === 'automation' && !change.id) {
+    const item = newAutomation(tenant_id, change.draft_config)
+    await db.insertInto('automations').values(item).execute()
+    return item.id
+  }
+  const { id } = change
+  if (!id) throw new InputError('Missing automation ID.')
+  await db.transaction().execute(async (trx) => {
+    await lockProfile(db, tenant_id, trx)
+    const row = await trx
+      .selectFrom('automations')
+      .selectAll()
+      .where('tenant_id', '=', tenant_id)
+      .where('id', '=', id)
+      .forUpdate()
+      .executeTakeFirst()
+    if (!row) throw new InputError('Automation no longer exists.')
+    const next = updateAutomation(asAutomation(row), change)
+    await trx
+      .updateTable('automations')
+      .set({ ...next, draft_config: storedDraft(row, next, change), active_config: storedActive(row, next) })
+      .where('tenant_id', '=', tenant_id)
+      .where('id', '=', id)
+      .execute()
+  })
+  return id
+}
+
 export async function commit(db: Database, input: unknown) {
   const change = validate(upgradeInput(input))
   const tenant_id = change.tenant_id ?? crypto.randomUUID()
-  let automationId: string | undefined
-  try {
-    if (change.type === 'tenant') {
-      const { name, handle } = change
-      if (change.tenant_id === undefined) {
-        await db.insertInto('tenants').values({ tenant_id, name, handle }).execute()
-      } else {
-        const result = await db
-          .updateTable('tenants')
-          .set({ name, handle })
-          .where('tenant_id', '=', tenant_id)
-          .executeTakeFirst()
-        if (!result.numUpdatedRows) throw new InputError('Profile no longer exists.')
-      }
-    } else if (change.type === 'removeTenant') {
-      const result = await db
-        .deleteFrom('tenants')
-        .where('tenant_id', '=', tenant_id)
-        .where('test', '=', false)
-        .executeTakeFirst()
-      if (!result.numDeletedRows) throw new InputError('Profile no longer exists.')
-    } else if (change.type === 'automation' && !change.id) {
-      const item = newAutomation(tenant_id, change.draft_config)
-      await db.insertInto('automations').values(item).execute()
-      automationId = item.id
-    } else {
-      const { id } = change
-      if (!id) throw new InputError('Missing automation ID.')
-      await db.transaction().execute(async (trx) => {
-        await lockProfile(trx, tenant_id)
-        const row = await trx
-          .selectFrom('automations')
-          .selectAll()
-          .where('tenant_id', '=', tenant_id)
-          .where('id', '=', id)
-          .forUpdate()
-          .executeTakeFirst()
-        if (!row) throw new InputError('Automation no longer exists.')
-        const next = updateAutomation(asAutomation(row), change)
-        await trx
-          .updateTable('automations')
-          .set({
-            ...next,
-            draft_config: change.type === 'automation' ? next.draft_config : row.draft_config,
-            active_config:
-              next.active_config && (next.active_revision === next.revision ? row.draft_config : row.active_config),
-          })
-          .where('tenant_id', '=', tenant_id)
-          .where('id', '=', id)
-          .execute()
-      })
-      automationId = id
-    }
-  } catch (error) {
+  const automationId = await applyChange(db, tenant_id, change).catch((error: unknown) => {
     if (error instanceof Error && 'code' in error) {
       if (change.type === 'removeTenant' && (error.code === '23503' || error.code === '23001')) {
         throw new InputError('Profiles with automations cannot be deleted.')
@@ -115,6 +127,6 @@ export async function commit(db: Database, input: unknown) {
       if (error.code === '23503') throw new InputError('Profile no longer exists.')
     }
     throw error
-  }
+  })
   return { ...(await readConsole(db)), tenant_id, automationId }
 }

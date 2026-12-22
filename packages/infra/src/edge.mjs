@@ -1,10 +1,12 @@
+import { execFileSync } from 'node:child_process'
 import { copyFile, cp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 
-const app = process.argv[2]
+const [action, app] = process.argv.slice(2)
 const names = { console: 'bloatato-web', api: 'bloatato-api', worker: 'bloatato-jobs' }
-if (!Object.hasOwn(names, app)) throw new Error('Usage: node scripts/build-edge.mjs console|api|worker')
-process.chdir(fileURLToPath(new URL(`../apps/${app}/`, import.meta.url)))
+if (!['build', 'check', 'deploy'].includes(action) || !Object.hasOwn(names, app))
+  throw new Error('Usage: node src/edge.mjs build|check|deploy console|api|worker')
+process.chdir(resolve(import.meta.dirname, '../../../apps', app))
 
 const host = process.env.CONSOLE_HOST?.toLowerCase()
 if (host && (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || /(^|\.)workers\.dev$/.test(host)))
@@ -13,15 +15,26 @@ const smokeHash = process.env.SMOKE_TOKEN_HASH
 if (smokeHash && !/^[a-f0-9]{64}$/.test(smokeHash)) throw new Error('Invalid SMOKE_TOKEN_HASH.')
 function database(role, binding = 'DB') {
   const id = process.env[`${role}_HYPERDRIVE_ID`]
-  return id ? `${binding}: bindings.hyperdrive({ id: ${JSON.stringify(id)} }),` : ''
+  if (id) return `${binding}: bindings.hyperdrive({ id: ${JSON.stringify(id)} }),`
+  return ''
 }
+function domains(host) {
+  if (host) return `domains: [${JSON.stringify(host)}],`
+  return ''
+}
+
+function textBinding(name, value) {
+  if (value) return `${name}: bindings.text(${JSON.stringify(value)}),`
+  return ''
+}
+
 const options = {
   console: `assets: { runWorkerFirst: ['/api/*'] },
-    ${host ? `domains: [${JSON.stringify(host)}],` : ''}
+    ${domains(host)}
     env: { API: bindings.worker({ worker: '${names.api}' }) },`,
   api: `env: {
-      ${host ? `CONSOLE_HOST: bindings.text(${JSON.stringify(host)}),` : ''}
-      ${smokeHash ? `SMOKE_TOKEN_HASH: bindings.text(${JSON.stringify(smokeHash)}),` : ''}
+      ${textBinding('CONSOLE_HOST', host)}
+      ${textBinding('SMOKE_TOKEN_HASH', smokeHash)}
       ${database('API')}
       ${database('CONSOLE', 'CONSOLE_DB')}
       JOBS: bindings.worker({ worker: '${names.worker}' }),
@@ -31,23 +44,29 @@ const options = {
 }
 
 // cf resolves its build tooling from the generated project's package.json.
-const { devDependencies } = JSON.parse(await readFile('package.json', 'utf8'))
+const { devDependencies } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const { cf, wrangler } = devDependencies
 const pkg = { name: names[app], private: true, type: 'module', devDependencies: { cf, wrangler } }
+if (app === 'console') execFileSync(process.execPath, ['--run', 'build'], { stdio: 'inherit' })
 await rm('.edge', { recursive: true, force: true })
 await mkdir('.edge')
 await writeFile('.edge/package.json', JSON.stringify(pkg, null, 2))
-await symlink('../node_modules', '.edge/node_modules', 'dir')
+await symlink(resolve(import.meta.dirname, '../node_modules'), '.edge/node_modules', 'dir')
+const entrypoint = { console: '../edge.ts', api: '../src/edge.ts', worker: '../src/edge.ts' }[app]
+function configImports(app) {
+  if (app === 'worker') return 'bindings, defineConfig, triggers'
+  return 'bindings, defineConfig'
+}
 await writeFile(
   '.edge/cloudflare.config.ts',
-  `import { bindings, defineConfig${app === 'worker' ? ', triggers' : ''} } from 'cf/config'
+  `import { ${configImports(app)} } from 'cf/config'
 
 export default defineConfig({
   worker: {
     name: '${names[app]}',
     compatibilityDate: '2026-12-01',
     compatibilityFlags: ['nodejs_compat'],
-    entrypoint: '${app === 'console' ? '../edge.ts' : '../src/edge.ts'}',
+    entrypoint: '${entrypoint}',
     previewUrls: false,
     workersDev: false,
     // Webhook verification tokens travel in query strings. Keep only application logs.
@@ -69,4 +88,12 @@ if (app === 'console') {
 export default defineWranglerConfig({ assetsDirectory: './assets' })
 `,
   )
+}
+
+const flags = { check: '--dry-run', deploy: '--no-provision' }
+if (action !== 'build') {
+  execFileSync('cf', ['deploy', flags[action]], {
+    cwd: '.edge',
+    stdio: 'inherit',
+  })
 }

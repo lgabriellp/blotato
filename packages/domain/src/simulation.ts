@@ -17,14 +17,18 @@ export function simulate(tenant: Pick<Tenant, 'tenant_id'>, steps: Step[], input
     }
     const text = inputs[received]
     const eventId = `preview-${index}`
-    const entry =
-      step.type === 'comment.received'
-        ? { id, changes: [{ field: 'comments', value: { id: eventId, from, media: { id: 'preview-post' }, text } }] }
-        : {
-            id,
-            messaging: [{ sender: from, recipient: { id }, timestamp: Date.now(), message: { mid: eventId, text } }],
-          }
-    const [event] = instagramEvents({ object: 'instagram', entry: [entry] })
+    function entry() {
+      if (step.type === 'comment.received')
+        return {
+          id,
+          changes: [{ field: 'comments', value: { id: eventId, from, media: { id: 'preview-post' }, text } }],
+        }
+      return {
+        id,
+        messaging: [{ sender: from, recipient: { id }, timestamp: Date.now(), message: { mid: eventId, text } }],
+      }
+    }
+    const [event] = instagramEvents({ object: 'instagram', entry: [entry()] })
     if (!event || advance(steps, index, event) === index) {
       if (!index) return { stage: 'unmatched' } as const
       return { stage: 'waiting', stepIndex: index, actions, replyIndex: received - 1 } as const

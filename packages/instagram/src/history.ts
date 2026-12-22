@@ -12,9 +12,15 @@ export type HistoryResult =
 type Get = (path: string, params: Record<string, string>) => Promise<unknown>
 const id = z.string().regex(/^\S+$/)
 const actor = z.object({ id })
-const time = z.union([z.number(), z.string()]).transform((value, ctx) => {
+function milliseconds(value: string | number) {
   const n = Number(value)
-  const ms = Number.isFinite(n) ? (n < 1e11 ? n * 1000 : n) : Date.parse(String(value))
+  if (!Number.isFinite(n)) return Date.parse(String(value))
+  if (n < 1e11) return n * 1000
+  return n
+}
+
+const time = z.union([z.number(), z.string()]).transform((value, ctx) => {
+  const ms = milliseconds(value)
   if (Number.isSafeInteger(ms) && ms > 0) return ms
   ctx.addIssue({ code: 'custom', message: 'Invalid history timestamp' })
   return z.NEVER
@@ -62,7 +68,8 @@ export async function lookupDelivery(get: Get, accountId: string, lookup: Delive
       if (!after || after === params.after || page >= 9) return { status: 'incomplete' }
       params.after = after
     }
-  } else {
+  }
+  if (lookup.type === 'dm.send') {
     const list = conversations.parse(
       await get('me/conversations', { platform: 'instagram', user_id: lookup.contactId }),
     )
@@ -89,5 +96,6 @@ export async function lookupDelivery(get: Get, accountId: string, lookup: Delive
   }
   if (matches.size > 1) return { status: 'ambiguous' }
   const [resultId] = matches
-  return resultId ? { status: 'matched', resultId } : { status: 'not_found' }
+  if (resultId) return { status: 'matched', resultId }
+  return { status: 'not_found' }
 }

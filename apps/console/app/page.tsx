@@ -19,19 +19,31 @@ export default function Page() {
       })
     return () => controller.abort()
   }, [])
-  if (initial) return <Console initial={initial} />
+  return (
+    <>
+      <LoadStatus loaded={!!initial} failed={failed} />
+      <Console initial={initial} />
+    </>
+  )
+}
+
+function LoadStatus({ loaded, failed }: { loaded: boolean; failed: boolean }) {
+  if (loaded) return null
   return (
     <main className="panel" role="status">
-      {failed ? (
-        <>
-          Unable to load the console.{' '}
-          <button type="button" className="button" onClick={() => location.reload()}>
-            Retry
-          </button>
-        </>
-      ) : (
-        'Loading console…'
-      )}
+      <LoadMessage failed={failed} />
     </main>
+  )
+}
+
+function LoadMessage({ failed }: { failed: boolean }) {
+  if (!failed) return 'Loading console…'
+  return (
+    <>
+      Unable to load the console.{' '}
+      <button type="button" className="button" onClick={() => location.reload()}>
+        Retry
+      </button>
+    </>
   )
 }

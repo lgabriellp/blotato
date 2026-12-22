@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
 import { Icon, Logo } from './art'
 
 export type Example = { name: string; keywords?: string; content: ReactNode; reset?: boolean }
@@ -32,9 +32,13 @@ function CopyName({ name }: { name: string }) {
     }
     setStatus('Copied')
   }
+  function copyIcon() {
+    if (status === 'Copied') return 'check'
+    return 'copy'
+  }
   return (
     <button type="button" className="test" aria-label={`Copy name of ${name}`} onClick={copy}>
-      <Icon name={status === 'Copied' ? 'check' : 'copy'} size={15} />
+      <Icon name={copyIcon()} size={15} />
       <span aria-live="polite">{status}</span>
     </button>
   )
@@ -44,6 +48,10 @@ function Sample({ example, group }: { example: Example; group: string }) {
   const [version, setVersion] = useState(0)
   const id = slug(example.name)
   const screen = group === 'Entry points' || group === 'Workflow screens'
+  function sampleClass() {
+    if (screen) return 'screen-example'
+    return 'example'
+  }
   return (
     <section className="sample" id={id} tabIndex={-1} aria-labelledby={`${id}-name`}>
       <header>
@@ -53,20 +61,10 @@ function Sample({ example, group }: { example: Example; group: string }) {
         </div>
         <div className="actions">
           <CopyName name={example.name} />
-          {(screen || example.reset) && (
-            <button
-              type="button"
-              className="test"
-              aria-label={`Reset ${example.name}`}
-              onClick={() => setVersion((v) => v + 1)}
-            >
-              <Icon name="reset" size={15} />
-              Reset
-            </button>
-          )}
+          <ResetExample visible={screen || example.reset} name={example.name} reset={() => setVersion((v) => v + 1)} />
         </div>
       </header>
-      <div key={version} className={screen ? 'screen-example' : 'example'}>
+      <div key={version} className={sampleClass()}>
         {example.content}
       </div>
     </section>
@@ -76,6 +74,9 @@ function Sample({ example, group }: { example: Example; group: string }) {
 export function Catalog({ groups }: { groups: Groups }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState('')
+  function currentLocation(name: string) {
+    if (active === slug(name)) return 'location' as const
+  }
   const drawer = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 800px)').matches)
@@ -110,16 +111,7 @@ export function Catalog({ groups }: { groups: Groups }) {
     <div className="catalog-index">
       <div className="catalog-logo">
         <Logo />
-        {mobile && (
-          <button
-            type="button"
-            className="icon"
-            aria-label="Close component drawer"
-            onClick={() => drawer.current?.close()}
-          >
-            <Icon name="close" />
-          </button>
-        )}
+        <CloseDrawer mobile={mobile} close={() => drawer.current?.close()} />
       </div>
       <label className="search">
         <Icon name="search" size={17} />
@@ -143,7 +135,7 @@ export function Catalog({ groups }: { groups: Groups }) {
               <a
                 key={name}
                 href={`#${slug(name)}`}
-                aria-current={active === slug(name) ? 'location' : undefined}
+                aria-current={currentLocation(name)}
                 onClick={() => drawer.current?.close()}
               >
                 {name}
@@ -151,50 +143,20 @@ export function Catalog({ groups }: { groups: Groups }) {
             ))}
           </div>
         ))}
-        {!results.length && (
-          <div role="status">
-            <p>No matching components.</p>
-            <button
-              type="button"
-              className="text-link"
-              onClick={() => {
-                setQuery('')
-                search.current?.focus()
-              }}
-            >
-              Clear search
-            </button>
-          </div>
-        )}
+        <EmptySearch
+          count={results.length}
+          clear={() => {
+            setQuery('')
+            search.current?.focus()
+          }}
+        />
       </nav>
     </div>
   )
 
   return (
     <div className="catalog">
-      {mobile ? (
-        <>
-          <div className="catalog-bar">
-            <button
-              type="button"
-              className="button"
-              aria-haspopup="dialog"
-              onClick={() => {
-                drawer.current?.showModal()
-                search.current?.focus()
-              }}
-            >
-              <Icon name="list" />
-              Browse components
-            </button>
-          </div>
-          <dialog className="catalog-drawer" aria-label="Browse components" ref={drawer}>
-            {index}
-          </dialog>
-        </>
-      ) : (
-        <aside className="catalog-drawer">{index}</aside>
-      )}
+      <CatalogNavigation mobile={mobile} drawer={drawer} search={search} index={index} />
       <main className="catalog-body">
         <header className="catalog-title">
           <h1>Design system</h1>
@@ -205,5 +167,74 @@ export function Catalog({ groups }: { groups: Groups }) {
         )}
       </main>
     </div>
+  )
+}
+
+function ResetExample({ visible, name, reset }: { visible?: boolean; name: string; reset: () => void }) {
+  if (!visible) return null
+
+  return (
+    <button type="button" className="test" aria-label={`Reset ${name}`} onClick={reset}>
+      <Icon name="reset" size={15} />
+      Reset
+    </button>
+  )
+}
+
+function CloseDrawer({ mobile, close }: { mobile: boolean; close: () => void }) {
+  if (!mobile) return null
+
+  return (
+    <button type="button" className="icon" aria-label="Close component drawer" onClick={close}>
+      <Icon name="close" />
+    </button>
+  )
+}
+
+function EmptySearch({ count, clear }: { count: number; clear: () => void }) {
+  if (count > 0) return null
+
+  return (
+    <div role="status">
+      <p>No matching components.</p>
+      <button type="button" className="text-link" onClick={clear}>
+        Clear search
+      </button>
+    </div>
+  )
+}
+
+function CatalogNavigation({
+  mobile,
+  drawer,
+  search,
+  index,
+}: {
+  mobile: boolean
+  drawer: RefObject<HTMLDialogElement | null>
+  search: RefObject<HTMLInputElement | null>
+  index: ReactNode
+}) {
+  if (!mobile) return <aside className="catalog-drawer">{index}</aside>
+  return (
+    <>
+      <div className="catalog-bar">
+        <button
+          type="button"
+          className="button"
+          aria-haspopup="dialog"
+          onClick={() => {
+            drawer.current?.showModal()
+            search.current?.focus()
+          }}
+        >
+          <Icon name="list" />
+          Browse components
+        </button>
+      </div>
+      <dialog className="catalog-drawer" aria-label="Browse components" ref={drawer}>
+        {index}
+      </dialog>
+    </>
   )
 }

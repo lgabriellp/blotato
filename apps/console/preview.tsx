@@ -5,6 +5,7 @@ import {
   type ConsoleData,
   defaults,
   InputError,
+  type Tenant,
   triggerEvents,
   validate,
   workflowColors,
@@ -15,7 +16,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Icon, Logo, paths, steps, WorkflowPreview } from './ui/art'
 import { Catalog } from './ui/catalog'
-import { Console } from './ui/console'
+import { Console, SaveAlert, saveError } from './ui/console'
 import { ActivationStatus, AutomationDetails, EditorHeader } from './ui/editor'
 import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './ui/forms'
 import { InteractionCards } from './ui/interaction-cards'
@@ -27,56 +28,67 @@ const tenants: ConsoleData['tenants'] = [
   { tenant_id: crypto.randomUUID(), name: 'Forma', handle: 'forma.club', test: true },
 ]
 
-const examples = [
-  ['Adventure pricing', 'pricing', 'trip pricing'],
-  ['Spring giveaway', 'bloom', 'giveaway entry form'],
-  ['Sunset retreat', 'retreat', 'retreat itinerary'],
-  ['Summer launch', 'summer', 'summer gift guide'],
-  ['After hours club', 'join', 'club invitation'],
-  ['Coastal guide', 'guide', 'travel guide'],
-]
+function emailSteps(subject: string, keyword: string): Config['steps'] {
+  return [
+    { kind: 'action', type: 'dm.send', text: `Hey! What’s the best email to send the ${subject} to?` },
+    { kind: 'trigger', type: 'dm.received', containsEmail: true },
+    { kind: 'action', type: 'dm.send', text: `Thanks! Here’s your ${subject}.\nhttps://example.org/${keyword}` },
+  ]
+}
+
+function guideStep(subject: string, keyword: string): Config['steps'][number] {
+  return { kind: 'action', type: 'dm.send', text: `Here’s your ${subject}!\nhttps://example.org/${keyword}` }
+}
+
+const examples: Record<string, Pick<Config, 'name' | 'steps'>> = {
+  pricing: {
+    name: 'Adventure pricing',
+    steps: [{ kind: 'action', type: 'comment.send', text: 'Sent you a DM!' }, ...emailSteps('trip pricing', 'pricing')],
+  },
+  bloom: {
+    name: 'Spring giveaway',
+    steps: [{ kind: 'action', type: 'comment.send', text: 'You’re entered! Good luck 🌷' }],
+  },
+  retreat: { name: 'Sunset retreat', steps: emailSteps('retreat itinerary', 'retreat') },
+  summer: {
+    name: 'Summer launch',
+    steps: [
+      { kind: 'action', type: 'comment.send', text: 'Check your inbox!' },
+      guideStep('summer gift guide', 'summer'),
+    ],
+  },
+  join: { name: 'After hours club', steps: emailSteps('club invitation', 'join') },
+  guide: { name: 'Coastal guide', steps: [guideStep('travel guide', 'guide')] },
+}
+
+function entryType(keyword: string) {
+  if (keyword === 'join') return 'dm.received'
+  return 'comment.received'
+}
 
 const sample: ConsoleData = {
   tenants,
-  automations: examples.map(([name, keyword, subject], cover) => {
+  automations: Object.entries(examples).map(([keyword, { name, steps }], cover) => {
     const config: Config = {
       ...defaults,
       name,
       cover,
-      steps: [{ kind: 'trigger', type: keyword === 'join' ? 'dm.received' : 'comment.received', keyword }],
+      steps: [{ kind: 'trigger', type: entryType(keyword), keyword }, ...steps],
     }
-    if (keyword === 'bloom')
-      config.steps.push({ kind: 'action', type: 'comment.send', text: 'You’re entered! Good luck 🌷' })
-    else if (keyword === 'summer' || keyword === 'guide') {
-      if (keyword === 'summer') config.steps.push({ kind: 'action', type: 'comment.send', text: 'Check your inbox!' })
-      config.steps.push({
-        kind: 'action',
-        type: 'dm.send',
-        text: `Here’s your ${subject}!\nhttps://example.org/${keyword}`,
-      })
-    } else {
-      if (keyword === 'pricing') config.steps.push({ kind: 'action', type: 'comment.send', text: 'Sent you a DM!' })
-      config.steps.push(
-        { kind: 'action', type: 'dm.send', text: `Hey! What’s the best email to send the ${subject} to?` },
-        { kind: 'trigger', type: 'dm.received', containsEmail: true },
-        { kind: 'action', type: 'dm.send', text: `Thanks! Here’s your ${subject}.\nhttps://example.org/${keyword}` },
-      )
+    const item = newAutomation(tenants[0].tenant_id, config)
+    if (cover !== 2) item.approved_at = '2026-05-10T15:00:00.000Z'
+    if ([0, 1, 3, 5].includes(cover)) {
+      item.active_config = config
+      item.active_revision = item.revision
+      item.enabled_at = new Date(Date.UTC(2026, 4, 12 + cover, 15)).toISOString()
     }
-    const enabled = [0, 1, 3, 5].includes(cover)
-    return {
-      ...newAutomation(tenants[0].tenant_id, config),
-      approved_at: cover !== 2 ? '2026-05-10T15:00:00.000Z' : null,
-      active_config: enabled ? config : null,
-      active_revision: enabled ? 1 : null,
-      enabled_at: enabled ? new Date(Date.UTC(2026, 4, 12 + cover, 15)).toISOString() : null,
-    }
+    return item
   }),
 }
 
 async function mockSave(data: ConsoleData, change: Change) {
   const tenant_id = change.tenant_id ?? crypto.randomUUID()
-  let { tenants, automations } = data
-  let automationId: string | undefined
+  const { tenants, automations } = data
   if (change.tenant_id && !tenants.some((t) => t.tenant_id === tenant_id))
     throw new InputError('Profile no longer exists.')
   if (change.type === 'tenant') {
@@ -89,22 +101,33 @@ async function mockSave(data: ConsoleData, change: Change) {
       handle: change.handle,
       test: tenants.find((t) => t.tenant_id === tenant_id)?.test ?? false,
     }
-    tenants = change.tenant_id ? tenants.map((t) => (t.tenant_id === tenant_id ? next : t)) : [...tenants, next]
-  } else if (change.type === 'removeTenant') {
+    if (!change.tenant_id) return { tenants: [...tenants, next], automations, tenant_id }
+    const profiles = tenants.map((t) => {
+      if (t.tenant_id === tenant_id) return next
+      return t
+    })
+    return { tenants: profiles, automations, tenant_id }
+  }
+  if (change.type === 'removeTenant') {
     if (automations.some((a) => a.tenant_id === tenant_id))
       throw new InputError('Profiles with automations cannot be deleted.')
-    tenants = tenants.filter((t) => t.tenant_id !== tenant_id)
-  } else if (change.type === 'automation' && !change.id) {
-    const item = newAutomation(tenant_id, change.draft_config)
-    automationId = item.id
-    automations = [item, ...automations]
-  } else {
-    const current = automations.find((a) => a.tenant_id === tenant_id && a.id === change.id)
-    if (!current) throw new InputError('Automation no longer exists.')
-    automationId = current.id
-    automations = automations.map((a) => (a === current ? updateAutomation(a, change) : a))
+    return { tenants: tenants.filter((t) => t.tenant_id !== tenant_id), automations, tenant_id }
   }
-  return { tenants, automations, tenant_id, automationId }
+  if (change.type === 'automation' && !change.id) {
+    const item = newAutomation(tenant_id, change.draft_config)
+    return { tenants, automations: [item, ...automations], tenant_id, automationId: item.id }
+  }
+  const current = automations.find((a) => a.tenant_id === tenant_id && a.id === change.id)
+  if (!current) throw new InputError('Automation no longer exists.')
+  return {
+    tenants,
+    automations: automations.map((a) => {
+      if (a === current) return updateAutomation(a, change)
+      return a
+    }),
+    tenant_id,
+    automationId: current.id,
+  }
 }
 
 function SwitchExample() {
@@ -112,23 +135,45 @@ function SwitchExample() {
   return <Toggle enabled={enabled} name="Example status" change={() => setEnabled(!enabled)} />
 }
 
-function ProfileExample() {
-  const [open, setOpen] = useState(false)
-  const [tenant, setTenant] = useState(tenants[0])
+function ProfileExampleDialog({
+  open,
+  tenant,
+  setTenant,
+  close,
+}: {
+  open: boolean
+  tenant: Tenant
+  setTenant: (tenant: Tenant) => void
+  close: () => void
+}) {
   const [error, setError] = useState('')
-  function close() {
-    setOpen(false)
+  if (!open) return null
+
+  function dismiss() {
     setError('')
+    close()
   }
   async function save(name: string, handle: string) {
     try {
       const result = await mockSave(sample, validate({ type: 'tenant', tenant_id: tenant.tenant_id, name, handle }))
       setTenant(result.tenants[0])
-      close()
+      dismiss()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to save.')
+      setError(saveError(e))
     }
   }
+
+  return (
+    <Modal title="Edit profile" close={dismiss}>
+      <SaveAlert error={error} />
+      <ProfileForm tenant={tenant} busy={false} close={dismiss} save={save} />
+    </Modal>
+  )
+}
+
+function ProfileExample() {
+  const [open, setOpen] = useState(false)
+  const [tenant, setTenant] = useState(tenants[0])
   return (
     <div className="actions">
       <Avatar tenant={tenant} />
@@ -138,16 +183,7 @@ function ProfileExample() {
         <Icon name="edit" />
         Edit profile
       </button>
-      {open && (
-        <Modal title="Edit profile" close={close}>
-          {error && (
-            <div className="error" role="alert">
-              {error}
-            </div>
-          )}
-          <ProfileForm tenant={tenant} busy={false} close={close} save={save} />
-        </Modal>
-      )}
+      <ProfileExampleDialog open={open} tenant={tenant} setTenant={setTenant} close={() => setOpen(false)} />
     </div>
   )
 }
@@ -159,7 +195,7 @@ function InteractionExample() {
   const [sequence, setSequence] = useState(pricing.draft_config.steps)
   return (
     <>
-      {sequence.length > 0 && <WorkflowPreview index={pricing.draft_config.cover} sequence={sequence} />}
+      <WorkflowPreview hideEmpty index={pricing.draft_config.cover} sequence={sequence} />
       <InteractionCards
         sequence={sequence}
         change={setSequence}
@@ -184,9 +220,10 @@ function DetailsExample() {
 }
 
 function InspectorExample({ source, example = pricing }: { source?: number; example?: typeof pricing }) {
-  const [sequence, setSequence] = useState(() =>
-    source === undefined ? example.draft_config.steps.slice(0, 1) : example.draft_config.steps,
-  )
+  const [sequence, setSequence] = useState(() => {
+    if (source === undefined) return example.draft_config.steps.slice(0, 1)
+    return example.draft_config.steps
+  })
   const [selected, setSelected] = useState(source)
   return (
     <div className="inspector-example">

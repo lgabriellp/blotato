@@ -1,4 +1,4 @@
-import type { Automation, Tenant, Trigger } from '@bloatato/contracts'
+import type { Automation, Step, Tenant } from '@bloatato/contracts'
 import { conflicts } from '@bloatato/domain/review'
 import { type ReactNode, useEffect, useId, useRef } from 'react'
 import { Icon } from './art'
@@ -38,17 +38,26 @@ export function Avatar({ tenant }: { tenant: Tenant }) {
   )
 }
 
+export function activationLabel(enabled: boolean) {
+  if (enabled) return 'Enabled'
+  return 'Disabled'
+}
+
 export function Toggle({
+  visible = true,
   enabled,
   name,
   change,
   busy,
 }: {
+  visible?: boolean
   enabled: boolean
   name: string
   change: () => void
   busy?: boolean
 }) {
+  if (!visible) return null
+
   return (
     <button
       type="button"
@@ -60,9 +69,14 @@ export function Toggle({
       onClick={change}
     >
       <span />
-      {enabled ? 'Enabled' : 'Disabled'}
+      {activationLabel(enabled)}
     </button>
   )
+}
+
+function profileSubmitLabel(tenant?: Tenant) {
+  if (tenant) return 'Save changes'
+  return 'Create profile'
 }
 
 export function ProfileForm({
@@ -112,7 +126,7 @@ export function ProfileForm({
           Cancel
         </button>
         <button type="submit" className="button primary" disabled={busy}>
-          {tenant ? 'Save changes' : 'Create profile'}
+          {profileSubmitLabel(tenant)}
         </button>
       </footer>
     </form>
@@ -129,9 +143,11 @@ export function ConflictNotice({
   items: Automation[]
   tenant: Tenant
   id?: string
-  trigger: Trigger
+  trigger?: Step
   input?: string
 }) {
+  if (trigger?.kind !== 'trigger') return null
+
   const matches = conflicts(items, tenant.tenant_id, id, trigger, input)
   if (!matches.length) return null
   return (
@@ -141,11 +157,38 @@ export function ConflictNotice({
         {matches.map(({ name, keyword, enabled }, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: These read-only warnings can have identical names and keywords.
           <li key={i}>
-            {name} · “{keyword}” · {enabled ? 'Enabled' : 'Disabled'}
+            {name} · “{keyword}” · {activationLabel(enabled)}
           </li>
         ))}
       </ul>
       Only the earliest enabled matching automation starts. An existing conversation always takes priority.
     </div>
   )
+}
+
+export function FieldError({ invalid, children, role }: { invalid: boolean; children: string; role?: 'alert' }) {
+  if (!invalid) return null
+  return (
+    <small className="field-error" role={role}>
+      {children}
+    </small>
+  )
+}
+
+export function previousConfig(item?: Automation) {
+  if (!item || item.active_revision === item.revision) return
+  return item.active_config ?? undefined
+}
+
+export function PreviousVersion({
+  config,
+  title,
+  children,
+}: {
+  config?: Automation['active_config']
+  title?: string
+  children: string
+}) {
+  if (!config) return null
+  return <span title={title}>{children}</span>
 }
