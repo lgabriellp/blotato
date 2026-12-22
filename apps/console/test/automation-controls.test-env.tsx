@@ -1,6 +1,7 @@
-import { defaults, type Step, validate } from '@bloatato/contracts'
+import { defaults, type Step, sandboxMessage, validate } from '@bloatato/contracts'
 import { newAutomation, updateAutomation } from '@bloatato/domain/review'
-import { random } from '@bloatato/testing/random'
+import { random, type Username } from '@bloatato/testing/random'
+import type { ComponentProps } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { onTestFinished, vi } from 'vitest'
@@ -9,16 +10,19 @@ import { Console } from '../ui/console'
 export class TestEnv {
   private readonly container = document.createElement('div')
   private sandbox?: PromiseWithResolvers<Response>
+  private submittedUsername?: string
 
   setupAutomation({
     steps,
     approved = false,
     enabled = false,
+    example = false,
     maxConversationsPerPerson = null,
   }: {
     steps: Step[]
     approved?: boolean
     enabled?: boolean
+    example?: boolean
     maxConversationsPerPerson?: number | null
   }) {
     const tenant = { tenant_id: random.id(), handle: random.username(), name: 'Shop', test: true }
@@ -30,7 +34,10 @@ export class TestEnv {
       item.active_revision = item.revision
     }
     const save = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (url === '/api/sandbox' && this.sandbox) return this.sandbox.promise
+      if (url === '/api/sandbox' && this.sandbox) {
+        this.submittedUsername = sandboxMessage.parse(JSON.parse(String(init?.body))).username
+        return this.sandbox.promise
+      }
       if (url !== '/api/console') throw new Error(`Unexpected request to ${url}`)
       const change = validate(JSON.parse(String(init?.body)))
       if (change.type !== 'automation') throw new Error('Expected an automation edit')
@@ -49,7 +56,9 @@ export class TestEnv {
       root.unmount()
       this.container.remove()
     })
-    flushSync(() => root.render(<Console initial={{ tenants: [tenant], automations: [item] }} />))
+    let preview: ComponentProps<typeof Console>['preview']
+    if (example) preview = { save: vi.fn() }
+    flushSync(() => root.render(<Console initial={{ tenants: [tenant], automations: [item] }} preview={preview} />))
   }
 
   async saveAutomation() {
@@ -69,6 +78,37 @@ export class TestEnv {
   getSubmitButton() {
     const button = this.container.querySelector<HTMLButtonElement>('.composer button')!
     return { label: button.textContent, busy: button.getAttribute('aria-busy'), disabled: button.disabled }
+  }
+
+  getHint() {
+    return this.container.querySelector('.preview-hint')?.textContent
+  }
+
+  getPlayerHandle() {
+    return this.container.querySelector('.phone footer b')?.textContent
+  }
+
+  getSubmittedUsername() {
+    return this.submittedUsername
+  }
+
+  changeTestUsername({ username }: { username: Username }) {
+    this.clickButton({ label: 'Change' })
+    const field = this.container.querySelector<HTMLInputElement>('input[name="user"]')!
+    field.value = `@${username}`
+    this.clickButton({ label: 'Start as this user' })
+  }
+
+  typeMessage({ text }: { text: string }) {
+    const input = this.container.querySelector<HTMLInputElement>('.composer input')!
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    setValue.call(input, text)
+    flushSync(() => input.dispatchEvent(new Event('input', { bubbles: true })))
+  }
+
+  openOtherThread() {
+    const button = this.container.querySelector<HTMLButtonElement>('.thread-link')!
+    flushSync(() => button.click())
   }
 
   getEditorColors() {

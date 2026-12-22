@@ -2,7 +2,7 @@ import type { Tenant, TestConversation, Trigger } from '@bloatato/contracts'
 import { useEffect, useState } from 'react'
 import { Icon } from './art'
 
-function requirements(trigger: Trigger) {
+export function requirements(trigger: Trigger) {
   return [trigger.keyword && `“${trigger.keyword}”`, trigger.containsEmail && 'an email address']
     .filter(Boolean)
     .join(' and ')
@@ -41,17 +41,6 @@ function progress(test: TestConversation) {
   if (test.status === 'expired') return 'Conversation expired'
   if (test.status === 'failed') return 'Conversation failed'
   return 'Conversation stopped'
-}
-
-export function ConversationProgress({ test }: { test?: TestConversation }) {
-  if (!test || test.status === 'completed') return null
-  const started = test.conversation_id && test.next && test.events.findLast((event) => event.rule)?.step === 0
-  return (
-    <small role="status">
-      {started && 'Conversation started. '}
-      {progress(test)}
-    </small>
-  )
 }
 
 function description(event: TestConversation['events'][number]) {
@@ -112,7 +101,7 @@ export function CurrentTest({ test }: { test?: TestConversation }) {
   if (!test)
     return (
       <small className="test-note">
-        Try a comment or DM using sample details. Test history saves the username and results. Tests don’t count toward
+        Your comments and DMs stay in the sandbox. Test history saves the username and results. Tests don’t count toward
         conversation limits.
       </small>
     )

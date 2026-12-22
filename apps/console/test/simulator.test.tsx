@@ -132,10 +132,9 @@ test('a late DM leaves an expired conversation out of the waiting list', () => {
     ],
   })
 
-  env.showProgress()
+  env.showHistory()
 
   expect(env.getHtml()).toContain('Conversation expired')
-  expect(env.getHtml()).not.toMatch(/waiting for/i)
   expect(env.getMatches({ status: 'expired' })).toEqual([env.getSession()])
   expect(env.getMatches({ status: 'waiting' })).toEqual([])
 })
@@ -175,13 +174,13 @@ test('history filters use the automation identity and distinguish processing, wa
   })
   env.setupOtherSessions()
 
-  env.showProgress()
+  env.showHistory()
 
+  expect(env.getHtml()).toContain('<small>Processing</small>')
   expect(env.getMatches({ status: 'waiting', selected: true })).toEqual([env.getSession()])
   expect(env.getMatches({ status: 'waiting' })).toEqual([env.getSession(), env.getSession({ index: 2 })])
   expect(env.getMatches({ status: 'completed', selected: true })).toEqual([env.getSession({ index: 1 })])
   expect(env.getMatches({ status: 'new' })).toEqual([])
   expect(env.getMatches({ status: 'running' })).toEqual([env.getSession({ index: 3 })])
   expect(env.getMatches({ status: 'running', conversation: 'started' })).toEqual([])
-  expect(env.getHtml()).toContain('Conversation started. Waiting for a DM with an email address')
 })

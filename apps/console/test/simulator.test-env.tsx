@@ -3,7 +3,7 @@ import { newAutomation, updateAutomation } from '@bloatato/domain/review'
 import { random, type Username } from '@bloatato/testing/random'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { emptyRun, sendMessage } from '../ui/simulator'
-import { ConversationProgress, filterTests, TestHistory } from '../ui/test-history'
+import { filterTests, TestHistory } from '../ui/test-history'
 
 function createTenant() {
   return { tenant_id: random.id(), handle: random.username(), name: 'Shop', test: true }
@@ -134,9 +134,6 @@ export class TestEnv {
   }
   showHistory() {
     this.html = renderToStaticMarkup(<TestHistory visible tenant={createTenant()} examples={this.history} />)
-  }
-  showProgress() {
-    this.html = renderToStaticMarkup(<ConversationProgress test={this.history[0]} />)
   }
   getMatches({
     status = '',
