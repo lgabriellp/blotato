@@ -3,9 +3,9 @@ import {
   dm,
   emailRequest,
   incoming,
-  legacy,
   link,
   pricingEvents,
+  pricingKeyword,
   reply,
   trigger,
   wait,
@@ -188,7 +188,7 @@ describe('comment → public reply → request email → send link', () => {
   test('recovers a comment and a lost private reply from history, then routes the next DM exactly once', async () => {
     const env = new TestEnv()
     const { event, message } = pricingEvents()
-    await env.setupAutomation({ steps, approval: { input: legacy.keyword, replies: [random.email()] } })
+    await env.setupAutomation({ steps, approval: { input: pricingKeyword, replies: [random.email()] } })
     const accountId = env.getAccountId()
     env.setupGraph({
       async request(input) {

@@ -316,15 +316,12 @@ function Library({
                   <div className="revision">v{a.revision} · Archived</div>
                   <details>
                     <summary>View steps</summary>
-                    {(a.draft_config.repair ?? [a.draft_config.steps]).map((path, i) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: This is a read-only sequence of steps that may repeat.
-                      <ol key={i}>
-                        {path.map((step, j) => (
-                          // biome-ignore lint/suspicious/noArrayIndexKey: This is a read-only sequence of steps that may repeat.
-                          <li key={j}>{stepSummary(step)}</li>
-                        ))}
-                      </ol>
-                    ))}
+                    <ol>
+                      {a.draft_config.steps.map((step, i) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: Archived steps are read-only and may repeat.
+                        <li key={i}>{stepSummary(step)}</li>
+                      ))}
+                    </ol>
                   </details>
                 </div>
               </article>

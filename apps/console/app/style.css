@@ -743,8 +743,7 @@ article footer {
 .inspector h2 {
   font-size: 18px;
 }
-.inspector .button,
-.repair .button {
+.inspector .button {
   white-space: normal;
   overflow-wrap: anywhere;
 }

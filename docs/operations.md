@@ -6,16 +6,25 @@ the environment.
 
 ## Migrate PostgreSQL
 
-The conversation migration upgrades the existing database and both queues in
-one transaction. It preserves draft and active limits, delivery receipts, retry
-timing and dead letters. Historical events without a reliable conversation link
-keep their original data. Leave pending messages in their queues.
+Kysely records each numbered TypeScript migration in `kysely_migration`.
+The runner serializes deployments and commits pending migrations, profile
+setup and grants in one transaction. Leave pending messages in their queues.
 
-For the first rollout, coordinate the API and jobs Worker deployment. The old
-Workers reference the previous table names and can fail after migration until
-the new builds are live. Schedule a maintenance window and take a backup before
-merging. If migration succeeds but deployment fails, retry the new deployment
-before resuming traffic.
+- **001 · Baseline** installs the conversation schema and bundled PGMQ on a
+  fresh database. On an existing installation it checks the conversation
+  schema, automation settings and queue formats in place. If validation
+  fails, investigate the mismatch before retrying. Never mark a migration
+  complete by hand.
+- **002 · Expand** adds `sandbox_events.outcome`, backfills earlier results
+  and installs a trigger to copy new results. Writes to interactions wait
+  during the backfill. The API can then read outcomes directly.
+- **Contract in a later release.** An upgraded database retains its existing
+  `sandbox_results` view for older Workers. Fresh installs create no view.
+  After those Workers retire and the rollback window closes, remove the
+  view if present in a new numbered migration.
+
+If a Worker deployment fails after expansion, keep the expanded schema
+and retry the deployment or restore the previous Workers.
 
 [GitHub Actions](deployment.md#github-actions) migrates PostgreSQL before each
 production deployment using the `DATABASE_MIGRATION_URL` secret. For a manual
@@ -23,12 +32,13 @@ migration, set `DATABASE_URL` to the direct TLS connection URL of the target
 database using a role that can create schemas, tables and functions.
 
 ```sh
-pnpm admin migrate
+pnpm admin migrate --runtime-roles
 ```
 
-The command runs the schema upgrades and queue setup in one transaction.
-It installs the bundled PGMQ SQL when the functions are absent. If migration
-fails, correct the reported problem and run the command again.
+Use `--runtime-roles` for deployments with the `api`, `console` and `worker`
+roles so the Worker has permission to update sandbox outcomes. Omit it for
+a single-role database. If migration fails, correct the reported problem
+and run the command again.
 
 The other commands use `DATABASE_URL` when set. Without it they open
 `apps/api/.data` in PGlite and apply migrations automatically. Stop the local

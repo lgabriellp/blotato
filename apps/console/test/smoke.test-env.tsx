@@ -79,7 +79,7 @@ async function runReleaseSmoke(eventId: EventId, steps: Step[]) {
       draft_config: { name: 'Smoke', cover: 0, steps },
     })
     const key = { tenant_id, id: automationId, revision: 1 }
-    await commit(db, { ...key, type: 'approve', input: 'hi' })
+    await commit(db, { ...key, type: 'approve', runs: [{ input: 'hi', replies: [] }] })
     await commit(db, { ...key, type: 'toggle', enabled: true })
     const inboxError = await rejection(readInbox())
     await setRole('api')

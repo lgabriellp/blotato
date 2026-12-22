@@ -1,31 +1,17 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import type { Sample, Step, Trigger } from '@blotato/contracts'
+import type { Config, Sample, Step, Trigger } from '@blotato/contracts'
 import { conflicts, newAutomation } from '@blotato/domain/review'
 import { simulate } from '@blotato/domain/simulation'
-import { dm, incoming, legacy, type pricingEvents } from '@blotato/testing/pricing'
+import { pricingConfig as draft_config, type pricingEvents } from '@blotato/testing/pricing'
 import { type ContactId, type EventId, random } from '@blotato/testing/random'
-import { PGlite } from '@electric-sql/pglite'
 import { sql } from 'kysely'
 import { afterAll } from 'vitest'
 import { commit, readConsole } from '../src/database.ts'
-import { readConfig, type StoredConfig } from '../src/legacy.ts'
 import { openConsole } from '../src/local.ts'
-import {
-  claimAction,
-  expireWaits,
-  finishAction,
-  linkInstagramAccount,
-  receiveEvent,
-  restorePromptReceipt,
-} from '../src/runtime.ts'
-import { schema } from '../src/schema.ts'
+import { claimAction, expireWaits, finishAction, linkInstagramAccount, receiveEvent } from '../src/runtime.ts'
 
 const db = await openConsole()
 afterAll(() => db.destroy())
 
-const draft_config = readConfig(legacy)
 const activation = '2024-05-18T11:30:00.000Z'
 type TestTenant = Awaited<ReturnType<typeof newTenant>>
 
@@ -35,21 +21,6 @@ export class TestEnv {
   async setupTenant() {
     this.tenant = await newTenant()
   }
-  private upgradeEventIdsResult!: Awaited<ReturnType<typeof upgradeEventIds>>
-  async upgradeEventIds(events: Events) {
-    this.upgradeEventIdsResult = await upgradeEventIds(this.tenant, events)
-  }
-  getTenantId = () => this.upgradeEventIdsResult.tenantId
-  getRun = () => this.upgradeEventIdsResult.run
-  getEnabledAt = () => this.upgradeEventIdsResult.enabledAt
-  getUpgradedAutomations = () => this.upgradeEventIdsResult.upgradedAutomations
-  getUpgradedInteractions = () => this.upgradeEventIdsResult.interactions
-  getDuplicateComment = () => this.upgradeEventIdsResult.duplicateComment
-  getRecipient = () => this.upgradeEventIdsResult.recipient
-  getResumedStep = () => this.upgradeEventIdsResult.resumedStep
-  getDuplicateMessage = () => this.upgradeEventIdsResult.duplicateMessage
-  getReply = () => this.upgradeEventIdsResult.reply
-
   async getStoredProfile({ tenantId }: { tenantId: string }) {
     return (await readConsole(db)).tenants.find((t) => t.tenant_id === tenantId)
   }
@@ -71,47 +42,15 @@ export class TestEnv {
   async tryPayload({ payload }: { payload: unknown }) {
     this.error = await rejection(commit(db, payload))
   }
-  tryReadConfig({ config }: { config: StoredConfig }) {
-    this.error = undefined
-    try {
-      readConfig(config)
-    } catch (error) {
-      this.error = error
-    }
-  }
-  async setupStoredAutomation({
-    id,
-    revision,
-    draft,
-    active,
-    approvedAt,
-  }: {
-    id: string
-    revision: number
-    draft: StoredConfig
-    active: StoredConfig | null
-    approvedAt: string | null
-  }) {
-    let activationState: { enabled_at: string | null; active_revision: number | null } = {
-      enabled_at: null,
-      active_revision: null,
-    }
-    if (active) activationState = { enabled_at: activation, active_revision: 1 }
+  async setupStoredAutomation({ id, draft, approvedAt }: { id: string; draft: Config; approvedAt: string }) {
     await db
       .insertInto('automations')
       .values({
-        tenant_id: this.tenant.tenant_id,
+        ...newAutomation(this.tenant.tenant_id, draft),
         id,
-        revision,
-        draft_config: draft,
-        active_config: active,
         approved_at: approvedAt,
-        ...activationState,
       })
       .execute()
-  }
-  getStoredRow({ id }: { id: string }) {
-    return db.selectFrom('automations').selectAll().where('id', '=', id).executeTakeFirstOrThrow()
   }
   getTimeline() {
     return db
@@ -368,35 +307,6 @@ export class TestEnv {
   getAuditColumns = () => this.violateConstraintsResult.timestamps
   getObsoleteColumns = () => this.violateConstraintsResult.obsoleteColumns
   getIndexes = () => this.violateConstraintsResult.indexes
-
-  private upgradeLegacyWaitsResult!: Awaited<ReturnType<typeof upgradeLegacyWaits>>
-  async upgradeLegacyWaits(options: Parameters<typeof upgradeLegacyWaits>[0]) {
-    this.upgradeLegacyWaitsResult = await upgradeLegacyWaits(options)
-  }
-  getLegacyAutomationId = () => this.upgradeLegacyWaitsResult.automationId
-  getLegacyWait = () => this.upgradeLegacyWaitsResult.waiting
-  getAutomations = () => this.upgradeLegacyWaitsResult.automations
-  getRaw = () => this.upgradeLegacyWaitsResult.raw
-  getCancelledWaits = () => this.upgradeLegacyWaitsResult.cancelled
-  getMigratedStatuses = () => this.upgradeLegacyWaitsResult.statuses
-  getDuplicateClaim = () => this.upgradeLegacyWaitsResult.duplicateClaim
-  getUnverifiedReply = () => this.upgradeLegacyWaitsResult.unverifiedReply
-  getVerifiedReply = () => this.upgradeLegacyWaitsResult.verifiedReply
-  getLegacyReplay = () => this.upgradeLegacyWaitsResult.replay
-  getCompetingStarts = () => this.upgradeLegacyWaitsResult.busy
-  getFresh = () => this.upgradeLegacyWaitsResult.fresh
-  getLegacyRemovalError = () => this.upgradeLegacyWaitsResult.removalError
-
-  private repairAccountResult!: Awaited<ReturnType<typeof repairAccount>>
-  async repairAccount(events: Events) {
-    this.repairAccountResult = await repairAccount(events)
-  }
-  getConflict = () => this.repairAccountResult.conflict
-  getOldAccount = () => this.repairAccountResult.oldAccount
-  getRepairAccountReplay = () => this.repairAccountResult.replay
-  getResumedConversation = () => this.repairAccountResult.resumed
-  getMigratedActions = () => this.repairAccountResult.actions
-  getRepairAccountClaim = () => this.repairAccountResult.claim
 }
 
 async function newTenant(linked = true) {
@@ -414,66 +324,6 @@ async function rejection(operation: Promise<unknown>) {
     throw error
   }
   throw new Error('Expected the operation to reject')
-}
-
-async function upgradeEventIds(tenant: TestTenant, { event, message }: Events) {
-  const directory = await mkdtemp(join(tmpdir(), 'blotato-test-'))
-  let disk = await openConsole(directory)
-  try {
-    const { tenant_id } = await commit(disk, { type: 'tenant', name: tenant.name, handle: tenant.handle })
-    const { automationId } = await commit(disk, { type: 'automation', tenant_id, draft_config })
-    const key = { tenant_id, id: automationId!, revision: 1 }
-    await commit(disk, { ...key, type: 'approve', input: legacy.keyword, email: random.email() })
-    const active = await commit(disk, { ...key, type: 'toggle', enabled: true })
-    const { enabled_at } = active.automations[0]
-
-    await linkInstagramAccount(disk, tenant_id, event.accountId)
-    const [run] = await receiveEvent(disk, event)
-    const sameIdDM = { ...message, eventId: event.eventId }
-    await receiveEvent(disk, sameIdDM)
-    await sql`alter table conversations rename column event_id to external_id`.execute(disk)
-    await sql`alter table interactions rename column event_id to external_id`.execute(disk)
-    await sql`create or replace function guard_conversation() returns trigger language plpgsql as $guard$
-      begin
-        if new.external_id <> old.external_id then raise exception 'Cannot rewrite'; end if;
-        return new;
-      end
-    $guard$`.execute(disk)
-    await disk.destroy()
-    disk = await openConsole(directory)
-    const state = await readConsole(disk)
-    const upgradedAutomations = state.automations
-    const observedInteractions = await disk
-      .selectFrom('interactions')
-      .select(['event_type', 'event_id'])
-      .orderBy('event_type')
-      .execute()
-    const duplicateComment = await receiveEvent(disk, event)
-    const claim = await claimAction(disk, actionKey(run))
-    const observedRecipient = claim?.recipient
-    const resumed = await finishAction(disk, claim!, { resultId: 'ok' })
-    const resumedStep = resumed?.steps[resumed.step_index]
-    const prompt = await claimAction(disk, actionKey(resumed!))
-    await finishAction(disk, prompt!, { resultId: 'prompt' })
-    const duplicateMessage = await receiveEvent(disk, sameIdDM)
-    const reply = await receiveEvent(disk, message)
-
-    return {
-      tenantId: tenant_id,
-      run,
-      enabledAt: enabled_at,
-      upgradedAutomations,
-      interactions: observedInteractions,
-      duplicateComment,
-      recipient: observedRecipient,
-      resumedStep,
-      duplicateMessage,
-      reply,
-    }
-  } finally {
-    await disk.destroy()
-    await rm(directory, { recursive: true, force: true })
-  }
 }
 
 async function violateConstraints(
@@ -574,7 +424,9 @@ async function violateConstraints(
   }>`select table_name, array_agg(column_name::text) as columns
     from information_schema.columns where table_schema='public' group by table_name order by table_name`.execute(db)
   const observedTables = tables.rows.map((t) => t.table_name)
-  for (const table of tables.rows) timestamps.push(table.columns)
+  for (const table of tables.rows) {
+    if (!table.table_name.startsWith('kysely_')) timestamps.push(table.columns)
+  }
   for (const { columns } of tables.rows) {
     for (const obsolete of [
       'account_id',
@@ -611,146 +463,6 @@ async function violateConstraints(
   }
 }
 
-async function upgradeLegacyWaits({ event, message, prompt }: Events & { prompt: number }) {
-  const previousContact = random.contactId()
-  const directory = await mkdtemp(join(tmpdir(), 'blotato-upgrade-'))
-  const tenant_id = random.id(),
-    id = random.id()
-  const old = new PGlite(directory)
-  try {
-    await old.exec(`
-      create table tenants (tenant_id uuid primary key, name text, handle text unique);
-      create table automations (tenant_id uuid references tenants on delete cascade, id uuid, config jsonb,
-        enabled boolean, approved boolean, archived boolean, previous jsonb, enabled_at timestamptz,
-        primary key (tenant_id,id));
-      create table executions (tenant_id uuid references tenants, id uuid, automation_id uuid,
-        account_id text, sender_id text, event_type text, external_id text, steps jsonb, cursor integer,
-        primary key (tenant_id,id), unique(tenant_id,automation_id,account_id,event_type,external_id));
-    `)
-    await old.query("insert into tenants values ($1, 'Shop', 'shop')", [tenant_id])
-    await old.query(
-      `insert into automations values
-      ($1,$2,$3,true,false,false,$4,$5),($1,gen_random_uuid(),$4,false,true,false,null,$5),
-      ($1,gen_random_uuid(),$4,false,true,true,null,$5)`,
-      [
-        tenant_id,
-        id,
-        JSON.stringify({ ...draft_config, steps: [incoming, dm] }),
-        JSON.stringify(draft_config),
-        activation,
-      ],
-    )
-    await old.query(
-      `insert into executions
-      select $1,gen_random_uuid(),$2,$4,sender,'comment.received',ext,$3,position
-      from (values ($5::text,$6::text,3),($7::text,'one',3),($7::text,'two',3),('jay','send',1),('jay','extra',1)) x(sender,ext,position)`,
-      [
-        tenant_id,
-        id,
-        JSON.stringify(draft_config.steps),
-        event.accountId,
-        event.contactId,
-        event.eventId,
-        previousContact,
-      ],
-    )
-  } finally {
-    await old.close()
-  }
-  const disk = await openConsole(directory)
-  try {
-    const { automations } = await readConsole(disk)
-
-    const raw = await disk.selectFrom('automations').selectAll().executeTakeFirstOrThrow()
-    const observedRaw = Object.keys(raw).filter((name) =>
-      ['enabled', 'archived', 'approved', 'previous'].includes(name),
-    )
-    const runs = await disk.selectFrom('conversations').selectAll().execute()
-    const observedCancelled = runs.filter((r) => r.contact_id === previousContact && r.status === 'cancelled')
-    const jay = runs.filter((r) => r.contact_id === 'jay').sort((a, b) => a.id.localeCompare(b.id))
-    const statuses = jay.map((r) => r.status)
-    const duplicateClaim = await claimAction(disk, actionKey(jay[0]))
-    const waiting = runs.find((r) => r.contact_id === event.contactId)!
-    const explicit = { ...message, replyTo: 'verified' }
-    const unverifiedReply = await rejection(receiveEvent(disk, explicit))
-    await restorePromptReceipt(disk, { ...actionKey(waiting), step_index: prompt }, 'verified')
-    const verifiedReply = await receiveEvent(disk, explicit)
-    const replay = await receiveEvent(disk, event)
-    const observedBusy = await receiveEvent(disk, { ...event, eventId: random.eventId() })
-    const observedFresh = await receiveEvent(disk, { ...event, eventId: random.eventId(), contactId: previousContact })
-    const removalError = await rejection(commit(disk, { type: 'removeTenant', tenant_id }))
-
-    return {
-      automationId: id,
-      waiting,
-      automations,
-      raw: observedRaw,
-      cancelled: observedCancelled,
-      statuses,
-      duplicateClaim,
-      unverifiedReply,
-      verifiedReply,
-      replay,
-      busy: observedBusy,
-      fresh: observedFresh,
-      removalError,
-    }
-  } finally {
-    await disk.destroy()
-    await rm(directory, { recursive: true, force: true })
-  }
-}
-
-async function repairAccount({ message }: Events) {
-  const directory = await mkdtemp(join(tmpdir(), 'blotato-accounts-'))
-  const tenant_id = random.id(),
-    id = random.id()
-  const old = new PGlite(directory)
-  await old.exec(schema)
-  await old.query("insert into tenants(tenant_id,name,handle,instagram_account_id) values ($1,'Shop','shop','wrong')", [
-    tenant_id,
-  ])
-  await old.query(
-    `insert into automations (tenant_id,id,config,enabled_at,approved_at)
-    values ($1,$2,$3,now(),now())`,
-    [tenant_id, id, JSON.stringify({ ...draft_config, steps: [incoming, dm] })],
-  )
-  await old.query(
-    `insert into interactions(tenant_id,account_id,event_type,event_id)
-    values ($1,$2,'message.received',$3)`,
-    [tenant_id, message.accountId, message.eventId],
-  )
-  await old.query(
-    `insert into executions(tenant_id,id,automation_id,account_id,sender_id,event_type,event_id,steps,cursor,status)
-    values ($1,$2,$2,$4,$5,'message.received',$6,$3,1,'running')`,
-    [tenant_id, id, JSON.stringify([incoming, dm]), message.accountId, message.contactId, message.eventId],
-  )
-  await old.query(
-    `insert into actions(tenant_id,execution_id,step_index,state,attempts,last_attempt_at,retried_at)
-    values ($1,$2,1,'pending',2,$3,$3)`,
-    [tenant_id, id, activation],
-  )
-  await old.close()
-  const conflict = await rejection(openConsole(directory))
-  const repair = new PGlite(directory)
-  const oldAccount = (await repair.query('select account_id from interactions')).rows
-  await repair.query('update tenants set instagram_account_id=$1', [message.accountId])
-  await repair.close()
-  const disk = await openConsole(directory)
-  try {
-    const replay = await receiveEvent(disk, message)
-    const run = await disk.selectFrom('conversations').selectAll().executeTakeFirstOrThrow()
-
-    const observedActions = await disk.selectFrom('actions').selectAll().executeTakeFirst()
-    const claim = await claimAction(disk, actionKey(run))
-
-    return { conflict, oldAccount, replay, resumed: run, actions: observedActions, claim }
-  } finally {
-    await disk.destroy()
-    await rm(directory, { recursive: true, force: true })
-  }
-}
-
 function receive(tenant_id: string, input: Parameters<typeof receiveEvent>[1]) {
   return receiveEvent(db, { ...input, accountId: `account-${tenant_id}` })
 }
@@ -759,4 +471,4 @@ function actionKey(run: { tenant_id: string; id: string; step_index: number }) {
   return { tenant_id: run.tenant_id, conversation_id: run.id, step_index: run.step_index }
 }
 
-export { activation, draft_config }
+export { activation }

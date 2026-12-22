@@ -11,7 +11,7 @@ is slow. Both share the database's capacity.
   `tenant_id`, `conversation_id`, `step_index` and the prior attempt count. Enqueue it in the same
   transaction that creates the pending action.
 
-The [migration](../packages/database/src/migrate.ts) installs the
+The [baseline migration](../packages/database/src/001_baseline.ts) installs the
 [PGMQ 1.13.1 SQL distribution](https://github.com/pgmq/pgmq/blob/v1.13.1/pgmq-extension/sql/pgmq.sql)
 when PGMQ is absent. The SQL and its [license](../packages/database/vendor/pgmq/LICENSE)
 are bundled for offline PGlite tests and PostgreSQL installations. Upgrades

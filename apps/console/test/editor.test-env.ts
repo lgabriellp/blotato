@@ -1,12 +1,11 @@
 import { type Action, defaults, type Step, workflowIssue } from '@blotato/contracts'
 import { commit } from '@blotato/database'
-import { readConfig } from '@blotato/database/legacy'
 import { openConsole } from '@blotato/database/local'
 import { linkInstagramAccount } from '@blotato/database/runtime'
 import { actionPosition, interactionGroups, removeStep } from '@blotato/domain/interactions'
 import { newAutomation } from '@blotato/domain/review'
 import { simulate } from '@blotato/domain/simulation'
-import { legacy } from '@blotato/testing/pricing'
+import { pricingConfig as draft_config } from '@blotato/testing/pricing'
 import { random } from '@blotato/testing/random'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -18,8 +17,6 @@ import { WorkflowCanvas } from '../ui/workflow-canvas'
 
 const db = await openConsole()
 afterAll(() => db.destroy())
-
-const draft_config = readConfig(legacy)
 
 export class TestEnv {
   private tenant!: Awaited<ReturnType<typeof newTenant>>
@@ -38,19 +35,16 @@ export class TestEnv {
   renderEditor({
     editing = false,
     visible = true,
-    repair,
     existing = true,
   }: {
     editing?: boolean
     visible?: boolean
-    repair?: Step[][]
     existing?: boolean
   } = {}) {
     let automation: import('@blotato/contracts').Automation | undefined
-    if (existing)
-      automation = { ...newAutomation(this.tenant.tenant_id, draft_config), draft_config: { ...draft_config, repair } }
+    if (existing) automation = newAutomation(this.tenant.tenant_id, draft_config)
     const items = []
-    if (automation && !repair) items.push(automation)
+    if (automation) items.push(automation)
     this.html = renderToStaticMarkup(
       createElement(Editor, {
         tenant: this.tenant,

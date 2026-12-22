@@ -1,24 +1,19 @@
 import { PGlite } from '@electric-sql/pglite'
 import { Kysely, PGliteDialect, sql } from 'kysely'
 import type { Database } from './database.ts'
-import { migratePostgres } from './migrate.ts'
+import { migrate } from './migrate.ts'
 
 export function migrationSession() {
   const pglite = new PGlite()
   const db: Database = new Kysely({ dialect: new PGliteDialect({ pglite }) })
-  const query = async <T>(statement: string) => {
-    if (statement.startsWith('select')) return pglite.query<T>(statement)
-    await pglite.exec(statement)
-    return { rows: [] }
-  }
-  return { pglite, db, query }
+  return { pglite, db }
 }
 
 export async function smokeSession() {
-  const { db, pglite, query } = migrationSession()
+  const { db, pglite } = migrationSession()
   try {
     await pglite.exec('create role api; create role console; create role worker')
-    await migratePostgres(query, true)
+    await migrate(db, true)
     const profile = await db
       .selectFrom('tenants')
       .selectAll()

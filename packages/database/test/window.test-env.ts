@@ -39,14 +39,6 @@ export class TestEnv {
     await commit(db, { ...key, type: 'toggle', enabled: true })
     return id
   }
-  async setupLegacyConfig({ id, config }: { id: string; config: ConfigInput }) {
-    await db
-      .updateTable('automations')
-      .set({ draft_config: config })
-      .where('tenant_id', '=', this.tenant_id)
-      .where('id', '=', id)
-      .execute()
-  }
   async tryEdit({ id, revision, config, replyDays }: Edit & { replyDays: unknown }) {
     await this.attempt(
       commit(db, {

@@ -4,17 +4,15 @@ import {
   type Config,
   conversationLimit,
   defaults,
-  type LoadedConfig,
   replyWindow,
   type Sample,
-  type Step,
   type Tenant,
   type TestConversation,
   workflowColors,
   workflowIssue,
 } from '@blotato/contracts'
 import { useId, useState } from 'react'
-import { Icon, stepSummary, steps, triggerSummary } from './art'
+import { Icon, steps, triggerSummary } from './art'
 import { activationLabel, FieldError, PreviousVersion, previousConfig } from './forms'
 import { InteractionCards } from './interaction-cards'
 import { Conversation } from './simulator'
@@ -132,10 +130,10 @@ function DraftEditor({ reviewing, ...props }: EditorProps & { reviewing: boolean
 }
 
 function DraftForm({ automation, items, tenant, save, cancel, busy }: EditorProps) {
-  const [draft, setDraft] = useState<LoadedConfig>(automation?.draft_config ?? defaults)
+  const [draft, setDraft] = useState<Config>(automation?.draft_config ?? defaults)
   const [choosingStep, setChoosingStep] = useState(false)
   const saved = automation?.draft_config === draft
-  const { cover, steps: sequence, repair } = draft
+  const { cover, steps: sequence } = draft
   const issue = workflowIssue(sequence)
   function saveDisabled() {
     if (busy || choosingStep) return true
@@ -145,15 +143,6 @@ function DraftForm({ automation, items, tenant, save, cancel, busy }: EditorProp
     return !replyWindow.safeParse(draft.replyDays).success
   }
 
-  function selectPath(steps: Step[]) {
-    setDraft({
-      name: draft.name,
-      cover,
-      replyDays: draft.replyDays,
-      maxConversationsPerPerson: draft.maxConversationsPerPerson,
-      steps,
-    })
-  }
   return (
     <>
       <EditorHeader
@@ -165,9 +154,7 @@ function DraftForm({ automation, items, tenant, save, cancel, busy }: EditorProp
         save={() => save(draft)}
       />
       <AutomationDetails draft={draft} change={setDraft} />
-      <RepairPanel paths={repair} onSelect={selectPath} />
       <InteractionCards
-        repairing={!!repair}
         sequence={sequence}
         cover={cover}
         tenant={tenant}
@@ -338,7 +325,7 @@ function ActivationDate({ date, dateLabel }: { date?: string | null; dateLabel: 
   )
 }
 
-function SavedTrigger({ config }: { config: LoadedConfig }) {
+function SavedTrigger({ config }: { config: Config }) {
   const [trigger] = config.steps
   if (trigger?.kind !== 'trigger') return null
   return (
@@ -349,31 +336,6 @@ function SavedTrigger({ config }: { config: LoadedConfig }) {
         {config.maxConversationsPerPerson !== 1 && 's'} per person
         {config.steps.slice(1).some((s) => s.kind === 'trigger') && ` · ${config.replyDays}-day wait for each reply`}
       </span>
-    </div>
-  )
-}
-
-function RepairPanel({ paths, onSelect }: { paths?: Step[][]; onSelect: (path: Step[]) => void }) {
-  if (!paths) return null
-
-  return (
-    <div className="panel stack repair">
-      <h2>Choose one sequence to keep</h2>
-      <p>
-        This older workflow has multiple paths. Saving will replace them with your selection. Use a separate automation
-        for each independent trigger.
-      </p>
-      {paths.map((path, i) => (
-        <button
-          type="button"
-          // biome-ignore lint/suspicious/noArrayIndexKey: Legacy paths stay in their original order until one is selected.
-          key={i}
-          className="button"
-          onClick={() => onSelect(path)}
-        >
-          {path.map(stepSummary).join(' → ')}
-        </button>
-      ))}
     </div>
   )
 }

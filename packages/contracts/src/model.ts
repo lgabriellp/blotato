@@ -1,8 +1,7 @@
 import { z } from 'zod'
 
 export type Tenant = { tenant_id: string; name: string; handle: string; readonly test: boolean }
-// Older DMs stored up to 500 characters of text and a separate 2048-character URL.
-export const dmTextLimit = 500 + 1 + 2048
+export const dmTextLimit = 2549
 export const triggerEvents = ['comment.received', 'dm.received'] as const
 export const actionTypes = ['comment.send', 'dm.send'] as const
 export type Task = (typeof actionTypes)[number]
@@ -11,19 +10,18 @@ export type Action = z.infer<typeof actionSchema>
 export type Step = Trigger | Action
 export type ConfigInput = z.input<typeof configSchema>
 export type Config = z.infer<typeof configSchema>
-export type LoadedConfig = Config & { repair?: Step[][] }
 
 export type Automation = {
   tenant_id: string
   id: string
-  draft_config: LoadedConfig
+  draft_config: Config
   revision: number
   enabled_at: string | null
   approved_at: string | null
   archived_at: string | null
   last_enabled_at: string | null
   active_revision: number | null
-  active_config: LoadedConfig | null
+  active_config: Config | null
 }
 export type ConsoleData = { tenants: Tenant[]; automations: Automation[] }
 
@@ -247,22 +245,6 @@ export function validateConfig(config: Config) {
   return parse(configSchema, config)
 }
 
-function legacyInput(change: object) {
-  if ('input' in change) return change.input
-}
-
-function legacyReplies(change: object) {
-  if ('emails' in change && change.emails !== undefined) return change.emails
-  if ('email' in change) return [change.email]
-  return []
-}
-
 export function validate(change: unknown): Change {
-  // Accept the original single-run approval payload from older clients.
-  if (change && typeof change === 'object' && 'type' in change && change.type === 'approve' && !('runs' in change)) {
-    const input = legacyInput(change)
-    const replies = legacyReplies(change)
-    return parse(changeSchema, { ...change, runs: [{ input, replies }] })
-  }
   return parse(changeSchema, change)
 }

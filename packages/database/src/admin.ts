@@ -1,18 +1,12 @@
 import { InputError } from '@blotato/contracts'
 import { sql } from 'kysely'
-import { Client } from 'pg'
+import { withDatabase } from './connection.ts'
 import type { Database } from './database.ts'
-import { migratePostgres } from './migrate.ts'
+import { migrate } from './migrate.ts'
 import { sandboxTenant } from './sandbox.ts'
 
 export async function migrateDatabase(connectionString: string, runtimeRoles: boolean) {
-  const client = new Client({ connectionString })
-  try {
-    await client.connect()
-    await migratePostgres((query) => client.query(query), runtimeRoles)
-  } finally {
-    await client.end()
-  }
+  await withDatabase({ DATABASE_URL: connectionString }, (db) => migrate(db, runtimeRoles))
 }
 
 export function listProfiles(db: Database) {

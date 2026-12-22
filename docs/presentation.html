@@ -617,6 +617,22 @@ pre i { font-style: normal; color: var(--honey) }
   </dl>
 </section>
 
+<section class="dark">
+  <header>07 / Decisions I made <span>Expand–contract</span></header>
+  <h2>Incremental migrations with Kysely</h2>
+  <p class="lead">Worker versions overlap during rollout. Each change gets the next numbered TypeScript migration. Kysely runs it once.</p>
+  <dl>
+    <dt>001 · Baseline</dt>
+    <dd>Create the schema or verify it in place, keeping queued replies.</dd>
+    <dt>002 · Expand</dt>
+    <dd>Backfill sandbox event outcomes. A trigger keeps them in sync.</dd>
+    <dt>Switch readers</dt>
+    <dd>The API reads events directly. Older Workers keep using the view.</dd>
+    <dt>Later · Contract</dt>
+    <dd>Once old Workers retire and rollback is no longer needed, remove the view in a later migration.</dd>
+  </dl>
+</section>
+
 <section class="green">
   <header>07 / Decisions I made <span>System design</span></header>
   <h2>Queue and concurrency decisions</h2>

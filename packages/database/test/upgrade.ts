@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { startVitest } from 'vitest/node'
 
@@ -14,10 +14,14 @@ try {
   const archive = join(work, 'base.tar')
   execFileSync('git', ['archive', '--output', archive, base, 'package.json', 'src', 'vendor'])
   execFileSync('tar', ['-xf', archive, '-C', work])
-  const alias: Record<string, string> = { '#base-migration': join(work, 'src/migrate.ts') }
-  // Revisions before the workspace rename import the same packages under their original scope.
-  const [baseScope] = JSON.parse(readFileSync(join(work, 'package.json'), 'utf8')).name.split('/')
-  if (baseScope !== '@blotato') alias[baseScope] = '@blotato'
+  for (const file of readdirSync(join(work, 'src'))) {
+    if (!/^\d+_.*\.ts$/.test(file)) continue
+    const released = readFileSync(join(work, 'src', file))
+    if (!released.equals(readFileSync(join(import.meta.dirname, '../src', file)))) {
+      throw new Error(`Keep ${file} unchanged and add the next numbered migration.`)
+    }
+  }
+  const alias: Record<string, string> = { '#base-migration': join(work, 'src/fixtures.ts') }
   const suite = await startVitest(
     'test',
     ['test/migration.test.ts'],

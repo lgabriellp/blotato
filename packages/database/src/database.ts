@@ -1,7 +1,6 @@
 import { type Automation, type Change, InputError, type Tenant, validate } from '@blotato/contracts'
 import { newAutomation, updateAutomation } from '@blotato/domain/review'
 import type { ColumnType, Generated, Kysely, Transaction as KyselyTransaction, Selectable } from 'kysely'
-import { readConfig, type StoredConfig, upgradeInput } from './legacy.ts'
 import { lockProfile, type RuntimeTables } from './runtime.ts'
 import { type SandboxEvent, type SandboxSession, sandboxTenant } from './sandbox.ts'
 import { atomic } from './transaction.ts'
@@ -9,10 +8,7 @@ import { atomic } from './transaction.ts'
 export type Audit = { created_at: Generated<Date>; updated_at: Generated<Date> }
 type LifecycleDate = ColumnType<Date | null, string | null | undefined, string | null>
 type StoredAutomation = Audit &
-  Pick<Automation, 'id' | 'tenant_id' | 'revision'> & {
-    draft_config: StoredConfig
-    active_revision: number | null
-    active_config: StoredConfig | null
+  Pick<Automation, 'id' | 'tenant_id' | 'revision' | 'draft_config' | 'active_revision' | 'active_config'> & {
     enabled_at: LifecycleDate
     last_enabled_at: LifecycleDate
     approved_at: LifecycleDate
@@ -28,7 +24,6 @@ type Tables = RuntimeTables & {
   automations: StoredAutomation
   sandbox_sessions: SandboxSession
   sandbox_events: SandboxEvent
-  sandbox_results: SandboxEvent & { outcome: RuntimeTables['interactions']['outcome'] }
 }
 export type Database = Kysely<Tables>
 export type Transaction = KyselyTransaction<Tables>
@@ -40,8 +35,8 @@ function asAutomation(row: Selectable<StoredAutomation>): Automation {
     id,
     revision,
     active_revision,
-    draft_config: readConfig(draft_config),
-    active_config: active_config && readConfig(active_config),
+    draft_config,
+    active_config,
     enabled_at: row.enabled_at?.toISOString() ?? null,
     last_enabled_at: row.last_enabled_at?.toISOString() ?? null,
     approved_at: row.approved_at?.toISOString() ?? null,
@@ -74,17 +69,6 @@ export async function readConsole(db: Database) {
   return { tenants, automations: rows.map(asAutomation) }
 }
 
-function storedDraft(row: Selectable<StoredAutomation>, next: Automation, change: Change) {
-  if (change.type === 'automation') return next.draft_config
-  return row.draft_config
-}
-
-function storedActive(row: Selectable<StoredAutomation>, next: Automation) {
-  if (!next.active_config) return null
-  if (next.active_revision === next.revision) return row.draft_config
-  return row.active_config
-}
-
 function insertTenant(db: Database, tenant_id: string, name: string, handle: string) {
   return db.insertInto('tenants').values({ tenant_id, name, handle }).execute()
 }
@@ -111,17 +95,11 @@ function lockAutomation(db: Database, tenant_id: string, id: string, trx?: Trans
     .executeTakeFirst()
 }
 
-function saveAutomation(
-  db: Database,
-  row: Selectable<StoredAutomation>,
-  next: Automation,
-  change: Change,
-  trx?: Transaction,
-) {
-  const { tenant_id, id } = row
+function saveAutomation(db: Database, next: Automation, trx?: Transaction) {
+  const { tenant_id, id } = next
   return (trx ?? db)
     .updateTable('automations')
-    .set({ ...next, draft_config: storedDraft(row, next, change), active_config: storedActive(row, next) })
+    .set(next)
     .where('tenant_id', '=', tenant_id)
     .where('id', '=', id)
     .execute()
@@ -155,13 +133,13 @@ async function applyChange(db: Database, tenant_id: string, change: Change) {
     const row = await lockAutomation(db, tenant_id, id, trx)
     if (!row) throw new InputError('Automation no longer exists.')
     const next = updateAutomation(asAutomation(row), change)
-    await saveAutomation(db, row, next, change, trx)
+    await saveAutomation(db, next, trx)
   })
   return id
 }
 
 export async function commit(db: Database, input: unknown) {
-  const change = validate(upgradeInput(input))
+  const change = validate(input)
   const tenant_id = change.tenant_id ?? crypto.randomUUID()
   if (tenant_id.toLowerCase() === sandboxTenant) throw new InputError('This profile is reserved for testing.')
   const automationId = await applyChange(db, tenant_id, change).catch((error: unknown) => {

@@ -11,6 +11,7 @@ test('WF-01 a new automation requires an explicit trigger before any action', as
   env.renderEditor({ existing: false })
 
   expect(env.getHtml()).toContain('Automation name')
+  expect(env.getHtml()).toContain('aria-label="Workflow canvas"')
   expect(env.getHtml()).not.toContain('Pricing guide')
   expect(env.getHtml()).toMatch(/<option[^>]*selected[^>]*>Select a trigger<\/option>/)
   expect(env.getHtml()).not.toContain('What starts this automation?')
@@ -32,27 +33,6 @@ test('WF-01 a new automation requires an explicit trigger before any action', as
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('comment keyword') })
   await env.save({ steps: [incoming, dm] })
   expect(env.getSavedSteps()).toEqual([incoming, dm])
-})
-
-test('the repair panel and workflow builder render only when their inputs apply', async () => {
-  const env = new TestEnv()
-  await env.setupTenant()
-
-  env.renderEditor({
-    editing: true,
-    repair: [
-      [trigger, reply],
-      [trigger, dm],
-    ],
-  })
-
-  expect(env.getHtml()).toContain('Choose one sequence to keep')
-  expect(env.getHtml()).toContain(reply.text)
-  expect(env.getHtml()).toContain(dm.text)
-  expect(env.getHtml()).not.toContain('aria-label="Workflow canvas"')
-  env.renderEditor({ editing: true })
-  expect(env.getHtml()).not.toContain('Choose one sequence to keep')
-  expect(env.getHtml()).toContain('aria-label="Workflow canvas"')
 })
 
 test('the editor shows only the active draft or review and renders nothing when hidden', async () => {

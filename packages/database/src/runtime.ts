@@ -3,7 +3,6 @@ import { advance } from '@blotato/domain/conversation'
 import { type HistoryResult, type InstagramEvent, sendWindowMs } from '@blotato/instagram'
 import { type Generated, type NotNull, type Selectable, sql } from 'kysely'
 import type { Audit, Database, Transaction } from './database.ts'
-import { readConfig } from './legacy.ts'
 import { type InboxContext, publish } from './queue.ts'
 import { sandboxTenant } from './sandbox.ts'
 import { atomic } from './transaction.ts'
@@ -361,9 +360,7 @@ type EnabledAutomation = Awaited<ReturnType<typeof enabledAutomations>>[number]
 
 function matchOpening(enabled: EnabledAutomation[], event: InstagramEvent) {
   for (const item of enabled) {
-    const config = readConfig(item.active_config)
-    if (config.repair) continue
-    const { steps, maxConversationsPerPerson, replyDays } = validateConfig(config)
+    const { steps, maxConversationsPerPerson, replyDays } = validateConfig(item.active_config)
     const step_index = advance(steps, 0, event)
     if (!step_index) continue
     return { item, steps, maxConversationsPerPerson, replyDays, step_index }
@@ -442,7 +439,7 @@ export async function receiveEvent(
         }
         if (sending) throw new Error('Prompt delivery is unresolved. Defer this event.')
         if (replyTo) {
-          if (!prompt?.result_id) throw new Error('Missing legacy prompt receipt. Defer this event for reconciliation.')
+          if (!prompt?.result_id) throw new Error('Missing prompt receipt. Defer this event for reconciliation.')
           if (replyTo !== prompt.result_id) return record('ignored')
         }
         if (!replyTo && !sent && event.occurredAt !== null && event.occurredAt < current.updated_at.getTime())
@@ -476,44 +473,6 @@ export async function receiveEvent(
 }
 
 type ActionKey = Pick<ActionRecord, 'tenant_id' | 'conversation_id' | 'step_index'>
-
-function waitingPrompt(db: Database, key: ActionKey, trx?: Transaction) {
-  return (trx ?? db)
-    .selectFrom('conversations')
-    .select('steps')
-    .where('tenant_id', '=', key.tenant_id)
-    .where('id', '=', key.conversation_id)
-    .where('step_index', '=', key.step_index + 1)
-    .where('status', '=', 'waiting')
-    .executeTakeFirst()
-}
-
-function insertPromptReceipt(db: Database, key: ActionKey, result_id: string, trx?: Transaction) {
-  return (trx ?? db)
-    .insertInto('actions')
-    .values({
-      tenant_id: key.tenant_id,
-      conversation_id: key.conversation_id,
-      step_index: key.step_index,
-      status: 'accepted',
-      result_id,
-      attempts: 1,
-    })
-    .execute()
-}
-
-// Only a verified delivery record can establish which prompt an old reply belongs to.
-export async function restorePromptReceipt(db: Database, key: ActionKey, result_id: string) {
-  return atomic(db, async (trx) => {
-    const accountId = await lockAction(db, key, trx)
-    const run = await waitingPrompt(db, key, trx)
-    if (!run || !accountId || run.steps[key.step_index]?.type !== 'dm.send' || !result_id.trim()) {
-      throw new InputError('No matching prompt awaiting a receipt.')
-    }
-    if (await receiptInUse(db, key.tenant_id, result_id, trx)) throw new InputError('Receipt already in use.')
-    await insertPromptReceipt(db, key, result_id, trx)
-  })
-}
 
 function pendingRun(db: Database, key: ActionKey, trx?: Transaction) {
   return (trx ?? db)

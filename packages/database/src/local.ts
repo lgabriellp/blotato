@@ -7,13 +7,13 @@ import { connect } from './postgres.ts'
 import { expireWaits } from './runtime.ts'
 export async function openConsole(path?: string): Promise<Database> {
   const pglite = new PGlite(path)
+  const db: Database = new Kysely({ dialect: new PGliteDialect({ pglite }) })
   try {
-    await pglite.transaction(migrate)
-    const db: Database = new Kysely({ dialect: new PGliteDialect({ pglite }) })
+    await migrate(db)
     await expireWaits(db)
     return db
   } catch (error) {
-    await pglite.close()
+    await db.destroy()
     throw error
   }
 }
