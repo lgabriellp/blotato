@@ -15,6 +15,8 @@ test('release smoke checks reach the console, API and worker and wait for delaye
   expect(env.getConnections()).toEqual(['api', 'console', 'worker', 'worker'])
   expect(env.getRequests()).toEqual([
     'GET /',
+    'GET /presentation',
+    'GET /design-system',
     'GET /api/health 200',
     'GET /api/console 200',
     `${env.getDrain()} 202`,

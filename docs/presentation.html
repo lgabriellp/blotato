@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blotato · Instagram automation Builder</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  --ink: #172520;
+  --paper: #fafaf4;
+  --lime: #bef37e;
+  --honey: #ffca62;
+  --leaf: #306241;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+body {
+  margin: 0;
+  color: var(--ink);
+  background: #101814;
+  font: 400 1.86em/1.36 "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+main { width: min(100vw, 177.7778dvh); margin: auto; container-type: inline-size }
+section {
+  --accent: var(--leaf);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2.8cqw;
+  width: 100%;
+  min-height: 56.25cqw;
+  padding: 7.5cqw 6.2cqw 6.4cqw;
+  position: relative;
+  background: var(--paper);
+  font-size: 1.95cqw;
+  letter-spacing: -.022em;
+}
+section[hidden] { display: none }
+.dark { background: var(--ink); color: var(--paper); --accent: var(--lime) }
+.green { background: var(--lime); --accent: #214b33 }
+.sand { background: #ffedc6; --accent: #80420c }
+header, footer {
+  position: absolute;
+  left: 6.2cqw;
+  right: 6.2cqw;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 500 1.2cqw/1.2 var(--mono);
+  letter-spacing: .04em;
+}
+header { top: 3.4cqw; color: var(--accent); text-transform: uppercase }
+footer { bottom: 2.2cqw }
+nav { display: flex; gap: .5cqw; align-items: center }
+.console-return {
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 11px 18px;
+  background: var(--ink);
+  color: white;
+  border: 1px solid #ffffff70;
+  border-radius: 10px;
+  box-shadow: 0 2px 12px #17252033;
+  font: 600 14px/1.5 Arial, sans-serif;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.console-return:hover, .console-return:focus-visible { background: #374337 }
+@media screen and (max-width: 380px) {
+  .console-return span { display: none }
+  .console-return { padding-inline: 10px; text-transform: capitalize }
+}
+button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 400 2.35cqw/1 Arial, sans-serif;
+  padding: .36cqw .7cqw;
+  cursor: pointer;
+}
+button:hover:enabled, button:focus-visible { outline: 2px solid currentColor }
+button:disabled { opacity: .27; cursor: default }
+h1,h2,h3,p,dl,dd,pre { margin: 0 }
+h1,h2,h3 { line-height: 1.03; letter-spacing: -.055em; font-weight: 650 }
+h1,h2 { outline: none }
+h1 { font-size: 7.55cqw }
+h2 { font-size: 4.65cqw }
+h3 { font-size: 3.3cqw }
+strong, dt { font-weight: 650 }
+em { color: var(--accent); font-style: normal }
+code, pre { font-family: var(--mono); letter-spacing: -.035em; overflow-wrap: anywhere }
+section a { color: var(--accent); text-underline-offset: .16em }
+.catalog-link {
+  align-self: flex-start;
+  padding: .65em 1em;
+  border-radius: .5em;
+  background: var(--ink);
+  color: white;
+  font-weight: 600;
+  text-decoration: none;
+}
+.catalog-link:is(:hover,:focus-visible) { background: #374337; text-decoration: underline }
+code { font-size: .92em }
+.brand { font: 700 2.6cqw/1 Arial,sans-serif; letter-spacing: -.065em; text-transform: none; color: inherit }
+.cover { flex-direction: row; align-items: center; justify-content: space-between }
+.cover svg { width: 27cqw; height: auto }
+.cover p { margin-top: 2.5cqw; font-size: 2.18cqw; max-width: 46cqw }
+.cover header { color: inherit }
+.overview { gap: 1.2cqw }
+.overview-heading { display: flex; align-items: center; justify-content: space-between }
+.ownership { display: flex; gap: 1.8cqw; font-size: 1.4cqw; font-weight: 500 }
+.ownership span { display: flex; align-items: center; gap: .45em }
+.ownership span::before {
+  content: "";
+  width: 1.1em;
+  height: .85em;
+  border: .1em solid var(--ink);
+  border-radius: .2em;
+}
+.architecture {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1fr 7cqw 1.1fr 6cqw 1.1fr 7cqw 1fr;
+  grid-template-areas:
+    ".      .    cloud  cloud cloud .    ."
+    ".      .    editor .     cron  .    ."
+    ".      .    edit   .     tick  .    ."
+    "events hook api    wake  jobs  send graph"
+    ".      .    save   .     sync  .    ."
+    ".      .    db     db    db    .    .";
+  row-gap: .5cqw;
+  margin-top: 1cqw;
+  font-size: 1.4cqw;
+  text-align: center;
+}
+.architecture::before {
+  content: "";
+  position: absolute;
+  grid-area: cloud-start / cloud-start / jobs-end / jobs-end;
+  inset: -1cqw;
+  z-index: -1;
+  border: .14cqw solid #b75d18;
+  border-radius: 1.2cqw;
+  background: #fff0d8;
+}
+.cloudflare { color: #803c08; font-weight: 650 }
+.cloudflare small { margin-left: 1em; font-size: .9em; font-weight: 500 }
+.architecture .cron { background: #ffda9e; border-color: #b75d18 }
+.architecture p {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .35em;
+  padding: .55em .5em;
+  border: .1em solid var(--ink);
+  border-radius: .8em;
+}
+.architecture strong { font-size: 1.25em; letter-spacing: -.035em; line-height: 1.1 }
+.architecture .service, .ownership .service::before { background: var(--ink); color: var(--paper) }
+.architecture .service strong { color: var(--lime) }
+.architecture .external, .ownership .external::before { border-style: dashed }
+.architecture .storage, .ownership .storage::before { background: var(--lime) }
+.architecture span { place-self: center; color: var(--leaf); font: 600 .8em/1.1 var(--mono) }
+.architecture span::after { display: block; content: "→"; font: 2.9cqw/1 Arial, sans-serif }
+.architecture .down, .architecture .sync { display: flex; align-items: center; gap: .4em }
+.architecture .down::after { content: "↓" }
+.architecture .sync { margin-top: 1cqw }
+.architecture .sync::after { content: "↕" }
+.lead { font-size: 2.28cqw; max-width: 77cqw; line-height: 1.3 }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 5.6cqw }
+.split p + p { margin-top: 1.6cqw }
+.split h3 { margin-bottom: 1.5cqw; color: var(--accent) }
+dl { display: grid; grid-template-columns: 25% 1fr }
+dt, dd, td, th { border-top: 1px solid color-mix(in srgb,currentColor 25%,transparent); padding: 1.15cqw 0 }
+dt { color: var(--accent); padding-right: 1.2cqw }
+table { border-collapse: collapse; width: 100%; font-size: 1.78cqw }
+td, th { padding-right: 1.6cqw; text-align: left; vertical-align: top }
+thead th { border: none; font: 500 1.26cqw var(--mono); text-transform: uppercase; letter-spacing: .03em }
+tbody th { color: var(--accent); width: 26%; font-weight: 600 }
+td:last-child { padding-right: 0 }
+.data td:nth-child(2) { width: 34% }
+.data :is(th,td), .trace :is(th,td) { padding-block: .65cqw }
+.sand { gap: 1.85cqw }
+.sand :is(dt,dd) { padding-block: .74cqw }
+.note { font-size: 1.68cqw; color: var(--accent); font-weight: 500 }
+.pattern { font-size: 3.65cqw; letter-spacing: -.05em; line-height: 1.1; font-weight: 600 }
+pre { font-size: 1.82cqw; line-height: 1.58; tab-size: 2; white-space: pre-wrap }
+pre b { font-weight: 500; color: var(--lime) }
+pre i { font-style: normal; color: var(--honey) }
+.trace td:nth-child(2) { width: 17%; font-family: var(--mono); font-size: .94em }
+.trace tbody th { width: 30% }
+.feedback { gap: 1.8cqw }
+.feedback .lead { max-width: none }
+.rules tbody th { width: 36% }
+.big { font-size: 8.6cqw; line-height: 1; font-weight: 600; letter-spacing: -.07em; margin-bottom: 1.4cqw }
+.story { max-width: 77cqw; font-size: 2.65cqw; line-height: 1.3; letter-spacing: -.036em }
+.story + p { max-width: 75cqw }
+@media screen {
+  body { display: grid; min-height: 100dvh; align-items: center }
+}
+@media (aspect-ratio > 1/1), print {
+  .components :is(dt,dd) { padding-block: .7cqw }
+  .components dt { min-width: max-content }
+  .components { grid-template-columns: 29% 1fr }
+}
+@media screen and (max-aspect-ratio: 1/1) {
+  body { display: block }
+  main { width: 100% }
+  section, .sand { min-height: 100dvh; padding-block: 19cqw 22cqw; font-size: 4.35cqw; gap: 6cqw }
+  header, footer { font-size: 3cqw }
+  header { top: 7cqw }
+  footer { bottom: 4cqw }
+  button { min-height: 44px; min-width: 44px; font-size: 7cqw }
+  h1 { font-size: 12cqw }
+  h2 { font-size: 8.6cqw }
+  h3,.pattern { font-size: 6cqw }
+  .overview-heading { flex-direction: column; align-items: start; gap: 3cqw }
+  .ownership { font-size: 3cqw; flex-wrap: wrap }
+  .architecture {
+    grid-template-columns: 1fr 11cqw 1.2fr 8cqw 1fr;
+    grid-template-areas:
+      ".      .    cloud  .    ."
+      ".      .    editor .    ."
+      ".      .    edit   .    ."
+      "events hook api    save db"
+      ".      .    wake   .    db"
+      "graph  send jobs   sync db"
+      ".      .    tick   .    ."
+      ".      .    cron   .    .";
+    font-size: 3cqw;
+    row-gap: 1.6cqw;
+  }
+  .architecture::before { grid-row-end: cron-end; inset: -1.4cqw; border-width: .35cqw; border-radius: 3cqw }
+  .cloudflare small { display: block; margin-left: 0 }
+  .architecture .tick::after { content: "↑" }
+  .architecture strong { font-size: 1.1em }
+  .architecture span::after { font-size: 6cqw }
+  .architecture .wake { display: flex; align-items: center; gap: .4em }
+  .architecture .wake::after { content: "↓" }
+  .architecture .outbound::after { content: "←" }
+  .architecture .sync { display: block; margin: 0 0 0 1.4cqw }
+  .architecture .sync::after { content: "↔" }
+  .cover { flex-direction: column-reverse; align-items: start; justify-content: center }
+  .cover svg { width: 35cqw }
+  .cover p,.lead,.story,.story + p { max-width: none; font-size: 5cqw }
+  .brand { font-size: 6cqw }
+  dl,.split { grid-template-columns: 1fr }
+  dt { padding-top: 2.3cqw }
+  dd { border: none; padding-bottom: 2.3cqw }
+  table,.note { font-size: 3.6cqw }
+  th,td,.data :is(th,td),.trace :is(th,td),.sand :is(dt,dd) { overflow-wrap: anywhere; padding-block: 2cqw }
+  thead th { font-size: 2.7cqw }
+  pre { font-size: 3.4cqw; overflow-wrap: anywhere }
+  .big { font-size: 13cqw }
+  .feedback { padding-block: 13cqw max(17cqw, 68px); gap: 2.5cqw }
+  .feedback header { top: 4cqw }
+  .feedback h2 { font-size: min(7.5cqw, 5dvh) }
+  .feedback .lead { font-size: min(4.2cqw, 3dvh) }
+  .feedback :is(table,.note) { font-size: min(3.5cqw, 2.45dvh) }
+  .feedback .rules :is(td,th) { padding-block: 1.2cqw }
+}
+@page { size: 16in 9in; margin: 0 }
+@media print {
+  main { width: 100% }
+  section,section[hidden] { display: flex; break-after: page; print-color-adjust: exact; -webkit-print-color-adjust: exact }
+  section:last-child { break-after: auto }
+  nav, .console-return { display: none }
+}
+</style>
+</head>
+<body>
+<main>
+<section class="cover green">
+  <header><span class="brand">Blotato</span>Backend engineering</header>
+  <div>
+    <h1>Instagram<br>automation<br>Builder</h1>
+    <p><strong>@mia</strong> manages automations in Blotato. <strong>@leo</strong> asks for pricing on her Instagram post.</p>
+  </div>
+  <!-- Blotato logo from apps/console/ui/art.tsx -->
+  <svg aria-hidden="true" viewBox="0 0 46 46">
+    <g stroke="#20221e" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+      <path fill="#a9dd6c" d="M24 13Q13 14 14 3q11 0 10 10M24 13Q26 1 38 4q-3 10-14 9Z"/>
+      <path fill="#ffca62" d="M25 10C12 8 15 17 7 22-4 33 6 44 21 43c11 0 23-3 21-15Q39 11 25 10Z"/>
+      <path d="M16 25v3m13-4v3m-10 4q4 5 8-1" fill="none"/>
+    </g>
+    <path d="M10 31h3m17-1h3" stroke="#ec8348" stroke-width="3" stroke-linecap="round"/>
+  </svg>
+</section>
+
+<section class="overview">
+  <header>01 / System architecture</header>
+  <div class="overview-heading">
+    <h2>Overview</h2>
+    <div class="ownership" aria-hidden="true">
+      <span class="service">Project code</span>
+      <span class="external">Instagram services</span>
+      <span class="storage">Project data on Neon</span>
+    </div>
+  </div>
+  <div class="architecture" role="img" aria-label="Cloudflare hosts Blotato’s Next.js console, Hono API and Jobs Worker. Cloudflare Worker secrets store Instagram credentials for the API and Jobs Worker. The Next.js console sends workflow changes to the Hono API over HTTPS. The Instagram webhook posts Leo’s comment to the Hono API over HTTPS. The API wakes the Jobs Worker over an internal HTTP binding. A Cloudflare Cron Trigger also invokes the Jobs Worker every 15 minutes for recovery. The API and Jobs Worker read and write PostgreSQL + PGMQ on Neon, including the inbox and outbox. The Jobs Worker sends replies over HTTPS to the Instagram Graph API.">
+    <div class="cloudflare" style="grid-area: cloud">Cloudflare Workers<small>Worker secrets hold Instagram credentials.</small></div>
+    <p class="service" style="grid-area: editor"><strong>Next.js console</strong> @mia edits a workflow</p>
+    <p class="external" style="grid-area: events"><strong>Instagram webhook</strong> @leo asks for pricing</p>
+    <span class="down" style="grid-area: edit">HTTPS</span>
+    <span style="grid-area: hook">HTTPS</span>
+    <p class="service" style="grid-area: api"><strong>Hono API</strong> Saves workflows and queues verified events</p>
+    <span class="wake" style="grid-area: wake">HTTP</span>
+    <p class="cron" style="grid-area: cron"><strong>Cloudflare Cron Trigger</strong></p>
+    <span class="down tick" style="grid-area: tick">Every 15 min</span>
+    <p class="service" style="grid-area: jobs"><strong>Jobs Worker</strong> Runs steps and schedules retries</p>
+    <span class="outbound" style="grid-area: send">HTTPS</span>
+    <p class="external" style="grid-area: graph"><strong>Instagram Graph API</strong> Delivers replies to @leo</p>
+    <span class="sync" style="grid-area: save">SQL</span>
+    <span class="sync" style="grid-area: sync">SQL</span>
+    <p class="storage" style="grid-area: db"><strong>PostgreSQL + PGMQ</strong> Workflows, conversation state, inbox and outbox</p>
+  </div>
+  <p class="note">The Hono API receives workflow changes at <code>/api/console</code> and Instagram events at <code>/api/instagram</code>.</p>
+</section>
+
+<section>
+  <header>01 / System architecture</header>
+  <h2>How the components work together</h2>
+  <dl class="components">
+    <dt>Next.js console</dt>
+    <dd>Blotato user @mia builds, tests and enables her pricing automation.</dd>
+    <dt>Instagram webhook</dt>
+    <dd>Instagram sends @leo’s comments and direct messages (DMs).</dd>
+    <dt>Hono API</dt>
+    <dd>Verifies the event, queues it and wakes the Jobs Worker.</dd>
+    <dt>Cloudflare Cron Trigger</dt>
+    <dd>Every 15 minutes, starts a recovery run on the Jobs Worker.</dd>
+    <dt>Jobs Worker</dt>
+    <dd>Runs workflows, checks uncertain deliveries and expires overdue waits.</dd>
+    <dt>Instagram Graph API</dt>
+    <dd>Delivers public replies and DMs to @leo.</dd>
+    <dt>PostgreSQL + PGMQ</dt>
+    <dd>Stores workflows, conversation state and both message queues.</dd>
+  </dl>
+</section>
+
+<section class="dark">
+  <header>01 / System architecture</header>
+  <h2>The inbox and outbox patterns</h2>
+  <div class="split">
+    <div>
+      <h3>Inbox</h3>
+      <p>The Hono API saves the verified event in PostgreSQL before it acknowledges the Instagram webhook.</p>
+      <p>The Jobs Worker records the interaction, updates the conversation and removes the inbox item in one transaction.</p>
+    </div>
+    <div>
+      <h3>Outbox</h3>
+      <p>When a step requires a send, that same transaction creates a pending action and queues its reference.</p>
+      <p>After commit, the Jobs Worker can claim the action and call the Instagram Graph API. A rollback leaves neither write behind.</p>
+    </div>
+  </div>
+  <p class="note">A slow Instagram send can delay delivery while the API keeps accepting new events. Both queues share database capacity.</p>
+</section>
+
+<section>
+  <header>02 / Data model</header>
+  <h2>What PostgreSQL stores</h2>
+  <table class="data">
+    <thead><tr><th>Table</th><th>One row represents</th><th>What it records</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>tenants</code></th><td>An Instagram profile</td><td>Handle and linked account ID</td></tr>
+      <tr><th scope="row"><code>automations</code></th><td>A profile’s workflow</td><td>Draft and active revisions, steps and approval time</td></tr>
+      <tr><th scope="row"><code>conversations</code></th><td>One execution for a contact</td><td>Step snapshot, revision, pending index, status and expiry</td></tr>
+      <tr><th scope="row"><code>interactions</code></th><td>One incoming event</td><td>Event ID, type, contact and outcome</td></tr>
+      <tr><th scope="row"><code>actions</code></th><td>One send at a specific step</td><td>Attempts, delivery status and receipt</td></tr>
+      <tr><th scope="row"><code>dead_letters</code></th><td>A send out of retries</td><td>Action key, reason and resolution time</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="sand">
+  <header>02 / Data model</header>
+  <h2>Automation lifecycle</h2>
+  <p class="lead">Leo comments while revision 1 is live. Mia edits the automation in Blotato.</p>
+  <dl>
+    <dt>Save a draft</dt><dd>Each save increments the revision and clears draft approval. Revision 1 stays live.</dd>
+    <dt>Test and approve</dt><dd>Approval requires one complete simulation. The API checks every input against the saved draft.</dd>
+    <dt>Enable revision 2</dt><dd>New conversations use the approved revision. Leo keeps revision 1’s steps and deadline.</dd>
+    <dt>Disable or archive</dt><dd>Both cancel open conversations across all versions. Archiving also makes the workflow read-only.</dd>
+  </dl>
+</section>
+
+<section>
+  <header>03 / Execution model</header>
+  <h2>One ordered workflow, one pending step</h2>
+  <p class="pattern"><em>Trigger</em> → Actions → <em>Trigger</em> → Actions</p>
+  <div class="split">
+    <div>
+      <h3>Trigger</h3>
+      <p>A matching comment or DM starts the conversation. At a later trigger, it enters <code>waiting</code> until a reply matches or the deadline passes.</p>
+    </div>
+    <div>
+      <h3>Action</h3>
+      <p>Each trigger needs at least one action. In the <code>running</code> state, the worker queues one send at a time and advances on a valid receipt.</p>
+    </div>
+  </div>
+  <p class="note">The worker saves <code>step_index</code> in PostgreSQL. It can exit during a wait. When the index reaches the length of the sequence, the conversation is complete.</p>
+</section>
+<section class="dark">
+  <header>03 / Execution model <span>Assignment example</span></header>
+  <h2>The pricing automation in five steps</h2>
+  <p class="lead">Mia sets two triggers in Blotato. Leo starts the workflow by commenting “pricing” and resumes it by sending his email in a DM.</p>
+  <pre><code id="steps">[
+  { "kind": <b>"trigger"</b>, "type": "comment.received", "keyword": "pricing" },
+  { "kind": <i>"action"</i>,  "type": "comment.send",     "text": "Sent you a DM!" },
+  { "kind": <i>"action"</i>,  "type": "dm.send",          "text": "What's your email?" },
+  { "kind": <b>"trigger"</b>, "type": "dm.received",      "containsEmail": true },
+  { "kind": <i>"action"</i>,  "type": "dm.send",          "text": "https://example.org/pricing" }
+]</code></pre>
+  <p class="note">A comment allows one private reply. Leo’s incoming DM lets the workflow send the link as a separate message.</p>
+</section>
+
+<section>
+  <header>03 / Execution model <span>Assignment example</span></header>
+  <h2>How Mia’s automation responds to Leo</h2>
+  <table class="trace">
+    <thead><tr><th>Event or receipt</th><th>Next index</th><th>Worker response</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">“Can I get PRICING?”</th><td>0 → 1</td><td>Match the keyword and queue the public reply.</td></tr>
+      <tr><th scope="row">Public reply accepted</th><td>1 → 2</td><td>Queue the private email request.</td></tr>
+      <tr><th scope="row">Email request accepted</th><td>2 → 3</td><td>Wait up to seven days for Leo’s DM.</td></tr>
+      <tr><th scope="row">“@leo”</th><td>3 → 3</td><td>Keep waiting for an email. The deadline stays the same.</td></tr>
+      <tr><th scope="row">“leo@example.org”</th><td>3 → 4</td><td>Validate the address in memory and queue the link.</td></tr>
+      <tr><th scope="row">Link accepted</th><td>4 → 5</td><td>Mark the conversation complete.</td></tr>
+    </tbody>
+  </table>
+  <p class="note">If Leo misses the deadline, the conversation expires and the worker sends no link.</p>
+</section>
+
+<section>
+  <header>04 / Reliability and concurrency</header>
+  <h2>What happens when events race?</h2>
+  <dl>
+    <dt>Same event twice</dt>
+    <dd>The profile, event type and event ID form a unique key. Replaying an event cannot repeat its effect.</dd>
+    <dt>Two comments</dt>
+    <dd>A lock and a unique index allow one open conversation per profile and contact. Other contacts can proceed in parallel.</dd>
+    <dt>Two matching rules</dt>
+    <dd>The earliest enabled match wins. If Leo has reached the rule’s conversation limit, the worker records the denial and skips later matches.</dd>
+    <dt>An early DM</dt>
+    <dd>The worker holds an early reply until it confirms the prompt. Only that conversation and step can use the reply.</dd>
+  </dl>
+</section>
+
+<section class="dark">
+  <header>04 / Reliability and concurrency</header>
+  <h2>How the worker sends one action</h2>
+  <dl>
+    <dt>Claim</dt><dd>The worker checks the conversation, step and attempt count. It changes the pending action to <code>sending</code>, increments attempts and commits.</dd>
+    <dt>Send</dt><dd>The worker releases database locks before calling Instagram. If another worker reads the same job, it cannot claim an action already in progress.</dd>
+    <dt>Confirm</dt><dd>The worker checks the receipt and DM recipient. It records acceptance, advances the expected step and acknowledges the job in one transaction.</dd>
+  </dl>
+  <p class="note">A queue item can reappear after 30 seconds. Reading it again does not count as another Instagram send attempt.</p>
+</section>
+
+<section class="green">
+  <header>04 / Reliability and concurrency</header>
+  <h2>Retry policy for confirmed rejections</h2>
+  <div class="split">
+    <div>
+      <div class="big">4</div>
+      <h3>attempts at most</h3>
+      <p>When Instagram confirms throttling, the worker retries the same action up to three times with increasing, randomized delays.</p>
+    </div>
+    <table>
+      <thead><tr><th>Send</th><th>Scheduled delay</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Initial</th><td>No delay</td></tr>
+        <tr><th scope="row">Retry 1</th><td>2–3 seconds</td></tr>
+        <tr><th scope="row">Retry 2</th><td>4–7 seconds</td></tr>
+        <tr><th scope="row">Retry 3</th><td>8–15 seconds</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">A permanent rejection ends the conversation immediately. Exhausting the retry budget also creates a dead letter for an operator to review.</p>
+</section>
+
+<section class="sand">
+  <header>04 / Reliability and concurrency</header>
+  <h2>What if the receipt never arrives?</h2>
+  <p class="lead">Leo may already have the link when the worker times out. Resending could deliver it twice.</p>
+  <dl>
+    <dt>Pause the send</dt>
+    <dd>The worker keeps the action unresolved. Queue redelivery alone cannot establish whether Instagram accepted it.</dd>
+    <dt>Check history</dt>
+    <dd>After 60 seconds, the worker looks for the exact text in the correct thread and time window. One matching, unused receipt lets it advance.</dd>
+    <dt>Recheck later</dt>
+    <dd>With zero or multiple matches, the worker checks again after five minutes. Without a deadline, Leo’s conversation can stall indefinitely.</dd>
+  </dl>
+</section>
+
+<section class="dark">
+  <header>05 / Production setup</header>
+  <h2>Deploy the console and workers</h2>
+  <dl>
+    <dt>Database</dt>
+    <dd>Create the Neon database and connect Cloudflare Workers through Hyperdrive.</dd>
+    <dt>First deployment</dt>
+    <dd>From a local checkout, run the migrations and deploy the Workers privately.</dd>
+    <dt>Secrets</dt>
+    <dd>GitHub Actions stores deployment credentials. Cloudflare Worker secrets hold Instagram credentials.</dd>
+    <dt>Release</dt>
+    <dd>Run GitHub Actions to publish and verify the first release. Merging a PR into <code>main</code> automates subsequent releases.</dd>
+  </dl>
+</section>
+
+<section class="sand">
+  <header>05 / Production setup <span>Meta Business</span></header>
+  <h2>Connect Instagram manually</h2>
+  <dl>
+    <dt>Configure the app</dt>
+    <dd>Link the Meta app to a verified business portfolio and set up Instagram Login.</dd>
+    <dt>Request access</dt>
+    <dd>Authorize a professional account and request comment and message permissions. Complete App Review for customer accounts.</dd>
+    <dt>Connect webhooks</dt>
+    <dd>Verify the public webhook with Meta and subscribe the app and account to comments and messages.</dd>
+    <dt>Test delivery</dt>
+    <dd>Restrict console access, verify account ownership and link the profile in Blotato. Test a comment and a DM.</dd>
+  </dl>
+</section>
+
+<section>
+  <header>Project scope</header>
+  <h2>Out of scope</h2>
+  <dl>
+    <dt>Console authentication</dt>
+    <dd>The demo has no sign-in or user roles. Anyone with access can edit automations.</dd>
+    <dt>Meta for Developers setup</dt>
+    <dd>An administrator creates the Meta app, requests permissions and configures webhooks in the Meta dashboard.</dd>
+    <dt>Meta Business authentication</dt>
+    <dd>An administrator verifies ownership and manually links each tenant to its Instagram profile.</dd>
+    <dt>End-to-end testing against Meta APIs</dt>
+    <dd>The automation preview tests comments and DMs with simulated delivery receipts. Live delivery through Meta still needs verification.</dd>
+  </dl>
+</section>
+
+<section class="green">
+  <header>UI architecture <span>Interactive demo</span></header>
+  <h2>A live design system</h2>
+  <p class="lead">Try two of the console’s core UI components. Running each React component with sample data lets us test changes in isolation and iterate faster.</p>
+  <div class="split">
+    <div>
+      <h3><a href="design-system.html#workflow-editor">Workflow editor</a></h3>
+      <p>As @mia, change the keyword from “pricing” to “guide”. Watch the trigger update, then select <strong>Reset</strong> to restore the example.</p>
+    </div>
+    <div>
+      <h3><a href="design-system.html#conversation-simulator">Conversation simulator</a></h3>
+      <p>As @leo, comment “pricing” and open your DMs. Reply with your handle first, then your email. See which reply unlocks the guide.</p>
+    </div>
+  </div>
+  <a class="catalog-link" href="/design-system.html">Open design system <span aria-hidden="true">→</span></a>
+</section>
+
+<section>
+  <header>06 / Testing architecture</header>
+  <h2>What the tests check</h2>
+  <p class="lead">Each Vitest scenario starts with a fresh <code>TestEnv</code>.</p>
+  <dl>
+    <dt>Console</dt>
+    <dd>The simulator shows “@leo” in the chat but excludes it from approval. Only the email address satisfies the trigger.</dd>
+    <dt>Jobs Worker</dt>
+    <dd>The test checks the saved step after each DM. Leo’s handle leaves the workflow waiting. His email triggers the link.</dd>
+    <dt>API and queues</dt>
+    <dd>PGlite runs the real migrations and PGMQ functions. A fake Instagram adapter records sends and simulates lost receipts.</dd>
+    <dt>System design</dt>
+    <dd>Tests reject dependency cycles, imports outside Moon’s allowed list and database calls that bypass the shared transaction.</dd>
+  </dl>
+</section>
+
+<section class="dark feedback">
+  <header>06 / Testing architecture <span>Code style</span></header>
+  <h2>Fast feedback for AI before PR review</h2>
+  <p class="lead">Our 30 GritQL files help Biome flag code smells and show the AI agent exactly what to change.</p>
+  <table class="data rules">
+    <thead><tr><th>GritQL file</th><th>Code smell</th><th>Suggested fix</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>database-boundary.grit</code></th><td>An API route calls PGMQ.</td><td>Use the queue repository.</td></tr>
+      <tr><th scope="row"><code>no-manual-transactions.grit</code></th><td>A worker calls <code>commit()</code>.</td><td>Let <code>atomic()</code> commit.</td></tr>
+      <tr><th scope="row"><code>no-queries-in-loops.grit</code></th><td>A loop queries each row.</td><td>Batch the queries.</td></tr>
+      <tr><th scope="row"><code>no-silent-catch.grit</code></th><td>A catch block hides an error.</td><td>Handle or rethrow the error.</td></tr>
+    </tbody>
+  </table>
+  <p class="note">The agent reruns <code>pnpm lint</code> after each fix, saving reviewers time for design decisions.</p>
+</section>
+
+<section>
+  <header>07 / Decisions I made <span>Data model</span></header>
+  <h2>What each conversation remembers</h2>
+  <p class="lead">I modeled the pricing journey as an ordered list of triggers and actions. That lets the same engine run other workflows.</p>
+  <dl>
+    <dt>Automation</dt>
+    <dd>I kept drafts separate from the active revision. Mia must test and approve each revision before she can enable it.</dd>
+    <dt>Conversation</dt>
+    <dd>I store a copy of the steps, revision and reply window. Mia’s edits preserve Leo’s conversation. Disabling or archiving cancels it.</dd>
+    <dt>History</dt>
+    <dd>I separate incoming events from outgoing actions so I can trace each reply to a trigger and see how many attempts it took.</dd>
+  </dl>
+</section>
+
+<section class="green">
+  <header>07 / Decisions I made <span>System design</span></header>
+  <h2>Queue and concurrency decisions</h2>
+  <p class="lead">I chose PostgreSQL and PGMQ so one commit saves the conversation and queues the next send. A crash before commit rolls both writes back.</p>
+  <div class="split">
+    <div>
+      <h3>Separate workers</h3>
+      <p>I split webhook intake from delivery so a slow Instagram request won’t hold up the webhook response. Both queues share the database’s capacity.</p>
+    </div>
+    <div>
+      <h3>One conversation</h3>
+      <p>I use a lock and a unique index per profile and contact. Leo can have one open conversation while other people proceed in parallel.</p>
+    </div>
+  </div>
+  <p class="note">I count Leo’s conversations across revisions of Mia’s automation. Once he reaches the limit, another matching rule cannot take over that event.</p>
+</section>
+
+<section class="sand">
+  <header>07 / Decisions I made <span>Reliability</span></header>
+  <h2>Idempotency and retry limits</h2>
+  <p class="lead">A worker can crash after Instagram accepts a send. I treat a missing receipt differently from a confirmed rejection.</p>
+  <dl>
+    <dt>Duplicate event</dt>
+    <dd>I deduplicate by profile, event type and event ID. A replay cannot start a second conversation.</dd>
+    <dt>Duplicate job</dt>
+    <dd>I keep one action per conversation step. A worker must match the pending step and attempt count to claim the send.</dd>
+    <dt>Known rejection</dt>
+    <dd>I allow three retries with backoff and jitter for confirmed throttling. After that, I keep a dead letter for review.</dd>
+    <dt>Missing receipt</dt>
+    <dd>I require a unique history match before moving on. I accept the risk of a stalled conversation to avoid sending Leo the link twice.</dd>
+  </dl>
+</section>
+
+<section class="dark">
+  <header>08 / AI usage</header>
+  <h2>How I used Codex</h2>
+  <p class="story">I used Codex to compare design alternatives, help implement the solution and refine the console interface.</p>
+  <p>Codex also helped write automated tests and project documentation. I used it to draft this presentation and check the pricing example against the execution code.</p>
+  <p class="note">The automated tests use PGlite and simulated Instagram responses. Live Instagram delivery and concurrency across hosted PostgreSQL sessions still need separate validation.</p>
+</section>
+
+<section class="green">
+  <header><span class="brand">Blotato</span>Interactive demo</header>
+  <h2>Try the console yourself</h2>
+  <p class="story">You can preview most of the experience while creating an automation, before you enable it.</p>
+  <div class="split">
+    <div>
+      <h3>Build it as @mia</h3>
+      <p>Create a mock profile for @mia. Select <strong>New automation</strong>, name it “Pricing” and add a DM reply to comments containing “pricing”.</p>
+    </div>
+    <div>
+      <h3>Try it as @leo</h3>
+      <p>Select <strong>Save</strong> to open the sandbox. Use <strong>Change</strong> to play as @leo. Comment “pricing” and check your DMs.</p>
+    </div>
+  </div>
+</section>
+</main>
+<a class="console-return" href="/#console" aria-label="Back to console">← <span>Back to </span>console</a>
+<script>
+if (location.protocol === 'file:') {
+  document.querySelector('.console-return').href = 'https://blotato.lgabriellp.com/#console'
+  document.querySelector('.catalog-link').href = 'design-system.html'
+}
+const slides = [...document.querySelectorAll('section')]
+const number = n => String(n).padStart(2, '0')
+let current = 0
+
+for (const [i, slide] of slides.entries()) {
+  slide.setAttribute('aria-label', `Slide ${i + 1} of ${slides.length}`)
+  const footer = document.createElement('footer')
+  footer.innerHTML = `
+    <span>${number(i + 1)} / ${number(slides.length)}</span>
+    <nav aria-label="Slides">
+      <button aria-label="Previous slide" title="Previous slide (←)">←</button>
+      <button aria-label="Next slide" title="Next slide (→)">→</button>
+    </nav>`
+  const [previous, next] = footer.querySelectorAll('button')
+  previous.disabled = i === 0
+  next.disabled = i === slides.length - 1
+  previous.onclick = () => go(i - 1)
+  next.onclick = () => go(i + 1)
+  slide.append(footer)
+}
+
+function go(index) {
+  if (slides[index]) location.hash = String(index + 1)
+}
+
+function show() {
+  const index = Number(location.hash.slice(1)) - 1
+  current = 0
+  if (slides[index]) current = index
+  slides.forEach((slide, i) => { slide.hidden = i !== current })
+  const heading = slides[current].querySelector('h1,h2')
+  document.title = `${current + 1} / ${slides.length} · ${heading.innerText.replaceAll('\n', ' ')}`
+  heading.tabIndex = -1
+  heading.focus({ preventScroll: true })
+  scrollTo(0, 0)
+}
+
+addEventListener('hashchange', show)
+addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (event.key === ' ' && event.target instanceof HTMLButtonElement) return
+  const target = {
+    ArrowLeft: current - 1, PageUp: current - 1, Home: 0,
+    ArrowRight: current + 1, PageDown: current + 1, ' ': current + 1, End: slides.length - 1
+  }[event.key]
+  if (target === undefined) return
+  event.preventDefault()
+  go(target)
+})
+show()
+</script>
+</body>
+</html>

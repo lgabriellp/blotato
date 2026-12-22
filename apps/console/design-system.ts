@@ -18,7 +18,10 @@ await writeFile(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blotato · Design system</title>
 <style>${css}</style></head>
-<body><div id="root"></div>
+<body>
+<a class="button primary console-return" href="/#console">← Back to console</a>
+<div id="root"></div>
+<script>if (location.protocol === 'file:') document.querySelector('.console-return').href = 'https://blotato.lgabriellp.com/#console'</script>
 <script>${outputFiles[0].text.replace(/<\/script/gi, '<\\/script')}</script>
 </body></html>\n`,
 )

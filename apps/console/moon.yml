@@ -23,6 +23,8 @@ tasks:
       - '/packages/*/src/**/*'
       - 'app/**/*'
       - 'ui/**/*'
+      - '/docs/presentation.html'
+      - '/docs/design-system.html'
       - 'edge.ts'
       - 'vitest.config.ts'
       - '/packages/database/vendor/**/*'

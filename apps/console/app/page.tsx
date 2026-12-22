@@ -4,10 +4,25 @@ import type { ConsoleData } from '@blotato/contracts'
 import { useEffect, useState } from 'react'
 import { Console } from '../ui/console'
 
+function firstVisit() {
+  const key = 'blotato.presentation.seen'
+  try {
+    if (localStorage.getItem(key)) return false
+    localStorage.setItem(key, 'true')
+  } catch {
+    // The explicit return link still works when the browser blocks storage.
+  }
+  return location.hash !== '#console'
+}
+
 export default function Page() {
   const [initial, setInitial] = useState<ConsoleData>()
   const [failed, setFailed] = useState(false)
   useEffect(() => {
+    if (firstVisit()) {
+      location.replace('/presentation.html')
+      return
+    }
     const controller = new AbortController()
     fetch('/api/console', { signal: controller.signal, cache: 'no-store' })
       .then(async (response) => {

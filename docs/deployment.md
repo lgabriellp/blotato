@@ -13,6 +13,9 @@ credentials or Instagram secrets. **The console is public.** Anyone who visits
 `blotato.lgabriellp.com` can manage profiles and automations. The smoke drain
 requires a deployment token even on that hostname.
 
+The [console](https://blotato.lgabriellp.com/) serves the
+[presentation](https://blotato.lgabriellp.com/presentation) and
+[design system](https://blotato.lgabriellp.com/design-system) on the same domain.
 The default deployment keeps `bloatato.lgabriellp.com` as an alias for
 existing links and Instagram callbacks. Other custom domains have no alias.
 The Worker IDs above retain their original spelling to preserve their secrets

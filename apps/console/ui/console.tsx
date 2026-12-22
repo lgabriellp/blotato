@@ -511,6 +511,14 @@ function Sidebar({
           <Icon name="profiles" />
           Profiles
         </button>
+        <a href="/presentation.html">
+          <Icon name="play" />
+          Presentation
+        </a>
+        <a href="/design-system.html">
+          <Icon name="grid" />
+          Design system
+        </a>
       </nav>
       <div className="sandbox">
         <Icon name="flask" />
@@ -627,7 +635,7 @@ function ProfilesPage({
       <Empty
         count={data.tenants.length}
         title="Create your first profile"
-        text="Use a mock Instagram username to start building your first automation."
+        text="Try the walkthrough with @mia as the profile. In the sandbox, choose Change to play as @leo."
         action="Create profile"
         click={newProfile}
       />

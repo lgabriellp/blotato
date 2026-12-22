@@ -108,18 +108,12 @@ export function ProfileForm({
           name="name"
           maxLength={60}
           defaultValue={tenant?.name}
-          placeholder="Enter a profile name"
+          placeholder="Mia"
         />
       </label>
       <label>
         Instagram username
-        <input
-          required
-          name="handle"
-          maxLength={31}
-          defaultValue={tenant?.handle}
-          placeholder="Enter your Instagram username"
-        />
+        <input required name="handle" maxLength={31} defaultValue={tenant?.handle} placeholder="@mia" />
       </label>
       <footer>
         <button type="button" className="button" onClick={close}>
