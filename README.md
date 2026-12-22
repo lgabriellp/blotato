@@ -195,7 +195,8 @@ count toward the test. Open **See what happened** to see which messages matched,
 the replies sent and what the automation needs next. **Start over** and **Change**
 begin separate tests. A conversation starts only when the first rule matches.
 Choose **Test history** in the sidebar to review
-the last 100 tests for this profile. Filter by automation and status. Expand a row to see the timeline or focus on one conversation.
+the last 100 tests for this profile. Filter by automation, status, or whether
+a conversation started. Expand a row to see the timeline or focus on one conversation.
 Use sample details because the console shows the test username.
 After the final reply, choose **Approve this version**.
 The API checks the simulation against the saved revision. Approval returns
@@ -227,7 +228,8 @@ time, then automation ID. If the winner has reached its limit, record the
 interaction with `denied_reason = 'conversation_limit'` and skip all matching rules.
 
 Leave **Max conversations per person** blank for unlimited conversations
-(`maxConversationsPerPerson: null`). A positive whole number limits each person
+(`maxConversationsPerPerson: null`). To remove a saved limit, select **Set to unlimited**
+and save. Approve and enable the new version to apply the change. A positive whole number limits each person
 across all versions of this automation on the profile. Even failed, expired and
 cancelled conversations count. Test messages, replies, retries and blocked or
 unmatched messages do not use up the limit.

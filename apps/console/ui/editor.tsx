@@ -158,6 +158,7 @@ function DraftForm({ automation, items, tenant, save, cancel, busy }: EditorProp
     <>
       <EditorHeader
         automation={automation}
+        cover={cover}
         saved={saved}
         disabled={saveDisabled()}
         cancel={cancel}
@@ -192,21 +193,24 @@ function cancelLabel(saved: boolean) {
 
 export function EditorHeader({
   automation,
+  cover,
   saved,
   disabled,
   cancel,
   save,
 }: {
   automation?: Automation
+  cover: number
   saved: boolean
   disabled: boolean
   cancel: () => void
   save: () => void
 }) {
+  const { background, color } = workflowColors[cover]
   return (
-    <header className="page-heading">
+    <header className="page-heading editor-heading" style={{ background }}>
       <div>
-        <h1>{editorTitle(automation)}</h1>
+        <h1 style={{ color }}>{editorTitle(automation)}</h1>
         <ActivationStatus item={automation} />
       </div>
       <div className="actions">
@@ -230,6 +234,7 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
   const { cover } = draft
   const [touched, setTouched] = useState(false)
   const colorLabel = useId()
+  const limitId = useId()
   const invalid = (touched || !!draft.name) && !automationName.safeParse(draft.name).success
   const invalidWindow = !replyWindow.safeParse(draft.replyDays).success
   const invalidLimit = !conversationLimit.safeParse(draft.maxConversationsPerPerson).success
@@ -250,9 +255,19 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
         />
         <FieldError invalid={invalid}>Enter an automation name.</FieldError>
       </label>
-      <label>
-        Max conversations per person
+      <div className="conversation-limit">
+        <label htmlFor={limitId}>Max conversations per person</label>
+        <button
+          type="button"
+          className="text-link"
+          disabled={draft.maxConversationsPerPerson === null}
+          onClick={() => change({ ...draft, maxConversationsPerPerson: null })}
+        >
+          Set to unlimited
+        </button>
         <input
+          id={limitId}
+          aria-describedby={`${limitId}-hint`}
           type="number"
           min={1}
           step={1}
@@ -264,12 +279,12 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
             change({ ...draft, maxConversationsPerPerson: target.valueAsNumber })
           }}
         />
-        <small>
+        <small id={`${limitId}-hint`}>
           A matching comment or DM starts one conversation. Follow-up replies stay in that conversation. The limit
           applies across all versions. Tests don’t count. Leave blank for unlimited conversations.
         </small>
         <FieldError invalid={invalidLimit}>Use a positive whole number or leave blank.</FieldError>
-      </label>
+      </div>
       <label>
         Days to wait for a reply
         <input

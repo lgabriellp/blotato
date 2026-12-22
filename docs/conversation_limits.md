@@ -48,7 +48,7 @@ As a profile administrator, I want to control how often a person can start a con
 
 **Assert** Mia receives no reply because she already started twice.
 
-**Act** Nora removes the limit and enables the change. Mia posts another “pricing” comment.
+**Act** Nora selects **Set to unlimited** in the editor and saves. The preview shows **Unlimited conversations per person**. Nora approves and enables the new version. Mia posts another “pricing” comment.
 
 **Assert** Mia gets the new question once. Earlier comments remain closed.
 

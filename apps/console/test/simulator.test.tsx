@@ -106,6 +106,19 @@ test('a missed first comment appears in test history without starting a conversa
   expect(env.getHtml()).toContain('Comment didn’t match')
 })
 
+test('history can show only tests that started a conversation or only those that did not', () => {
+  const env = new TestEnv()
+  const comment = { at, step: commentFlow.stepNames.receiveComment, type: trigger.type, rule: trigger }
+  env.setupHistory({ status: 'new', started: false, next: trigger, events: [{ ...comment, status: 'unmatched' }] })
+  env.setupHistory({ status: 'running', next: null, events: [{ ...comment, status: 'matched' }] })
+
+  env.showHistory()
+
+  expect(env.getHtml()).toContain('Conversation started?')
+  expect(env.getMatches({ conversation: 'not-started' })).toEqual([env.getSession()])
+  expect(env.getMatches({ conversation: 'started' })).toEqual([env.getSession({ index: 1 })])
+})
+
 test('a late DM leaves an expired conversation out of the waiting list', () => {
   const env = new TestEnv()
   const { stepNames } = defineSteps({ receiveDm: incoming, prompt: dm, waitForEmailDm: wait, sendLinkDm: link })
@@ -169,5 +182,6 @@ test('history filters use the automation identity and distinguish processing, wa
   expect(env.getMatches({ status: 'completed', selected: true })).toEqual([env.getSession({ index: 1 })])
   expect(env.getMatches({ status: 'new' })).toEqual([])
   expect(env.getMatches({ status: 'running' })).toEqual([env.getSession({ index: 3 })])
+  expect(env.getMatches({ status: 'running', conversation: 'started' })).toEqual([])
   expect(env.getHtml()).toContain('Conversation started. Waiting for a DM with an email address')
 })
