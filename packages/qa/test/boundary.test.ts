@@ -559,7 +559,7 @@ test('test callbacks create their own environment and use named DM or comment ac
     lines: [
       "test('valid', () => { const env = new TestEnv(); env.sendDm(); expect(env.getStatus()).toBe(200) })",
       "it('inline', () => run())",
-      "test.concurrent('missing', async () => { await run() })",
+      "test.skip('missing', async () => { await run() })",
       "test.each(rows)('late', () => { initialize(); const env = new TestEnv(); env.sendDm() })",
       'env.sendReply()',
       'crypto.randomUUID()',
@@ -568,6 +568,24 @@ test('test callbacks create their own environment and use named DM or comment ac
     ],
   })
   expect(env.getErrorLines({ workspace })).toEqual([2, 3, 4, 5, 6, 7])
+})
+
+test('Vitest cases run sequentially while a scenario may exercise competing operations', () => {
+  const env = new TestEnv()
+  const workspace = 'packages/qa'
+  env.lint({
+    workspace,
+    filename: 'probe.test.ts',
+    lines: [
+      "test.concurrent('first', () => { const env = new TestEnv(); env.sendDm() })",
+      "it.concurrent.each(rows)('second', () => { const env = new TestEnv(); env.sendDm() })",
+      "describe.concurrent('group', () => {})",
+      "suite['concurrent']('group', () => {})",
+      "test('race', async () => { const env = new TestEnv(); await env.processInbox({ workers: 2 }) })",
+      "test.each(rows)('ordinary', () => { const env = new TestEnv(); env.sendDm() })",
+    ],
+  })
+  expect(env.getErrorLines({ workspace })).toEqual([1, 2, 3, 4])
 })
 
 test('environment files reject assertions, vague names and direct randomness', () => {

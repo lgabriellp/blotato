@@ -473,6 +473,10 @@ Run just that test with `pnpm --dir apps/console exec vitest run test/smoke.test
 
 ### Writing tests
 
+Run tests sequentially within each file. To exercise a race, start the
+competing operations in one scenario and assert their combined outcome.
+Vitest can still run separate files in parallel.
+
 Put each exported `TestEnv` class in its own `*.test-env.ts` or
 `*.test-env.tsx` file alongside its tests. Keep database, client and mock
 details there. Each test starts with a fresh environment. Use setup methods,
@@ -567,7 +571,7 @@ DM's message ID. Each conversation keeps its starting `event_id` even when a
 later DM advances it. Each `instagramGraph(accountId, accessToken)` client handles
 one professional account. Tests can pass a third argument to replace `fetch`.
 
-The concurrent Vitest suite injects a [fake transport](packages/instagram/src/fake-instagram.ts)
+The Vitest suite injects a [fake transport](packages/instagram/src/fake-instagram.ts)
 from `@bloatato/instagram/testing`. API queue tests record accepted requests in
 [PGlite](packages/database/src/graph-fixture.ts). Instagram unit tests use an in-memory store.
 Both stores isolate deliveries and enforce one private reply per comment within each tenant.

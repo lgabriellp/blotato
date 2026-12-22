@@ -31,7 +31,7 @@ const variants: [string, Step[]][] = [
   ['incoming DM', [incoming, dm, link]],
 ]
 
-test.concurrent('preserves automation state and comment and DM deduplication across the event_id upgrade', async () => {
+test('preserves automation state and comment and DM deduplication across the event_id upgrade', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -56,7 +56,7 @@ test.concurrent('preserves automation state and comment and DM deduplication acr
   ])
 })
 
-test.concurrent('prevents profile deletion from removing automations', async () => {
+test('prevents profile deletion from removing automations', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -76,7 +76,7 @@ test.concurrent('prevents profile deletion from removing automations', async () 
   }
 })
 
-test.concurrent('requires a completed simulation and approval before enabling each revision', async () => {
+test('requires a completed simulation and approval before enabling each revision', async () => {
   const env = new TestEnv()
   await env.setupTenant()
   const id = (await env.applyChange({ change: { type: 'automation', draft_config } })).automationId!
@@ -147,7 +147,7 @@ test.concurrent('requires a completed simulation and approval before enabling ea
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('read-only') })
 })
 
-test.concurrent('warns about overlapping triggers and actual test matches within a tenant', async () => {
+test('warns about overlapping triggers and actual test matches within a tenant', async () => {
   const env = new TestEnv()
   await env.setupTenant()
   const steps = pricingFlow.steps
@@ -169,7 +169,7 @@ test.concurrent('warns about overlapping triggers and actual test matches within
   expect(env.getMatches()).toHaveLength(0)
 })
 
-test.concurrent('competing edits preserve the enabled sequence and reject the stale writer', async () => {
+test('competing edits preserve the enabled sequence and reject the stale writer', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -200,7 +200,7 @@ test.concurrent('competing edits preserve the enabled sequence and reject the st
   expect(env.getMatches()).toEqual([{ name: draft_config.name, keyword: trigger.keyword, enabled: true }])
 })
 
-test.concurrent('rejects duplicate handles and unsafe links', async () => {
+test('rejects duplicate handles and unsafe links', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -211,7 +211,7 @@ test.concurrent('rejects duplicate handles and unsafe links', async () => {
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('link') })
 })
 
-test.concurrent('simulation ignores a missed keyword, waits on an invalid email and returns the link for a valid email', async () => {
+test('simulation ignores a missed keyword, waits on an invalid email and returns the link for a valid email', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -234,7 +234,7 @@ test.concurrent('simulation ignores a missed keyword, waits on an invalid email 
   })
 })
 
-test.concurrent('saving typed steps for a legacy automation keeps its active version and clears approval', async () => {
+test('saving typed steps for a legacy automation keeps its active version and clears approval', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -254,7 +254,7 @@ test.concurrent('saving typed steps for a legacy automation keeps its active ver
   })
 })
 for (const [name, steps] of variants) {
-  test.concurrent(`runs ${name} without requiring an email`, async () => {
+  test(`runs ${name} without requiring an email`, async () => {
     const env = new TestEnv()
     await env.setupTenant()
 
@@ -270,7 +270,7 @@ for (const [name, steps] of variants) {
   })
 }
 
-test.concurrent('DM rules filter simulation inputs and require matching follow-up replies for approval', async () => {
+test('DM rules filter simulation inputs and require matching follow-up replies for approval', async () => {
   const env = new TestEnv()
   await env.setupTenant()
   for (const input of [
@@ -325,7 +325,7 @@ test.concurrent('DM rules filter simulation inputs and require matching follow-u
   expect(env.getAutomation({ id }).approved_at).toEqual(expect.any(String))
 })
 
-test.concurrent('converts legacy linear graphs, including their active versions, to flat typed steps', async () => {
+test('converts legacy linear graphs, including their active versions, to flat typed steps', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -371,7 +371,7 @@ test.concurrent('converts legacy linear graphs, including their active versions,
   expect(env.getAutomation({ id: saved.automationId! }).draft_config).toEqual(converted)
 })
 
-test.concurrent('preserves older branches for repair and blocks implicit approval or activation', async () => {
+test('preserves older branches for repair and blocks implicit approval or activation', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -410,7 +410,7 @@ test.concurrent('preserves older branches for repair and blocks implicit approva
   }
 })
 
-test.concurrent('rejects invalid ordering, mixed step shapes, incompatible tasks and legacy connections', async () => {
+test('rejects invalid ordering, mixed step shapes, incompatible tasks and legacy connections', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -447,7 +447,7 @@ test.concurrent('rejects invalid ordering, mixed step shapes, incompatible tasks
   }
 })
 
-test.concurrent('rejects malformed API payloads without changing a saved workflow', async () => {
+test('rejects malformed API payloads without changing a saved workflow', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -472,7 +472,7 @@ test.concurrent('rejects malformed API payloads without changing a saved workflo
   expect(await env.getStoredAutomation({ id: key.id })).toMatchObject({ ...key, draft_config, approved_at: null })
 })
 
-test.concurrent('requires actions on the entry trigger and every DM reply before saving, approving or enabling', async () => {
+test('requires actions on the entry trigger and every DM reply before saving, approving or enabling', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -500,7 +500,7 @@ test.concurrent('requires actions on the entry trigger and every DM reply before
   })
 })
 
-test.concurrent('rejects invalid profile fields, automation fields and missing records', async () => {
+test('rejects invalid profile fields, automation fields and missing records', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -539,7 +539,7 @@ test.concurrent('rejects invalid profile fields, automation fields and missing r
   }
 })
 
-test.concurrent('unmatched events do not prevent removal of a profile without automations', async () => {
+test('unmatched events do not prevent removal of a profile without automations', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -549,7 +549,7 @@ test.concurrent('unmatched events do not prevent removal of a profile without au
   expect(await env.getInteractions()).toEqual([])
 })
 
-test.concurrent('TRG-14 a public reply can wait for a DM, then a second comment owns both of its responses', async () => {
+test('TRG-14 a public reply can wait for a DM, then a second comment owns both of its responses', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -634,7 +634,7 @@ test.concurrent('TRG-14 a public reply can wait for a DM, then a second comment 
   expect(env.getResult()).toMatchObject({ status: 'completed', step_index: stepNames.completed })
 })
 
-test.concurrent('a person can start another conversation when the per-person limit is omitted', async () => {
+test('a person can start another conversation when the per-person limit is omitted', async () => {
   const env = new TestEnv()
   await env.setupTenant()
   const { steps, stepNames } = publicFlow
@@ -653,7 +653,7 @@ test.concurrent('a person can start another conversation when the per-person lim
   expect(await env.getCompletedConversations({ contactId })).toHaveLength(3)
 })
 
-test.concurrent('conversations are sequential and a denied interaction stays consumed', async () => {
+test('conversations are sequential and a denied interaction stays consumed', async () => {
   const env = new TestEnv()
   await env.setupTenant()
   const { steps, stepNames } = publicFlow
@@ -683,7 +683,7 @@ test.concurrent('conversations are sequential and a denied interaction stays con
   expect(env.getReceived()).toHaveLength(1)
 })
 
-test.concurrent('only the earliest enabled match can start, even if its limit is exhausted', async () => {
+test('only the earliest enabled match can start, even if its limit is exhausted', async () => {
   const env = new TestEnv()
   await env.setupTenant()
   const { steps, stepNames } = publicFlow
@@ -712,7 +712,7 @@ test.concurrent('only the earliest enabled match can start, even if its limit is
   expect(env.getReceived()).toMatchObject([{ automation_id: later.id }])
 })
 
-test.concurrent('a conversation counts once across retries, cancellations and revisions until the limit is cleared', async () => {
+test('a conversation counts once across retries, cancellations and revisions until the limit is cleared', async () => {
   const env = new TestEnv()
   await env.setupTenant()
   const { steps, stepNames } = publicFlow
@@ -749,7 +749,7 @@ test.concurrent('a conversation counts once across retries, cancellations and re
   }
 })
 
-test.concurrent('one immutable action per pending step, with no duplicate claims, completions or conversation replay', async () => {
+test('one immutable action per pending step, with no duplicate claims, completions or conversation replay', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -806,7 +806,7 @@ test.concurrent('one immutable action per pending step, with no duplicate claims
 })
 
 describe('comment → request email → send link', () => {
-  test.concurrent('a pending reply owns the DM, even when invalid, duplicated or also matching an entry trigger', async () => {
+  test('a pending reply owns the DM, even when invalid, duplicated or also matching an entry trigger', async () => {
     const env = new TestEnv()
     await env.setupTenant()
     const { steps, stepNames } = emailRequest
@@ -847,7 +847,7 @@ describe('comment → request email → send link', () => {
     expect(env.getReceived()).toMatchObject([{ automation_id: direct.id }])
   })
 
-  test.concurrent('waits expire permanently and a later input cannot restart the conversation', async () => {
+  test('waits expire permanently and a later input cannot restart the conversation', async () => {
     const env = new TestEnv()
     await env.setupTenant()
     const { steps, stepNames } = emailRequest
@@ -871,7 +871,7 @@ describe('comment → request email → send link', () => {
     })
   })
 })
-test.concurrent('only confirmed transient failures retry, at most three times on the same action', async () => {
+test('only confirmed transient failures retry, at most three times on the same action', async () => {
   const env = new TestEnv()
   await env.setupTenant()
   const { steps, stepNames } = publicFlow
@@ -910,7 +910,7 @@ for (const [operation, change, newRuns] of [
   ['disable', { type: 'toggle', enabled: false }, 1],
   ['archive', { type: 'archiveAutomation' }, 0],
 ] as const) {
-  test.concurrent(`${operation} stops pending, in-flight and waiting conversations and prevents replay`, async () => {
+  test(`${operation} stops pending, in-flight and waiting conversations and prevents replay`, async () => {
     const env = new TestEnv()
     await env.setupTenant()
 
@@ -961,7 +961,7 @@ for (const [operation, change, newRuns] of [
   })
 }
 
-test.concurrent('routes verified accounts independently of handles and prevents reassignment', async () => {
+test('routes verified accounts independently of handles and prevents reassignment', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -984,7 +984,7 @@ test.concurrent('routes verified accounts independently of handles and prevents 
   expect(env.getReceived()).toMatchObject([{ tenant_id: tenantId }])
 })
 
-test.concurrent('schema enforces ownership, a single wait, lifecycle constraints and delivery bounds', async () => {
+test('schema enforces ownership, a single wait, lifecycle constraints and delivery bounds', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -1032,7 +1032,7 @@ test.concurrent('schema enforces ownership, a single wait, lifecycle constraints
   )
 })
 
-test.concurrent('expiration closes in-flight work without guessing delivery or accepting late receipts', async () => {
+test('expiration closes in-flight work without guessing delivery or accepting late receipts', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -1059,7 +1059,7 @@ test.concurrent('expiration closes in-flight work without guessing delivery or a
   expect(env.getClaim()).toBeUndefined()
 })
 
-test.concurrent('upgrades boolean flags, active drafts and legacy waits without replaying deliveries', async () => {
+test('upgrades boolean flags, active drafts and legacy waits without replaying deliveries', async () => {
   const env = new TestEnv()
 
   await env.upgradeLegacyWaits({ ...pricingEvents(), prompt: pricingFlow.stepNames.askForEmailDm })
@@ -1097,7 +1097,7 @@ test.concurrent('upgrades boolean flags, active drafts and legacy waits without 
   })
 })
 
-test.concurrent('a delayed DM cannot answer a newer prompt or start an overlapping automation', async () => {
+test('a delayed DM cannot answer a newer prompt or start an overlapping automation', async () => {
   const env = new TestEnv()
   await env.setupTenant()
   const { steps, stepNames } = emailRequest
@@ -1129,7 +1129,7 @@ test.concurrent('a delayed DM cannot answer a newer prompt or start an overlappi
   expect(env.getReceived()).toMatchObject([{ id: run.id, step_index: stepNames.sendLinkDm }])
 })
 
-test.concurrent('ENA-09 replacing a version preserves open conversations until disabling cancels both versions', async () => {
+test('ENA-09 replacing a version preserves open conversations until disabling cancels both versions', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -1169,7 +1169,7 @@ test.concurrent('ENA-09 replacing a version preserves open conversations until d
   }
 })
 
-test.concurrent('active revisions remain authoritative through edits, activation and archiving', async () => {
+test('active revisions remain authoritative through edits, activation and archiving', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -1204,7 +1204,7 @@ test.concurrent('active revisions remain authoritative through edits, activation
   })
 })
 
-test.concurrent('a conflicting old account blocks the entire upgrade, then a verified mapping preserves DM history', async () => {
+test('a conflicting old account blocks the entire upgrade, then a verified mapping preserves DM history', async () => {
   const env = new TestEnv()
 
   const events = pricingEvents()

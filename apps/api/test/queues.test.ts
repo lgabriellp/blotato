@@ -13,7 +13,7 @@ import { throughEmailDm, throughPrompt, throughPublicReply } from './guide-inter
 import { delivery, post, secrets, TestEnv, url } from './queues.test-env.ts'
 
 describe('API health and Instagram webhooks', () => {
-  test.concurrent('health reports a database outage', async () => {
+  test('health reports a database outage', async () => {
     const env = new TestEnv()
     await env.checkHealth()
     expect(env.getStatus()).toBe(200)
@@ -21,7 +21,7 @@ describe('API health and Instagram webhooks', () => {
     expect(env.getStatus()).toBe(503)
   })
 
-  test.concurrent('Meta challenges and invalid webhooks never open a database connection', async () => {
+  test('Meta challenges and invalid webhooks never open a database connection', async () => {
     const env = new TestEnv()
     const challenge = random.token()
     const request = new Request(
@@ -40,7 +40,7 @@ describe('API health and Instagram webhooks', () => {
     expect(env.getWakeCount()).toBe(0)
   })
 
-  test.concurrent('missing either Meta secret disables challenges and linked comment webhooks', async () => {
+  test('missing either Meta secret disables challenges and linked comment webhooks', async () => {
     const env = new TestEnv()
     const automation = guideAutomation()
     await env.setupAutomation({ automation })
@@ -62,7 +62,7 @@ describe('API health and Instagram webhooks', () => {
     expect(env.getWakeCount()).toBe(0)
   })
 
-  test.concurrent('a signed comment for an unlinked account is acknowledged without scheduling work', async () => {
+  test('a signed comment for an unlinked account is acknowledged without scheduling work', async () => {
     const env = new TestEnv()
     const automation = guideAutomation()
     await env.setupAutomation({ automation })
@@ -74,7 +74,7 @@ describe('API health and Instagram webhooks', () => {
     expect(env.getProcessed()).toBe(false)
   })
 
-  test.concurrent('ROB-33 a signed batch retains valid events around malformed and unsupported changes', async () => {
+  test('ROB-33 a signed batch retains valid events around malformed and unsupported changes', async () => {
     const env = new TestEnv()
     await env.setupAutomation({ automation: guideAutomation() })
 
@@ -107,7 +107,7 @@ describe('API health and Instagram webhooks', () => {
 describe('comment → public reply → request email → send guide', () => {
   const { stepNames } = guideFlow
   describe('Comment and DM delivery', () => {
-    test.concurrent('E2E-01 to E2E-04 signed events deliver one ordered guide across redeliveries and a corrected email', async () => {
+    test('E2E-01 to E2E-04 signed events deliver one ordered guide across redeliveries and a corrected email', async () => {
       const env = new TestEnv()
       const contactId = random.contactId()
       const commentId = random.eventId()
@@ -156,7 +156,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(await env.getPendingJobs()).toBe(0)
     })
 
-    test.concurrent('DEL-01 competing workers consume duplicate notifications and duplicate jobs with one public reply', async () => {
+    test('DEL-01 competing workers consume duplicate notifications and duplicate jobs with one public reply', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -175,7 +175,7 @@ describe('comment → public reply → request email → send guide', () => {
       ])
     })
 
-    test.concurrent('an aborted transition leaves the original inbox message available and rolls back the outbox', async () => {
+    test('an aborted transition leaves the original inbox message available and rolls back the outbox', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -194,7 +194,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(await env.getFinalStatus()).toBe('running')
     })
 
-    test.concurrent('DEL-15 disabling during a send prevents the late receipt from scheduling a prompt', async () => {
+    test('DEL-15 disabling during a send prevents the late receipt from scheduling a prompt', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -221,7 +221,7 @@ describe('comment → public reply → request email → send guide', () => {
       ])
     })
 
-    test.concurrent('DEL-07 a permanently rejected question closes the run without repeating the public reply', async () => {
+    test('DEL-07 a permanently rejected question closes the run without repeating the public reply', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -261,7 +261,7 @@ describe('comment → public reply → request email → send guide', () => {
         sends: 0,
       },
     ]) {
-      test.concurrent(name, async () => {
+      test(name, async () => {
         const env = new TestEnv()
         await env.setupAutomation({ automation: guideAutomation() })
 
@@ -293,7 +293,7 @@ describe('comment → public reply → request email → send guide', () => {
   })
 
   describe('Conversation limits and recipients', () => {
-    test.concurrent('LIM-02 a competing comment stays denied when its original conversation ends before dequeue', async () => {
+    test('LIM-02 a competing comment stays denied when its original conversation ends before dequeue', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -341,7 +341,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(await env.getPendingJobs()).toBe(0)
     })
 
-    test.concurrent('ROB-13 a competing post never redirects the original public or private reply', async () => {
+    test('ROB-13 a competing post never redirects the original public or private reply', async () => {
       const env = new TestEnv()
       const commentId = random.eventId()
       await env.setupAutomation({ automation: guideAutomation(), commentId })
@@ -366,7 +366,7 @@ describe('comment → public reply → request email → send guide', () => {
       })
     })
 
-    test.concurrent('ROB-20 identical comment and DM identifiers on two accounts remain independent', async () => {
+    test('ROB-20 identical comment and DM identifiers on two accounts remain independent', async () => {
       const env = new TestEnv()
       const contactId = random.contactId()
       const commentId = random.eventId()
@@ -401,7 +401,7 @@ describe('comment → public reply → request email → send guide', () => {
   })
 
   describe('Incoming DMs and reply deadlines', () => {
-    test.concurrent('E2E-05 and E2E-06 an expired reply stays closed when an independent DM rule also matches', async () => {
+    test('E2E-05 and E2E-06 an expired reply stays closed when an independent DM rule also matches', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -425,7 +425,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(env.getOutbox()).toBeUndefined()
     })
 
-    test.concurrent('ROB-01 two distinct simultaneous DMs authorize one guide', async () => {
+    test('ROB-01 two distinct simultaneous DMs authorize one guide', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -452,7 +452,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(await env.getDeliveries()).toMatchObject([{}, {}, { body: { message: { text: guide } } }])
     })
 
-    test.concurrent('ROB-02 an unthreaded DM queued before expiry cannot start a competing automation', async () => {
+    test('ROB-02 an unthreaded DM queued before expiry cannot start a competing automation', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -482,7 +482,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(await env.getPendingJobs()).toBe(0)
     })
 
-    test.concurrent('ROB-03 a queued DM cannot transfer to a replacement conversation for the same contact', async () => {
+    test('ROB-03 a queued DM cannot transfer to a replacement conversation for the same contact', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -512,7 +512,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(await env.getPendingJobs()).toBe(0)
     })
 
-    test.concurrent('ROB-15 a DM containing an email during prompt backoff cannot answer an undelivered question', async () => {
+    test('ROB-15 a DM containing an email during prompt backoff cannot answer an undelivered question', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -538,7 +538,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(await env.getDeliveries()).toHaveLength(2)
     })
 
-    test.concurrent('ROB-16 a delayed DM between prompt attempts predates the successful retry', async () => {
+    test('ROB-16 a delayed DM between prompt attempts predates the successful retry', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -568,7 +568,7 @@ describe('comment → public reply → request email → send guide', () => {
   })
 
   describe('Rejected deliveries and delayed retries', () => {
-    test.concurrent('DEL-06 only the scheduled attempt can retry a confirmed rejection', async () => {
+    test('DEL-06 only the scheduled attempt can retry a confirmed rejection', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -593,7 +593,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(await env.getFinalStatus()).toBe('completed')
     })
 
-    test.concurrent('DEL-16 transient failures schedule three delayed retries before a single dead letter', async () => {
+    test('DEL-16 transient failures schedule three delayed retries before a single dead letter', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -626,7 +626,7 @@ describe('comment → public reply → request email → send guide', () => {
       ])
     })
 
-    test.concurrent('ROB-10 disabling while a retry is delayed cancels delivery and drains the stale job', async () => {
+    test('ROB-10 disabling while a retry is delayed cancels delivery and drains the stale job', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -646,7 +646,7 @@ describe('comment → public reply → request email → send guide', () => {
   })
 
   describe('Delivery receipts and Instagram history', () => {
-    test.concurrent('ROB-38 a direct delivery receipt already used by a different DM cannot complete the guide', async () => {
+    test('ROB-38 a direct delivery receipt already used by a different DM cannot complete the guide', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -669,7 +669,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(env.getProcessed()).toBe(false)
     })
 
-    test.concurrent('ROB-40 a successful DM receipt for the wrong recipient cannot complete the conversation', async () => {
+    test('ROB-40 a successful DM receipt for the wrong recipient cannot complete the conversation', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -695,7 +695,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(env.getProcessed()).toBe(false)
     })
 
-    test.concurrent('DEL-08 losing a receipt or an outbox lease cannot authorize a second send', async () => {
+    test('DEL-08 losing a receipt or an outbox lease cannot authorize a second send', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -715,7 +715,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(await env.getDeadLetters()).toEqual([])
     })
 
-    test.concurrent('ROB-06 competing recovery transactions cannot assign a receipt to two contacts', async () => {
+    test('ROB-06 competing recovery transactions cannot assign a receipt to two contacts', async () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: guideAutomation() })
 
@@ -733,7 +733,7 @@ describe('comment → public reply → request email → send guide', () => {
       expect(await env.getActionsAtStep({ step: stepNames.askForEmailDm })).toHaveLength(1)
     })
 
-    test.concurrent('DEL-11 and DEL-12 a lost prompt receipt survives unavailable and delayed history without resending', async () => {
+    test('DEL-11 and DEL-12 a lost prompt receipt survives unavailable and delayed history without resending', async () => {
       const env = new TestEnv()
       const contactId = random.contactId()
       await env.setupAutomation({ automation: guideAutomation(), contactId })
@@ -851,7 +851,7 @@ describe('comment → public reply → request email → send guide', () => {
         if (ambiguous) return null
         return String(id)
       }
-      test.concurrent(name, async () => {
+      test(name, async () => {
         const env = new TestEnv()
         const contactId = random.contactId()
         await env.setupAutomation({ automation: guideAutomation(), contactId })
@@ -904,7 +904,7 @@ describe('comment → public reply → request email → send guide', () => {
   })
 
   describe('Worker restarts', () => {
-    test.concurrent('DEL-05 restart after a committed webhook and an unconfirmed send without replaying either', {
+    test('DEL-05 restart after a committed webhook and an unconfirmed send without replaying either', {
       timeout: 15000,
     }, async () => {
       const env = new TestEnv()

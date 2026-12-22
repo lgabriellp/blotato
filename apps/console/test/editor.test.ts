@@ -4,7 +4,7 @@ import { random } from '@bloatato/testing/random'
 import { expect, test } from 'vitest'
 import { TestEnv } from './editor.test-env.ts'
 
-test.concurrent('WF-01 a new automation requires an explicit trigger before any action', async () => {
+test('WF-01 a new automation requires an explicit trigger before any action', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -34,7 +34,7 @@ test.concurrent('WF-01 a new automation requires an explicit trigger before any 
   expect(env.getSavedSteps()).toEqual([incoming, dm])
 })
 
-test.concurrent('the repair panel and workflow builder render only when their inputs apply', async () => {
+test('the repair panel and workflow builder render only when their inputs apply', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -55,7 +55,7 @@ test.concurrent('the repair panel and workflow builder render only when their in
   expect(env.getHtml()).toContain('aria-label="Workflow canvas"')
 })
 
-test.concurrent('the editor shows only the active draft or review and renders nothing when hidden', async () => {
+test('the editor shows only the active draft or review and renders nothing when hidden', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -76,7 +76,7 @@ test.concurrent('the editor shows only the active draft or review and renders no
   expect(env.getHtml()).toBe('')
 })
 
-test.concurrent('interaction cards show keyword issues after a trigger is set and hide missing-action hints', async () => {
+test('interaction cards show keyword issues after a trigger is set and hide missing-action hints', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -91,7 +91,7 @@ test.concurrent('interaction cards show keyword issues after a trigger is set an
   expect(env.getHtml()).not.toContain(status)
 })
 
-test.concurrent('ACT-06 each trigger owns its ordered actions, including after insertion and removal', async () => {
+test('ACT-06 each trigger owns its ordered actions, including after insertion and removal', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -153,7 +153,7 @@ test.concurrent('ACT-06 each trigger owns its ordered actions, including after i
   }
 })
 
-test.concurrent('WF-12 incomplete steps prevent adding actions and triggers', async () => {
+test('WF-12 incomplete steps prevent adding actions and triggers', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -179,7 +179,7 @@ test.concurrent('WF-12 incomplete steps prevent adding actions and triggers', as
   expect(env.getSavedAutomation()).toHaveProperty('automationId')
 })
 
-test.concurrent('TRG-02 and ACT-07 require a keyword and nonblank text for a selected comment reply', async () => {
+test('TRG-02 and ACT-07 require a keyword and nonblank text for a selected comment reply', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 

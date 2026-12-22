@@ -3,7 +3,7 @@ import { random } from '@bloatato/testing/random'
 import { expect, test } from 'vitest'
 import { TestEnv } from './admin.test-env.ts'
 
-test.concurrent('admin links a verified account and resolves only its exhausted failure without replay', {
+test('admin links a verified account and resolves only its exhausted failure without replay', {
   timeout: 30000,
 }, async () => {
   const env = new TestEnv()

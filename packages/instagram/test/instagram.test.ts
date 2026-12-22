@@ -2,7 +2,7 @@ import { random } from '@bloatato/testing/random'
 import { expect, test } from 'vitest'
 import { TestEnv } from './instagram.test-env.ts'
 
-test.concurrent('uses the comment ID for both replies, then the sender ID for the link', async () => {
+test('uses the comment ID for both replies, then the sender ID for the link', async () => {
   const env = new TestEnv()
   const accountId = random.accountId()
   const contactId = random.contactId()
@@ -90,7 +90,7 @@ test.concurrent('uses the comment ID for both replies, then the sender ID for th
   ])
 })
 
-test.concurrent('surfaces a rejected duplicate private reply without treating it as success', async () => {
+test('surfaces a rejected duplicate private reply without treating it as success', async () => {
   const env = new TestEnv()
   env.setupTenant()
 
@@ -105,7 +105,7 @@ test.concurrent('surfaces a rejected duplicate private reply without treating it
   expect(await env.getDeliveries()).toHaveLength(1)
 })
 
-test.concurrent('isolates replies to the same comment across tenants', async () => {
+test('isolates replies to the same comment across tenants', async () => {
   const env = new TestEnv()
   const commentId = random.eventId()
   const first = random.text()
@@ -120,7 +120,7 @@ test.concurrent('isolates replies to the same comment across tenants', async () 
   expect(await env.getTenantDeliveries({ index: 1 })).toMatchObject([{ body: { message: { text: second } } }])
 })
 
-test.concurrent('does not retry a send after losing the response', async () => {
+test('does not retry a send after losing the response', async () => {
   const env = new TestEnv()
   env.setupTenant()
 
@@ -131,7 +131,7 @@ test.concurrent('does not retry a send after losing the response', async () => {
   expect(await env.getDeliveries()).toHaveLength(1)
 })
 
-test.concurrent('preserves a rate limit response even without a Graph error body', async () => {
+test('preserves a rate limit response even without a Graph error body', async () => {
   const env = new TestEnv()
   env.setupTenant()
 
@@ -142,7 +142,7 @@ test.concurrent('preserves a rate limit response even without a Graph error body
   expect(await env.getDeliveries()).toHaveLength(0)
 })
 
-test.concurrent('rejects incomplete receipts even if the HTTP status indicates success', async () => {
+test('rejects incomplete receipts even if the HTTP status indicates success', async () => {
   const env = new TestEnv()
   env.setupTenant()
 
@@ -154,7 +154,7 @@ test.concurrent('rejects incomplete receipts even if the HTTP status indicates s
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('Invalid Instagram comment receipt') })
 })
 
-test.concurrent('ignores echoes, deletions, non-text messages and misrouted DMs in a batch', () => {
+test('ignores echoes, deletions, non-text messages and misrouted DMs in a batch', () => {
   const env = new TestEnv()
 
   const accountId = random.accountId()
@@ -202,7 +202,7 @@ test.concurrent('ignores echoes, deletions, non-text messages and misrouted DMs 
   )
 })
 
-test.concurrent('keeps stable event IDs on redelivery and separates identical comments', () => {
+test('keeps stable event IDs on redelivery and separates identical comments', () => {
   const env = new TestEnv()
 
   const accountId = random.accountId()

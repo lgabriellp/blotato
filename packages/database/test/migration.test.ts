@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import { sandboxTenant } from '../src/sandbox.ts'
 import { TestEnv } from './migration.test-env.ts'
 
-test.concurrent('a failed admin migration rolls back before a retry and preserves existing profiles', async () => {
+test('a failed admin migration rolls back before a retry and preserves existing profiles', async () => {
   const env = new TestEnv()
 
   env.setupDatabase()

@@ -165,7 +165,7 @@
     },
     {
       "includes": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
-      "plugins": ["./packages/qa/rules/require-test-env.grit"]
+      "plugins": ["./packages/qa/rules/require-test-env.grit", "./packages/qa/rules/no-concurrent-tests.grit"]
     },
     {
       "includes": ["**/*.test-env.ts", "**/*.test-env.tsx"],

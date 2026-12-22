@@ -9,7 +9,7 @@ export type Username = Generated<'username'>
 export type ContactId = Generated<'contact'>
 export type Person = { readonly id: ContactId; readonly username: Username }
 
-// A local sequence lets a failing scenario be reproduced without sharing a seed across concurrent tests.
+// A local sequence lets a failing scenario be reproduced without sharing a seed across tests.
 export function createRandom(seed: string = randomUUID()) {
   let sequence = 0
   function token() {

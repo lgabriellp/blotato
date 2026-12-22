@@ -9,7 +9,7 @@ describe('comment → request email by DM → send link within the configured re
   const config = { name: legacy.name, cover: 1, steps }
   const day = 86400000
 
-  test.concurrent('WF-11 older workflows default to seven days and only valid edits replace them', async () => {
+  test('WF-11 older workflows default to seven days and only valid edits replace them', async () => {
     const env = new TestEnv()
     await env.setupTenant()
     const id = await env.saveAutomation({ config })
@@ -24,7 +24,7 @@ describe('comment → request email by DM → send link within the configured re
     expect(await env.getAutomation({ id })).toMatchObject({ revision: 2, draft_config: { replyDays: 365 } })
   })
 
-  test.concurrent('WF-11 existing waits and pending prompts keep their version’s deadline', async () => {
+  test('WF-11 existing waits and pending prompts keep their version’s deadline', async () => {
     const env = new TestEnv()
     await env.setupTenant()
     const text = legacy.keyword

@@ -2,7 +2,7 @@ import { random } from '@bloatato/testing/random'
 import { expect, test } from 'vitest'
 import { historyFixture, TestEnv } from './history.test-env.ts'
 
-test.concurrent('reads the original comment thread, follows cursors and ignores unrelated replies', async () => {
+test('reads the original comment thread, follows cursors and ignores unrelated replies', async () => {
   const env = new TestEnv()
   const { accountId, contactId, comment, reply } = historyFixture()
   const cursor = random.token()
@@ -29,7 +29,7 @@ test.concurrent('reads the original comment thread, follows cursors and ignores 
   expect(await env.getDeliveries()).toEqual([])
 })
 
-test.concurrent('refuses indistinguishable comment replies and an incomplete thread', async () => {
+test('refuses indistinguishable comment replies and an incomplete thread', async () => {
   const env = new TestEnv()
   const { accountId, contactId, comment, reply } = historyFixture()
   env.setupHistory({
@@ -50,7 +50,7 @@ test.concurrent('refuses indistinguishable comment replies and an incomplete thr
   expect(await env.getDeliveries()).toEqual([])
 })
 
-test.concurrent.each([
+test.each([
   { label: 'match', change: () => ({}), status: 'matched' },
   { label: 'wrong message ID', change: () => ({ id: random.eventId() }), status: 'incomplete' },
   { label: 'wrong sender', change: (contactId: string) => ({ from: { id: contactId } }), status: 'not_found' },
@@ -81,7 +81,7 @@ test.concurrent.each([
   },
 )
 
-test.concurrent('does not infer delivery when the DM window is truncated or multiple DMs match', async () => {
+test('does not infer delivery when the DM window is truncated or multiple DMs match', async () => {
   const env = new TestEnv()
   const { accountId, contactId, conversation, messages, outgoing, prompt } = historyFixture()
   const duplicate = { ...outgoing, id: random.eventId() }

@@ -16,7 +16,7 @@ import { stale, TestEnv } from './history.test-env.ts'
 
 describe('incoming DM → send DM', () => {
   const { steps, stepNames } = defineSteps({ receiveDm: incoming, sendDm: dm })
-  test.concurrent('ROB-37 repeated history outages preserve one send attempt until recovery', async () => {
+  test('ROB-37 repeated history outages preserve one send attempt until recovery', async () => {
     const env = new TestEnv()
     await env.setupAutomation({ steps, approval: { input: random.text(), replies: [] } })
     expect(await env.getStepIndex()).toBeUndefined()
@@ -47,7 +47,7 @@ describe('incoming DM → send DM', () => {
     expect(await env.getActions()).toMatchObject([{ status: 'accepted', attempts: 1, result_id: 'restored' }])
     expect(await env.getConversations()).toMatchObject([{ id: run.id, status: 'completed' }])
   })
-  test.concurrent('ROB-36 a history sweep leaves the 21st candidate for the next invocation', async () => {
+  test('ROB-36 a history sweep leaves the 21st candidate for the next invocation', async () => {
     const env = new TestEnv()
     await env.setupAutomation({ steps, approval: { input: random.text(), replies: [] } })
     for (let i = 0; i < 21; i++) {
@@ -74,7 +74,7 @@ describe('incoming DM → send DM', () => {
 
 describe('incoming DM → two outgoing DMs', () => {
   const { steps, stepNames } = defineSteps({ receiveDm: incoming, firstDm: dm, secondDm: dm })
-  test.concurrent('rechecks missing, ambiguous or inaccessible history without sending again or reusing a receipt', async () => {
+  test('rechecks missing, ambiguous or inaccessible history without sending again or reusing a receipt', async () => {
     const env = new TestEnv()
     await env.setupAutomation({ steps, approval: { input: random.text(), replies: [] } })
     const { message } = pricingEvents()
@@ -126,7 +126,7 @@ describe('incoming DM → two outgoing DMs', () => {
 
 describe('comment → public reply → private DM', () => {
   const { steps } = defineSteps({ receiveComment: trigger, replyToComment: reply, askForEmailDm: dm })
-  test.concurrent.each([
+  test.each([
     ['workers', 1, 2, 'workers'],
     ['receipt', 0, 2, 'direct'],
     ['disable', 0, 1, null],
@@ -158,7 +158,7 @@ describe('comment → public reply → private DM', () => {
 
 describe('comment → request email → send link', () => {
   const { steps, stepNames } = emailRequest
-  test.concurrent('ROB-05 a prompt expires while its history lookup is in flight', async () => {
+  test('ROB-05 a prompt expires while its history lookup is in flight', async () => {
     const env = new TestEnv()
     const { event } = pricingEvents()
     await env.setupAutomation({ steps, approval: { input: event.text, replies: [random.email()] } })
@@ -188,7 +188,7 @@ describe('comment → public reply → request email → send link', () => {
     waitForEmailDm: wait,
     sendLinkDm: link,
   })
-  test.concurrent('recovers a comment and a lost private reply from history, then routes the next DM exactly once', async () => {
+  test('recovers a comment and a lost private reply from history, then routes the next DM exactly once', async () => {
     const env = new TestEnv()
     const { event, message } = pricingEvents()
     await env.setupAutomation({ steps, approval: { input: legacy.keyword, replies: [random.email()] } })
