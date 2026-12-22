@@ -25,7 +25,9 @@ type Run = {
 
 export const emptyRun: Run = { index: 0, inputs: [], messages: [], unread: false }
 
-export function guestUsername() {
+export const exampleUser = 'leo'
+
+function guestUsername() {
   return `guest_${crypto.randomUUID().slice(0, 8)}`
 }
 
@@ -194,7 +196,10 @@ export function Conversation({
   if (trigger.kind !== 'trigger') throw new Error('Missing entry trigger.')
   const startsOnPost = onPost(trigger)
   const [post, setPost] = useState(startsOnPost)
-  const [user, setUser] = useState(guestUsername)
+  const [user, setUser] = useState<string>(() => {
+    if (example) return exampleUser
+    return guestUsername()
+  })
   const [editing, setEditing] = useState(false)
   const [run, setRun] = useState(emptyRun)
   const [draft, setDraft] = useState('')
@@ -304,7 +309,7 @@ export function Conversation({
       <div className="phone">
         <header>
           <Avatar tenant={tenant} />
-          <b>{tenant.handle}</b>
+          <b>@{tenant.handle}</b>
           {!restartHere && restartButton}
           <Icon name="instagram" size={22} />
         </header>
@@ -363,7 +368,7 @@ function PostCaption({ tenant, postTrigger }: { tenant: Tenant; postTrigger?: St
 
   return (
     <p>
-      <b>{tenant.handle}</b> Comment “{postTrigger.keyword}” for more details!
+      <b>@{tenant.handle}</b> Comment “{postTrigger.keyword}” for more details!
     </p>
   )
 }
@@ -409,7 +414,7 @@ function PostThread({
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: Messages are append-only until restart.
             <p className={className} key={i}>
-              <b>{author}</b> {text}
+              <b>@{author}</b> {text}
             </p>
           )
         })}
@@ -602,6 +607,7 @@ function EditTestUser({
       <input
         name="user"
         aria-label="Test username"
+        placeholder={`@${exampleUser}`}
         defaultValue={user}
         required
         maxLength={31}

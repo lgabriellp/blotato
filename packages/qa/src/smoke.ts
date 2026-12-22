@@ -70,6 +70,25 @@ export async function runSmoke() {
     (html, status) =>
       status === 200 && typeof html === 'string' && html.includes('<title>Blotato') && html.includes('/_next/static/'),
   )
+  // Cloudflare serves the HTML files at extensionless URLs and redirects .html requests.
+  await check(
+    'Presentation',
+    '/presentation',
+    (html, status) =>
+      status === 200 &&
+      typeof html === 'string' &&
+      html.includes('href="/design-system.html"') &&
+      html.includes('href="/#console"'),
+  )
+  await check(
+    'Design system',
+    '/design-system',
+    (html, status) =>
+      status === 200 &&
+      typeof html === 'string' &&
+      html.includes('<title>Blotato · Design system</title>') &&
+      html.includes('href="/#console"'),
+  )
   await check(
     'API health',
     '/api/health',

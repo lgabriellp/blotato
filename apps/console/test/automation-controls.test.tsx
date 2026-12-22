@@ -129,8 +129,10 @@ test('a comment leads to the DM thread, an email request and approval', () => {
   const keyword = random.keyword()
   env.setupAutomation({ steps: [{ ...trigger, keyword }, dm, wait, link], example: true })
   env.clickButton({ label: 'Test automation' })
+  expect(env.getPlayerHandle()).toBe('@leo')
   env.typeMessage({ text: keyword })
   env.clickButton({ label: 'Post' })
+  expect(env.getPhoneText()).toContain(`@leo ${keyword}`)
   expect(env.getHint()).toContain('Conversation started.')
   expect(env.getHint()).toContain('Open your DMs')
 

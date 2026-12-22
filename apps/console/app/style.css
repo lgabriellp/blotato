@@ -230,7 +230,14 @@ nav .eyebrow {
   margin: 0 13px 8px;
   color: #737971;
 }
-nav button {
+.sidebar nav a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  font-weight: 550;
+}
+nav button,
+.sidebar nav a {
   border-radius: 9px;
   gap: 12px;
   color: #525951;
@@ -238,7 +245,8 @@ nav button {
   padding: 12px 14px;
   min-height: 44px;
 }
-nav button:hover {
+nav button:hover,
+.sidebar nav a:hover {
   background: #ecefe9;
 }
 nav button[aria-current] {
@@ -1339,11 +1347,15 @@ dialog header {
     display: flex;
     gap: 6px;
   }
+  .sidebar nav {
+    flex-wrap: wrap;
+  }
   nav .eyebrow,
   .sandbox {
     display: none;
   }
-  nav button {
+  nav button,
+  .sidebar nav a {
     padding: 8px 13px;
     min-height: 38px;
     gap: 8px;
@@ -1439,7 +1451,8 @@ dialog header {
     gap: 2px;
     justify-content: space-between;
   }
-  nav button {
+  nav button,
+  .sidebar nav a {
     padding-inline: 7px;
     font-size: 13px;
     gap: 5px;
@@ -1591,9 +1604,4 @@ dialog header {
   background: var(--cloud);
   border-radius: 10px;
   overflow-wrap: anywhere;
-}
-@media (max-width: 470px) {
-  .sidebar nav {
-    flex-wrap: wrap;
-  }
 }

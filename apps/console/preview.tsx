@@ -22,11 +22,11 @@ import { Conversations } from './ui/conversations'
 import { ActivationStatus, AutomationDetails, EditorHeader, SavedHeader } from './ui/editor'
 import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './ui/forms'
 import { InteractionCards } from './ui/interaction-cards'
-import { Conversation, guestUsername } from './ui/simulator'
+import { Conversation, exampleUser } from './ui/simulator'
 import { StepInspector } from './ui/step-inspector'
 
 const tenants: ConsoleData['tenants'] = [
-  { tenant_id: crypto.randomUUID(), name: 'Northbound', handle: 'northbound.co', test: false },
+  { tenant_id: crypto.randomUUID(), name: 'Mia', handle: 'mia', test: false },
   { tenant_id: crypto.randomUUID(), name: 'Milo Console', handle: 'milo.console', test: false },
   { tenant_id: crypto.randomUUID(), name: 'Forma', handle: 'forma.club', test: true },
 ]
@@ -274,7 +274,7 @@ const historyExamples: ConversationEntry[] = [
     automation_id: pricing.id,
     name: pricing.draft_config.name,
     revision: 1,
-    username: 'sam.lee',
+    username: exampleUser,
     status: 'new',
     next: { kind: 'trigger', type: 'comment.received', keyword: 'pricing' },
     events: [
@@ -294,7 +294,7 @@ const historyExamples: ConversationEntry[] = [
     name: pricing.draft_config.name,
     revision: 1,
     test: true,
-    username: guestUsername(),
+    username: exampleUser,
     status: 'waiting',
     next: { kind: 'trigger', type: 'dm.received', containsEmail: true },
     events: [

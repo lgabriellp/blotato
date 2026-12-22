@@ -86,6 +86,7 @@ if (app === 'console') {
   await mkdir('.edge/assets/_next', { recursive: true })
   await cp('.next/static', '.edge/assets/_next/static', { recursive: true })
   await copyFile('.next/server/app/index.html', '.edge/assets/index.html')
+  await cp('public', '.edge/assets', { recursive: true, dereference: true })
   await writeFile(
     '.edge/wrangler.config.ts',
     `import { defineWranglerConfig } from 'wrangler/experimental-config'

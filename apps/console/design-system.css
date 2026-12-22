@@ -1,3 +1,17 @@
+.console-return {
+  position: fixed;
+  z-index: 3;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  text-decoration: none;
+  box-shadow: 0 2px 12px #17252033;
+}
+@media print {
+  .console-return {
+    display: none;
+  }
+}
 figure .workflow {
   border-radius: 12px;
 }
@@ -266,6 +280,7 @@ figcaption {
 }
 .screen-example nav {
   display: flex;
+  flex-wrap: wrap;
   margin: 0 0 0 auto;
 }
 .screen-example nav .eyebrow,
