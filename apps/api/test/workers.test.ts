@@ -36,15 +36,14 @@ test('edge routes reject unsupported methods and disabled webhooks before openin
   expect(env.getDispatches()).toHaveLength(0)
 })
 
-test('only the configured console host and its migration alias can access console routes', async () => {
+test('only the configured hostname can access console routes', async () => {
   const env = new TestEnv()
-  env.setupHost({ host: 'blotato.lgabriellp.com', alias: 'bloatato.lgabriellp.com' })
-  for (const host of ['blotato.lgabriellp.com', 'bloatato.lgabriellp.com']) {
-    await env.request({ path: '/api/console', host, method: 'HEAD' })
-    expect(env.getStatus()).toBe(405)
-    expect(env.getAllow()).toBe('GET, POST')
-  }
-  await env.request({ path: '/api/console', host: 'other.lgabriellp.com', method: 'HEAD' })
+  const host = 'blotato.lgabriellp.com'
+  env.setupHost({ host })
+  await env.request({ path: '/api/console', host, method: 'HEAD' })
+  expect(env.getStatus()).toBe(405)
+  expect(env.getAllow()).toBe('GET, POST')
+  await env.request({ path: '/api/console', host: 'bloatato.lgabriellp.com', method: 'HEAD' })
   expect(env.getStatus()).toBe(404)
 })
 

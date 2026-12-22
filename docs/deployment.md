@@ -7,7 +7,7 @@
 | `apps/worker` | `bloatato-jobs` | Drain PGMQ on demand and run recovery every 15 minutes. |
 
 Only the console has a public route. Its proxy preserves the original hostname,
-query and request body. The private API checks the configured hostnames for `/api/console`
+query and request body. The private API checks the configured hostname for `/api/console`
 and verifies Meta requests on `/api/instagram`. The console holds no database
 credentials or Instagram secrets. **The console is public.** Anyone who visits
 `blotato.lgabriellp.com` can manage profiles and automations. The smoke drain
@@ -16,8 +16,7 @@ requires a deployment token even on that hostname.
 The [console](https://blotato.lgabriellp.com/) serves the
 [presentation](https://blotato.lgabriellp.com/presentation) and
 [design system](https://blotato.lgabriellp.com/design-system) on the same domain.
-The default deployment keeps `bloatato.lgabriellp.com` as an alias for
-existing links and Instagram callbacks. Other custom domains have no alias.
+Use `https://blotato.lgabriellp.com/api/instagram` for the Meta callback.
 The Worker IDs above retain their original spelling to preserve their secrets
 and service bindings.
 

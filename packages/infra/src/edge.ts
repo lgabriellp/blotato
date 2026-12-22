@@ -22,23 +22,20 @@ function database(role: 'API' | 'CONSOLE' | 'WORKER', binding = 'DB') {
   if (id) return `${binding}: bindings.hyperdrive({ id: ${JSON.stringify(id)} }),`
   return ''
 }
-// Keep existing console links and registered Instagram callbacks working during the hostname change.
-const domains = []
-if (host) domains.push(host)
-if (host === 'blotato.lgabriellp.com') domains.push('bloatato.lgabriellp.com')
 
 function textBinding(name: string, value: string | undefined) {
   if (value) return `${name}: bindings.text(${JSON.stringify(value)}),`
   return ''
 }
 
+const domains = []
+if (host) domains.push(host)
 const options = {
   console: `assets: { runWorkerFirst: ['/api/*'] },
     domains: ${JSON.stringify(domains)},
     env: { API: bindings.worker({ worker: '${names.api}' }) },`,
   api: `env: {
       ${textBinding('CONSOLE_HOST', host)}
-      ${textBinding('CONSOLE_ALIAS', domains[1])}
       ${textBinding('SMOKE_TOKEN_HASH', smokeHash)}
       ${database('API')}
       ${database('CONSOLE', 'CONSOLE_DB')}
