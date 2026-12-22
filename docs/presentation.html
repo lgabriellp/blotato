@@ -91,6 +91,8 @@ code { font-size: .92em }
 .cover { flex-direction: row; align-items: center; justify-content: space-between }
 .cover svg { width: 27cqw; height: auto }
 .cover p { margin-top: 2.5cqw; font-size: 2.18cqw; max-width: 46cqw }
+.cover-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 1cqw; margin-top: 2cqw; font-size: 1.65cqw }
+.cover-choice .console-return { font-size: 1em }
 .cover header { color: inherit }
 .overview { gap: 1.2cqw }
 .overview-heading { display: flex; align-items: center; justify-content: space-between }
@@ -206,6 +208,7 @@ td:last-child { padding-right: 0 }
   .cover { flex-direction: column-reverse; align-items: start; justify-content: center }
   .cover svg { width: 35cqw }
   .cover p,.lead { max-width: none; font-size: 5cqw }
+  .cover-choice { font-size: 4.2cqw; gap: 2.5cqw; margin-top: 5cqw }
   .brand { font-size: 6cqw }
   .note { font-size: 3.6cqw }
   .split { grid-template-columns: 1fr }
@@ -215,7 +218,7 @@ td:last-child { padding-right: 0 }
   main { width: 100% }
   section,section[hidden] { display: flex; break-after: page; print-color-adjust: exact; -webkit-print-color-adjust: exact }
   section:last-child { break-after: auto }
-  nav, .console-return { display: none }
+  nav, .console-return, .cover-choice { display: none }
 }
 @media (aspect-ratio > 1/1), print {
   .overview { padding-top: 6.6cqw; gap: 1cqw }
@@ -369,6 +372,7 @@ header a { letter-spacing: 0; text-transform: none }
   <div>
     <h1>Instagram<br>automation<br>Builder</h1>
     <p><strong>@mia</strong> manages automations in Blotato. <strong>@leo</strong> comments “pricing” on her Instagram post. How does he get the link by DM?</p>
+    <div class="cover-choice">Prefer to try it yourself?</div>
   </div>
   <!-- Blotato logo from apps/console/ui/art.tsx -->
   <svg aria-hidden="true" viewBox="0 0 46 46">
@@ -433,12 +437,12 @@ header a { letter-spacing: 0; text-transform: none }
 <section class="dark execution">
   <header>Execution model <a href="full_presentation.html#9" target="_blank" rel="noopener">Workflow JSON ↗</a></header>
   <h2>The pricing automation</h2>
-  <p>Interactions start or resume a run. Only one step can be pending at a time.</p>
+  <p>Each matching interaction starts or resumes a run. Actions execute one at a time.</p>
   <ol class="timeline">
     <li><span class="speech">Can I get pricing?</span><span><strong>Comment interaction</strong> Match “pricing” on any post by @mia.</span></li>
     <li class="sent"><span class="speech">Sent you a DM!</span><span><strong>Public reply</strong> Only one worker can claim the pending step with the expected attempt count.</span></li>
     <li class="sent"><span class="speech">What’s your email?</span><span><strong>Direct message</strong> After Instagram confirms the question, the worker saves the waiting step and deadline, then exits.</span></li>
-    <li class="pause"><span class="speech">hello</span><span><strong>Waiting</strong> The DM contains no email. The step and deadline stay the same.</span></li>
+    <li class="pause"><span class="speech">@leo</span><span><strong>Waiting</strong> A handle doesn’t count as an email. The step and deadline stay the same.</span></li>
     <li><span class="speech">leo@example.org</span><span><strong>DM interaction</strong> A valid email from @leo resumes the saved run.</span></li>
     <li class="sent"><span class="speech">example.org/pricing</span><span><strong>Final DM</strong> Instagram confirms the send and the run ends.</span></li>
   </ol>
@@ -545,6 +549,11 @@ function go(index) {
 
 function placeConsoleLink(slide) {
   consoleLink.textContent = slide.dataset.consoleLabel ?? 'Console'
+  const choice = slide.querySelector('.cover-choice')
+  if (choice) {
+    choice.append(consoleLink)
+    return
+  }
   slide.querySelector('nav button:last-child').before(consoleLink)
 }
 

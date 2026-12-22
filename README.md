@@ -156,7 +156,7 @@ background processing offline.
 
 Open the [local console](http://127.0.0.1:3000) or [hosted console](https://blotato.lgabriellp.com/).
 The first visit opens the [seven-slide presentation](https://blotato.lgabriellp.com/presentation).
-Select **Skip to console** on the first slide or use the button between the arrows on any slide.
+Select **Skip to console** below the introduction or use the button between the arrows on later slides.
 The sidebar links to **Presentation** and **Design system**.
 
 Slide 7 links to the full presentation and the [live design system](https://blotato.lgabriellp.com/design-system).
