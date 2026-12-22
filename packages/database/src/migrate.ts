@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises'
+import { conversationGuards, upgradeConversations } from './conversation-schema.ts'
 import { sandboxAccount, sandboxTenant } from './sandbox.ts'
-import { conversationGuard, durableQueues, historyChecks, normalizeData, schema, singleConversation } from './schema.ts'
+import { durableQueues, executionGuard, historyChecks, normalizeData, schema, singleConversation } from './schema.ts'
+
+type Column = { table_name: string; column_name: string }
 
 type MigrationSession = {
   query<T extends Record<string, unknown>>(sql: string): Promise<{ rows: T[] }>
@@ -53,31 +56,22 @@ export async function migratePostgres(query: MigrationSession['query'], runtimeR
 export async function migrate(session: MigrationSession) {
   await session.exec('set local search_path = public')
   await session.exec('select pg_advisory_xact_lock(45261988)')
-  const { rows } = await session.query<{
-    column_name: string
-    table_name: string
-  }>(`select column_name, table_name from information_schema.columns
+  const { rows } = await session.query<Column>(`select column_name, table_name from information_schema.columns
         where table_schema='public' and (table_name, column_name) in (
-          ('tenants','test'), ('automations','archived_at'), ('automations','draft_config'), ('conversations','external_id'),
-          ('interactions','external_id'), ('interactions','denied_reason'), ('actions','history_checked_at'), ('conversations','reply_days'),
-          ('conversations','last_comment_id')
+          ('tenants','test'), ('automations','archived_at'), ('automations','draft_config'), ('executions','external_id'),
+          ('interactions','external_id'), ('interactions','denied_reason'), ('actions','history_checked_at'), ('executions','reply_days'),
+          ('executions','last_comment_id'), ('conversations','id'), ('conversations','external_id')
         )`)
-  const existing = new Set(rows.map((row) => row.table_name))
-  for (const table of ['conversations', 'interactions']) {
+  const installed = rows.some((row) => row.table_name === 'conversations')
+  for (const table of ['executions', 'conversations', 'interactions']) {
     if (rows.some((r) => r.table_name === table && r.column_name === 'external_id')) {
       await session.exec(`alter table ${table} rename column external_id to event_id`)
     }
   }
-  if (!existing.has('automations')) await session.exec(schema)
-  const normalized = rows.some((row) => row.column_name === 'draft_config')
-  if (!normalized) await session.exec(normalizeData)
-  if (!rows.some((r) => r.column_name === 'last_comment_id'))
-    await session.exec('alter table conversations add column last_comment_id text')
-  const needsQueues = !rows.some((r) => r.column_name === 'reply_days')
-  if (needsQueues)
-    await session.exec(
-      'alter table conversations add column reply_days integer not null default 7 check (reply_days between 1 and 365);',
-    )
+  if (!installed) {
+    await migrateBeforeConversations(session, rows)
+    await session.exec(upgradeConversations)
+  }
   await session.exec(`
     create table if not exists sandbox_sessions (
       id uuid primary key, tenant_id uuid not null, automation_id uuid not null, revision integer not null,
@@ -91,22 +85,7 @@ export async function migrate(session: MigrationSession) {
       check ((tenant_id='${sandboxTenant}') = (sandbox_session_id is not null)
         and (sandbox_session_id is null or sandbox_session_id=automation_id));
   `)
-  if (!normalized || rows.some((r) => r.column_name === 'external_id') || needsQueues)
-    await session.exec(conversationGuard)
-  if (!rows.some((r) => r.column_name === 'denied_reason')) await session.exec(singleConversation)
-  if (!existing.has('actions')) await session.exec(historyChecks)
-  if (needsQueues) {
-    const installed = await session.query<{ ready: boolean }>(
-      "select to_regprocedure('pgmq.create(text)') is not null as ready",
-    )
-    if (!installed.rows[0].ready) {
-      await session.exec(await readFile(new URL('../vendor/pgmq/pgmq.sql', import.meta.url), 'utf8'))
-      await session.exec('set local search_path=public')
-    }
-    await session.exec(durableQueues)
-  }
-  if (!rows.some((r) => r.column_name === 'test'))
-    await session.exec('alter table tenants add column test boolean not null default false')
+  if (!installed || rows.some((row) => row.column_name === 'external_id')) await session.exec(conversationGuards)
   await session.exec(`
     insert into tenants (tenant_id, name, handle, instagram_account_id, test)
     values ('${sandboxTenant}', 'Sandbox', 'internal:sandbox', '${sandboxAccount}', true)
@@ -131,4 +110,35 @@ export async function migrate(session: MigrationSession) {
       on i.tenant_id='${sandboxTenant}' and i.event_type=e.type and i.event_id=e.event_id::text
         and i.contact_id=e.session_id::text;
   `)
+}
+
+// Keep the previous release as the baseline for both fresh installs and upgrade tests.
+export async function migrateBeforeConversations(session: MigrationSession, rows: Column[] = []) {
+  const existing = new Set(rows.map((row) => row.table_name))
+  if (!existing.has('automations')) await session.exec(schema)
+  const normalized = rows.some((row) => row.column_name === 'draft_config')
+  if (!normalized) await session.exec(normalizeData)
+  if (!rows.some((r) => r.column_name === 'last_comment_id'))
+    await session.exec('alter table executions add column last_comment_id text')
+  const needsQueues = !rows.some((r) => r.column_name === 'reply_days')
+  if (needsQueues)
+    await session.exec(
+      'alter table executions add column reply_days integer not null default 7 check (reply_days between 1 and 365);',
+    )
+  if (!normalized || rows.some((r) => r.column_name === 'external_id') || needsQueues)
+    await session.exec(executionGuard)
+  if (!rows.some((r) => r.column_name === 'denied_reason')) await session.exec(singleConversation)
+  if (!existing.has('actions')) await session.exec(historyChecks)
+  if (needsQueues) {
+    const installed = await session.query<{ ready: boolean }>(
+      "select to_regprocedure('pgmq.create(text)') is not null as ready",
+    )
+    if (!installed.rows[0].ready) {
+      await session.exec(await readFile(new URL('../vendor/pgmq/pgmq.sql', import.meta.url), 'utf8'))
+      await session.exec('set local search_path=public')
+    }
+    await session.exec(durableQueues)
+  }
+  if (!rows.some((r) => r.column_name === 'test'))
+    await session.exec('alter table tenants add column test boolean not null default false')
 }

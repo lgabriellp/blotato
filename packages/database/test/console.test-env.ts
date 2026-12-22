@@ -623,7 +623,7 @@ async function upgradeLegacyWaits({ event, message, prompt }: Events & { prompt:
       create table automations (tenant_id uuid references tenants on delete cascade, id uuid, config jsonb,
         enabled boolean, approved boolean, archived boolean, previous jsonb, enabled_at timestamptz,
         primary key (tenant_id,id));
-      create table conversations (tenant_id uuid references tenants, id uuid, automation_id uuid,
+      create table executions (tenant_id uuid references tenants, id uuid, automation_id uuid,
         account_id text, sender_id text, event_type text, external_id text, steps jsonb, cursor integer,
         primary key (tenant_id,id), unique(tenant_id,automation_id,account_id,event_type,external_id));
     `)
@@ -641,7 +641,7 @@ async function upgradeLegacyWaits({ event, message, prompt }: Events & { prompt:
       ],
     )
     await old.query(
-      `insert into conversations
+      `insert into executions
       select $1,gen_random_uuid(),$2,$4,sender,'comment.received',ext,$3,position
       from (values ($5::text,$6::text,3),($7::text,'one',3),($7::text,'two',3),('jay','send',1),('jay','extra',1)) x(sender,ext,position)`,
       [
@@ -721,12 +721,12 @@ async function repairAccount({ message }: Events) {
     [tenant_id, message.accountId, message.eventId],
   )
   await old.query(
-    `insert into conversations(tenant_id,id,automation_id,account_id,sender_id,event_type,event_id,steps,cursor,status)
+    `insert into executions(tenant_id,id,automation_id,account_id,sender_id,event_type,event_id,steps,cursor,status)
     values ($1,$2,$2,$4,$5,'message.received',$6,$3,1,'running')`,
     [tenant_id, id, JSON.stringify([incoming, dm]), message.accountId, message.contactId, message.eventId],
   )
   await old.query(
-    `insert into actions(tenant_id,conversation_id,step_index,state,attempts,last_attempt_at,retried_at)
+    `insert into actions(tenant_id,execution_id,step_index,state,attempts,last_attempt_at,retried_at)
     values ($1,$2,1,'pending',2,$3,$3)`,
     [tenant_id, id, activation],
   )
