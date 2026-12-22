@@ -515,13 +515,13 @@ Any new database view needs an explicit design decision.
 
 Follow **expand–contract** for schema, stored data and queue formats.
 
-1. **Expand** with additive changes. Backfill existing data and keep writes
-   compatible with both versions while Workers overlap.
-2. **Switch** readers and writers. Test both versions against the expanded
-   schema and preserve pending work, retry timing and delivery receipts.
-3. **Contract** in a later release with a new migration. Remove the old format
-   only after old Workers have retired, old messages have been handled and
-   the rollback window has closed.
+1. **Expand** before deployment. Add the columns or tables the new Workers
+   need and backfill existing data as needed. Test both versions against
+   the expanded schema. As readers and writers switch over, preserve pending
+   work, retry timing and delivery receipts.
+2. **Contract** in a later migration. Drop unused columns, tables, constraints
+   or message fields once the new Workers are live, older versions have
+   retired, old messages have been handled and the rollback window has closed.
 
 Run `pnpm --dir packages/database test:upgrade origin/main` with the latest
 target revision available locally. For a stacked PR, substitute its base branch.
