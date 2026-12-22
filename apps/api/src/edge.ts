@@ -5,7 +5,6 @@ import { api } from './http.ts'
 type Bindings = Env &
   Settings & {
     CONSOLE_HOST?: string
-    CONSOLE_ALIAS?: string
     CONSOLE_DB?: Env['DB']
     CONSOLE_DATABASE_URL?: string
     JOBS: { fetch: (url: string, init: RequestInit) => Promise<Response> }
@@ -17,7 +16,7 @@ export default {
       settings: env,
       withDatabase: (run) => withDatabase(env, run),
       withConsole: (run) => withDatabase({ DB: env.CONSOLE_DB, DATABASE_URL: env.CONSOLE_DATABASE_URL }, run),
-      consoleAllowed: host === env.CONSOLE_HOST || host === env.CONSOLE_ALIAS,
+      consoleAllowed: host === env.CONSOLE_HOST,
       drain: (id) => env.JOBS.fetch(`https://internal/test-tenants/${id}/drain`, { method: 'POST' }),
       wake() {
         ctx.waitUntil(

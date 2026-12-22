@@ -28,9 +28,8 @@ export class TestEnv {
     this.settings.DB = this.connection.DB
     this.settings.CONSOLE_DB = this.connection.DB
   }
-  setupHost({ host, alias }: { host: string; alias?: string }) {
+  setupHost({ host }: { host: string }) {
     this.settings.CONSOLE_HOST = host
-    this.settings.CONSOLE_ALIAS = alias
   }
   async setupTestProfile({ tenantId, accountId }: { tenantId: string; accountId: string }) {
     await seedProfile(this.connection.db, tenantId, accountId, true)
