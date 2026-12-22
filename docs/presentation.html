@@ -186,8 +186,8 @@ pre b { font-weight: 500; color: var(--lime) }
 pre i { font-style: normal; color: var(--honey) }
 .trace td:nth-child(2) { width: 17%; font-family: var(--mono); font-size: .94em }
 .trace tbody th { width: 30% }
-.feedback { gap: 1.8cqw }
-.feedback .lead { max-width: none }
+.feedback, .demo { gap: 1.8cqw }
+:is(.feedback,.demo) .lead { max-width: none }
 .rules tbody th { width: 36% }
 .big { font-size: 8.6cqw; line-height: 1; font-weight: 600; letter-spacing: -.07em; margin-bottom: 1.4cqw }
 .story { max-width: 77cqw; font-size: 2.65cqw; line-height: 1.3; letter-spacing: -.036em }
@@ -553,20 +553,21 @@ pre i { font-style: normal; color: var(--honey) }
   </dl>
 </section>
 
-<section class="green">
+<section class="green demo">
   <header>UI architecture <span>Interactive demo</span></header>
   <h2>A live design system</h2>
-  <p class="lead">Try two of the console’s core UI components. Running each React component with sample data lets us test changes in isolation and iterate faster.</p>
+  <p class="lead">We plan to design the UI directly in the monorepo. Designers and developers will refine the same React components that ship in the console, reducing handoffs and rework.</p>
   <div class="split">
     <div>
       <h3><a href="design-system.html#workflow-editor">Workflow editor</a></h3>
-      <p>As @mia, change the keyword from “pricing” to “guide”. Watch the trigger update, then select <strong>Reset</strong> to restore the example.</p>
+      <p>As @mia, change “pricing” to “guide”. Watch the trigger update, then select <strong>Reset</strong>.</p>
     </div>
     <div>
       <h3><a href="design-system.html#conversation-simulator">Conversation simulator</a></h3>
-      <p>As @leo, comment “pricing” and open your DMs. Reply with your handle first, then your email. See which reply unlocks the guide.</p>
+      <p>As @leo, comment “pricing”. Reply to the DM with your handle, then your email.</p>
     </div>
   </div>
+  <p class="note">Try both core UI components with sample data to test changes in isolation and iterate faster.</p>
   <a class="catalog-link" href="/design-system.html">Open design system <span aria-hidden="true">→</span></a>
 </section>
 
