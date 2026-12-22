@@ -1,6 +1,8 @@
 # Blotato
 
-See the [backend engineering assignment](docs/assignment.md).
+[Open the console](https://blotato.lgabriellp.com/) to build and preview an Instagram automation,
+or [read the presentation](https://blotato.lgabriellp.com/presentation) to see how it works.
+
 Start with the [end-to-end pricing story](docs/pricing_guide.md) or browse [all user stories](docs/console.md).
 
 Each feature test starts from its document’s shared **Arrange**. Apply the
