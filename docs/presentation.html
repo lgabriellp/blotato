@@ -68,8 +68,18 @@ nav { display: flex; gap: .5cqw; align-items: center }
   text-decoration: none;
 }
 .console-return:hover, .console-return:focus-visible { background: #374337 }
+.console-return .launch, section .console-return .back { display: none }
+section .console-return .launch { display: inline }
+section .console-return {
+  position: static;
+  transform: none;
+  align-self: center;
+  padding: .65em 1.6em;
+  font-size: max(18px, 2.3cqw);
+  text-transform: none;
+}
 @media screen and (max-width: 380px) {
-  .console-return span { display: none }
+  .console-return .prefix { display: none }
   .console-return { padding-inline: 10px; text-transform: capitalize }
 }
 button {
@@ -290,6 +300,21 @@ pre i { font-style: normal; color: var(--honey) }
   </svg>
 </section>
 
+<section class="dark">
+  <header><span class="brand">Blotato</span>Development approach</header>
+  <h2>Principles</h2>
+  <dl>
+    <dt>AI-first development</dt>
+    <dd>I define the expected behavior, then use Codex to explore designs, draft code and write tests.</dd>
+    <dt>Automated tests and style checks</dt>
+    <dd>Vitest checks behavior. Biome and our GritQL rules flag code smells so the AI agent can fix them before review.</dd>
+    <dt>Required human review</dt>
+    <dd>A person must walk through the automation and check what users see, including what happens when a reply is late or invalid.</dd>
+    <dt>Focus on UX</dt>
+    <dd>Mia can preview the conversation from Leo’s perspective and refine each reply before enabling the automation.</dd>
+  </dl>
+</section>
+
 <section class="overview">
   <header>01 / System architecture</header>
   <div class="overview-heading">
@@ -322,7 +347,7 @@ pre i { font-style: normal; color: var(--honey) }
 
 <section>
   <header>01 / System architecture</header>
-  <h2>How the components work together</h2>
+  <h2>Components</h2>
   <dl class="components">
     <dt>Next.js console</dt>
     <dd>Blotato user @mia builds, tests and enables her pricing automation.</dd>
@@ -661,10 +686,14 @@ pre i { font-style: normal; color: var(--honey) }
   </div>
 </section>
 </main>
-<a class="console-return" href="/#console" aria-label="Back to console">← <span>Back to </span>console</a>
+<a class="console-return" href="/#console">
+  <span class="back"><span aria-hidden="true">← </span><span class="prefix">Back to </span>console</span>
+  <span class="launch">Try it in the console <span aria-hidden="true">→</span></span>
+</a>
 <script>
+const consoleLink = document.querySelector('.console-return')
 if (location.protocol === 'file:') {
-  document.querySelector('.console-return').href = 'https://blotato.lgabriellp.com/#console'
+  consoleLink.href = 'https://blotato.lgabriellp.com/#console'
   document.querySelector('.catalog-link').href = 'design-system.html'
 }
 const slides = [...document.querySelectorAll('section')]
@@ -697,6 +726,9 @@ function show() {
   current = 0
   if (slides[index]) current = index
   slides.forEach((slide, i) => { slide.hidden = i !== current })
+  const lastSlide = slides.at(-1)
+  if (slides[current] === lastSlide) lastSlide.querySelector('footer').before(consoleLink)
+  if (lastSlide.hidden && lastSlide.contains(consoleLink)) document.body.append(consoleLink)
   const heading = slides[current].querySelector('h1,h2')
   document.title = `${current + 1} / ${slides.length} · ${heading.innerText.replaceAll('\n', ' ')}`
   heading.tabIndex = -1
