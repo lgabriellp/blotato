@@ -50,28 +50,22 @@ header, footer {
   letter-spacing: .04em;
 }
 header { top: 3.4cqw; color: var(--accent); text-transform: uppercase }
-footer { bottom: 2.2cqw }
+footer { bottom: max(1.5cqw, env(safe-area-inset-bottom)); justify-content: center }
+footer > span { position: absolute; left: 0 }
 nav { display: flex; gap: .5cqw; align-items: center }
 .console-return {
-  position: fixed;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 11px 18px;
+  padding: .55em 1.3em;
   background: var(--ink);
   color: white;
   border: 1px solid #ffffff70;
   border-radius: 10px;
   box-shadow: 0 2px 12px #17252033;
-  font: 600 14px/1.5 Arial, sans-serif;
-  white-space: nowrap;
+  font: 600 max(14px, 1.25cqw)/1.3 Arial, sans-serif;
+  letter-spacing: normal;
   text-decoration: none;
 }
 .console-return:hover, .console-return:focus-visible { background: #374337 }
-@media screen and (max-width: 380px) {
-  .console-return span { display: none }
-  .console-return { padding-inline: 10px; text-transform: capitalize }
-}
+section:last-child .console-return { font-size: max(18px, 2cqw) }
 button {
   border: 0;
   background: transparent;
@@ -192,8 +186,8 @@ pre b { font-weight: 500; color: var(--lime) }
 pre i { font-style: normal; color: var(--honey) }
 .trace td:nth-child(2) { width: 17%; font-family: var(--mono); font-size: .94em }
 .trace tbody th { width: 30% }
-.feedback { gap: 1.8cqw }
-.feedback .lead { max-width: none }
+.feedback, .demo { gap: 1.8cqw }
+:is(.feedback,.demo) .lead { max-width: none }
 .rules tbody th { width: 36% }
 .big { font-size: 8.6cqw; line-height: 1; font-weight: 600; letter-spacing: -.07em; margin-bottom: 1.4cqw }
 .story { max-width: 77cqw; font-size: 2.65cqw; line-height: 1.3; letter-spacing: -.036em }
@@ -202,9 +196,9 @@ pre i { font-style: normal; color: var(--honey) }
   body { display: grid; min-height: 100dvh; align-items: center }
 }
 @media (aspect-ratio > 1/1), print {
-  .components :is(dt,dd) { padding-block: .7cqw }
+  :is(.components,.scope) :is(dt,dd) { padding-block: .7cqw }
   .components dt { min-width: max-content }
-  .components { grid-template-columns: 29% 1fr }
+  .components, .scope { grid-template-columns: 29% 1fr }
 }
 @media screen and (max-aspect-ratio: 1/1) {
   body { display: block }
@@ -212,7 +206,8 @@ pre i { font-style: normal; color: var(--honey) }
   section, .sand { min-height: 100dvh; padding-block: 19cqw 22cqw; font-size: 4.35cqw; gap: 6cqw }
   header, footer { font-size: 3cqw }
   header { top: 7cqw }
-  footer { bottom: 4cqw }
+  footer { bottom: max(4cqw, env(safe-area-inset-bottom)) }
+  .console-return { padding-inline: 3cqw; min-height: 44px; display: grid; place-items: center }
   button { min-height: 44px; min-width: 44px; font-size: 7cqw }
   h1 { font-size: 12cqw }
   h2 { font-size: 8.6cqw }
@@ -290,6 +285,21 @@ pre i { font-style: normal; color: var(--honey) }
   </svg>
 </section>
 
+<section class="dark">
+  <header><span class="brand">Blotato</span>Development approach</header>
+  <h2>Principles</h2>
+  <dl>
+    <dt>AI-first development</dt>
+    <dd>I define the expected behavior, then use Codex to explore designs, draft code and write tests.</dd>
+    <dt>Automated tests and style checks</dt>
+    <dd>Vitest checks behavior. Biome and our GritQL rules flag code smells so the AI agent can fix them before review.</dd>
+    <dt>Required human review</dt>
+    <dd>A person must walk through the automation and check what users see, including what happens when a reply is late or invalid.</dd>
+    <dt>Focus on UX</dt>
+    <dd>Mia can preview the conversation from Leo’s perspective and refine each reply before enabling the automation.</dd>
+  </dl>
+</section>
+
 <section class="overview">
   <header>01 / System architecture</header>
   <div class="overview-heading">
@@ -322,7 +332,7 @@ pre i { font-style: normal; color: var(--honey) }
 
 <section>
   <header>01 / System architecture</header>
-  <h2>How the components work together</h2>
+  <h2>Components</h2>
   <dl class="components">
     <dt>Next.js console</dt>
     <dd>Blotato user @mia builds, tests and enables her pricing automation.</dd>
@@ -529,7 +539,7 @@ pre i { font-style: normal; color: var(--honey) }
 <section>
   <header>Project scope</header>
   <h2>Out of scope</h2>
-  <dl>
+  <dl class="scope">
     <dt>Console authentication</dt>
     <dd>The demo has no sign-in or user roles. Anyone with access can edit automations.</dd>
     <dt>Meta for Developers setup</dt>
@@ -537,24 +547,27 @@ pre i { font-style: normal; color: var(--honey) }
     <dt>Meta Business authentication</dt>
     <dd>An administrator verifies ownership and manually links each tenant to its Instagram profile.</dd>
     <dt>End-to-end testing against Meta APIs</dt>
-    <dd>The automation preview tests comments and DMs with simulated delivery receipts. Live delivery through Meta still needs verification.</dd>
+    <dd>The automation preview simulates delivery receipts for comments and DMs. Live delivery still needs verification.</dd>
+    <dt>MCP server</dt>
+    <dd>The project doesn’t include a Model Context Protocol (MCP) server for AI tools to control automations through the API.</dd>
   </dl>
 </section>
 
-<section class="green">
+<section class="green demo">
   <header>UI architecture <span>Interactive demo</span></header>
   <h2>A live design system</h2>
-  <p class="lead">Try two of the console’s core UI components. Running each React component with sample data lets us test changes in isolation and iterate faster.</p>
+  <p class="lead">We plan to design the UI directly in the monorepo. Designers and developers will refine the same React components that ship in the console, reducing handoffs and rework.</p>
   <div class="split">
     <div>
       <h3><a href="design-system.html#workflow-editor">Workflow editor</a></h3>
-      <p>As @mia, change the keyword from “pricing” to “guide”. Watch the trigger update, then select <strong>Reset</strong> to restore the example.</p>
+      <p>As @mia, change “pricing” to “guide”. Watch the trigger update, then select <strong>Reset</strong>.</p>
     </div>
     <div>
       <h3><a href="design-system.html#conversation-simulator">Conversation simulator</a></h3>
-      <p>As @leo, comment “pricing” and open your DMs. Reply with your handle first, then your email. See which reply unlocks the guide.</p>
+      <p>As @leo, comment “pricing”. Reply to the DM with your handle, then your email.</p>
     </div>
   </div>
+  <p class="note">Try both core UI components with sample data to test changes in isolation and iterate faster.</p>
   <a class="catalog-link" href="/design-system.html">Open design system <span aria-hidden="true">→</span></a>
 </section>
 
@@ -661,10 +674,11 @@ pre i { font-style: normal; color: var(--honey) }
   </div>
 </section>
 </main>
-<a class="console-return" href="/#console" aria-label="Back to console">← <span>Back to </span>console</a>
+<a class="console-return" href="/#console" aria-label="Back to console">Console</a>
 <script>
+const consoleLink = document.querySelector('.console-return')
 if (location.protocol === 'file:') {
-  document.querySelector('.console-return').href = 'https://blotato.lgabriellp.com/#console'
+  consoleLink.href = 'https://blotato.lgabriellp.com/#console'
   document.querySelector('.catalog-link').href = 'design-system.html'
 }
 const slides = [...document.querySelectorAll('section')]
@@ -697,6 +711,7 @@ function show() {
   current = 0
   if (slides[index]) current = index
   slides.forEach((slide, i) => { slide.hidden = i !== current })
+  slides[current].querySelector('nav button:last-child').before(consoleLink)
   const heading = slides[current].querySelector('h1,h2')
   document.title = `${current + 1} / ${slides.length} · ${heading.innerText.replaceAll('\n', ' ')}`
   heading.tabIndex = -1
