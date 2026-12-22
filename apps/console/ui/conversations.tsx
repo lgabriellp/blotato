@@ -1,4 +1,4 @@
-import type { Tenant, TestConversation, Trigger } from '@blotato/contracts'
+import type { ConversationEntry, Tenant, TestConversation, Trigger } from '@blotato/contracts'
 import { useEffect, useState } from 'react'
 import { Icon } from './art'
 
@@ -25,25 +25,25 @@ const statuses = {
   cancelled: 'Stopped',
 }
 
-function testStatus(test: TestConversation) {
-  const last = test.events.at(-1)
+function conversationStatus(entry: ConversationEntry) {
+  const last = entry.events.at(-1)
   if (last && ['requested', 'queued', 'deferred'].includes(last.status)) return 'running'
-  return test.status
+  return entry.status
 }
 
-function progress(test: TestConversation) {
-  const last = test.events.at(-1)
-  if (testStatus(test) === 'running') return statuses.running
-  if (!test.conversation_id) return statuses.new
-  if (test.next && last?.status === 'unmatched') return `Still waiting for ${waitingFor(test.next)}`
-  if (test.next) return `Waiting for ${waitingFor(test.next)}`
-  if (test.status === 'completed') return 'Conversation completed'
-  if (test.status === 'expired') return 'Conversation expired'
-  if (test.status === 'failed') return 'Conversation failed'
+function progress(entry: ConversationEntry) {
+  const last = entry.events.at(-1)
+  if (conversationStatus(entry) === 'running') return statuses.running
+  if (!entry.conversation_id) return statuses.new
+  if (entry.next && last?.status === 'unmatched') return `Still waiting for ${waitingFor(entry.next)}`
+  if (entry.next) return `Waiting for ${waitingFor(entry.next)}`
+  if (entry.status === 'completed') return 'Conversation completed'
+  if (entry.status === 'expired') return 'Conversation expired'
+  if (entry.status === 'failed') return 'Conversation failed'
   return 'Conversation stopped'
 }
 
-function description(event: TestConversation['events'][number]) {
+function description(event: ConversationEntry['events'][number]) {
   const { type, status } = event
   if (type === 'comment.received' || type === 'dm.received') {
     const label = { 'comment.received': 'Comment', 'dm.received': 'DM' }[type]
@@ -74,21 +74,25 @@ const date = new Intl.DateTimeFormat('en-US', {
   minute: '2-digit',
   second: '2-digit',
 })
-function title(test: TestConversation) {
-  return `${test.name} · v${test.revision} · @${test.username} · ${date.format(new Date(test.events[0].at))}`
+function title(entry: ConversationEntry) {
+  const parts = [entry.name]
+  if (entry.revision) parts.push(`v${entry.revision}`)
+  if (entry.username) parts.push(`@${entry.username}`)
+  parts.push(date.format(new Date(entry.events[0].at)))
+  return parts.join(' · ')
 }
 
-export function TestTimeline({ test }: { test: TestConversation }) {
+function ConversationTimeline({ events }: { events: ConversationEntry['events'] }) {
   return (
     <div className="test-timeline">
       <ol>
-        {test.events.map((event, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: Repeated test attempts can have the same timestamp.
+        {events.map((event, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: Repeated attempts can have the same timestamp.
           <li key={i} data-status={event.status}>
             <time dateTime={event.at}>{new Date(event.at).toLocaleTimeString()}</time>
             <div>
               {description(event)}
-              <TestReply reply={event.reply} />
+              <Reply reply={event.reply} />
             </div>
           </li>
         ))}
@@ -101,43 +105,49 @@ export function CurrentTest({ test }: { test?: TestConversation }) {
   if (!test)
     return (
       <small className="test-note">
-        Your comments and DMs stay in the sandbox. Test history saves the username and results. Tests don’t count toward
-        conversation limits.
+        Your comments and DMs stay in the sandbox. To see saved tests, open Conversations and select Include test
+        conversations. Tests don’t count toward conversation limits.
       </small>
     )
   return (
     <details className="current-test">
       <summary>See what happened</summary>
-      <TestTimeline test={test} />
+      <ConversationTimeline events={test.events} />
     </details>
   )
 }
 
-export function TestHistory({
+export function Conversations({
   visible,
   tenant,
   examples,
 }: {
   visible: boolean
   tenant?: Tenant
-  examples?: TestConversation[]
+  examples?: ConversationEntry[]
 }) {
   if (!visible || !tenant) return null
   return <History key={tenant.tenant_id} tenant={tenant} examples={examples} />
 }
 
-export function filterTests(tests: TestConversation[], automation: string, status: string, conversation: string) {
-  return tests.filter((test) => {
-    if (automation && test.automation_id !== automation) return false
-    if (status && testStatus(test) !== status) return false
-    if (conversation === 'started') return !!test.conversation_id
-    if (conversation === 'not-started') return !test.conversation_id
+export function filterConversations(
+  entries: ConversationEntry[],
+  automation: string,
+  status: string,
+  conversation: string,
+) {
+  return entries.filter((entry) => {
+    if (automation && entry.automation_id !== automation) return false
+    if (status && conversationStatus(entry) !== status) return false
+    if (conversation === 'started') return !!entry.conversation_id
+    if (conversation === 'not-started') return !entry.conversation_id
     return true
   })
 }
 
-function History({ tenant, examples }: { tenant: Tenant; examples?: TestConversation[] }) {
-  const [tests, setTests] = useState<TestConversation[] | undefined>(examples)
+function History({ tenant, examples }: { tenant: Tenant; examples?: ConversationEntry[] }) {
+  const [entries, setEntries] = useState<ConversationEntry[]>()
+  const [includeTests, setIncludeTests] = useState(false)
   const [failed, setFailed] = useState(false)
   const [selected, setSelected] = useState('')
   const [automation, setAutomation] = useState('')
@@ -149,32 +159,35 @@ function History({ tenant, examples }: { tenant: Tenant; examples?: TestConversa
     if (examples) return
     const controller = new AbortController()
     setFailed(false)
-    fetch(`/api/sandbox?tenant_id=${tenant.tenant_id}`, { cache: 'no-store', signal: controller.signal })
+    const query = new URLSearchParams({ tenant_id: tenant.tenant_id })
+    if (includeTests) query.set('include_tests', 'true')
+    fetch(`/api/conversations?${query}`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error()
         const data = await response.json()
-        if (!controller.signal.aborted) setTests(data)
+        if (!controller.signal.aborted) setEntries(data)
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true)
       })
     return () => controller.abort()
-  }, [tenant.tenant_id, examples, refresh])
+  }, [tenant.tenant_id, examples, refresh, includeTests])
+  const visible = (examples ?? entries)?.filter((entry) => includeTests || !entry.test)
   const automations = new Map<string, string>()
-  for (const test of tests ?? []) {
-    if (!automations.has(test.automation_id)) automations.set(test.automation_id, test.name)
+  for (const entry of visible ?? []) {
+    if (!automations.has(entry.automation_id)) automations.set(entry.automation_id, entry.name)
   }
   const filtered = !!automation || !!status || !!conversation || !!selected
-  const matches = filterTests(tests ?? [], automation, status, conversation)
-  const results = matches.filter((test) => !selected || test.conversation_id === selected)
+  const matches = filterConversations(visible ?? [], automation, status, conversation)
+  const results = matches.filter((entry) => !selected || entry.conversation_id === selected)
   return (
-    <section className="test-history">
+    <section className="conversations">
       <header className="page-heading">
         <div>
-          <h1>Test history</h1>
+          <h1>Conversations</h1>
           <p>
-            Up to 100 recent tests for @{tenant.handle}. Open a timeline to see which messages matched and how the
-            automation replied. Nothing was sent to Instagram.
+            Recent conversations for @{tenant.handle}. Open a conversation to see what triggered it and how the
+            automation replied.
           </p>
         </div>
         <button type="button" className="button" onClick={() => setRefresh(refresh + 1)}>
@@ -210,14 +223,16 @@ function History({ tenant, examples }: { tenant: Tenant; examples?: TestConversa
             }}
           >
             <option value="">All statuses</option>
-            {Object.entries(statuses).map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(statuses)
+              .filter(([id]) => includeTests || id !== 'new')
+              .map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
           </select>
         </label>
-        <label>
+        <label hidden={!includeTests}>
           Conversation started?
           <select
             value={conversation}
@@ -226,24 +241,41 @@ function History({ tenant, examples }: { tenant: Tenant; examples?: TestConversa
               setConversation(e.target.value)
             }}
           >
-            <option value="">All tests</option>
+            <option value="">All</option>
             <option value="started">Yes</option>
             <option value="not-started">No</option>
           </select>
         </label>
+        <label className="include-tests">
+          <input
+            type="checkbox"
+            checked={includeTests}
+            onChange={(e) => {
+              setIncludeTests(e.target.checked)
+              setSelected('')
+              setConversation('')
+              if (status === 'new') setStatus('')
+              if (!e.target.checked && !visible?.some((entry) => !entry.test && entry.automation_id === automation))
+                setAutomation('')
+              setEntries(undefined)
+            }}
+          />
+          Include test conversations
+        </label>
         <ConversationFilter id={selected} label="Back to results" select={() => setSelected('')} />
       </div>
-      <HistoryStatus failed={failed} loading={!tests} />
-      <EmptyHistory count={tests && results.length} filtered={filtered} />
-      {results.map((test) => (
-        <details key={test.session_id} className="panel" open={results.length === 1}>
+      <HistoryStatus failed={failed} loading={!visible} />
+      <EmptyHistory count={visible && results.length} filtered={filtered} includeTests={includeTests} />
+      {results.map((entry) => (
+        <details key={entry.session_id ?? entry.conversation_id} className="panel" open={results.length === 1}>
           <summary>
-            <b>{title(test)}</b>
-            <small>{progress(test)}</small>
+            <TestBadge test={entry.test} />
+            <b>{title(entry)}</b>
+            <small>{progress(entry)}</small>
           </summary>
-          <TestTimeline test={test} />
+          <ConversationTimeline events={entry.events} />
           <ConversationFilter
-            id={!selected && test.conversation_id}
+            id={!selected && entry.conversation_id}
             label="Show only this conversation"
             select={setSelected}
           />
@@ -251,6 +283,11 @@ function History({ tenant, examples }: { tenant: Tenant; examples?: TestConversa
       ))}
     </section>
   )
+}
+
+function TestBadge({ test }: { test: boolean }) {
+  if (!test) return null
+  return <span className="test-badge">Test</span>
 }
 
 function ConversationFilter({
@@ -270,19 +307,20 @@ function ConversationFilter({
   )
 }
 
-function TestReply({ reply }: { reply?: string | null }) {
+function Reply({ reply }: { reply?: string | null }) {
   if (!reply) return null
   return <p>{reply}</p>
 }
 
 function HistoryStatus({ failed, loading }: { failed: boolean; loading: boolean }) {
-  if (failed) return <p role="alert">Couldn’t load test history. Try refreshing.</p>
+  if (failed) return <p role="alert">Couldn’t load conversations. Try refreshing.</p>
   if (loading) return <p role="status">Loading conversations…</p>
   return null
 }
 
-function EmptyHistory({ count, filtered }: { count?: number; filtered: boolean }) {
+function EmptyHistory({ count, filtered, includeTests }: { count?: number; filtered: boolean; includeTests: boolean }) {
   if (count !== 0) return null
-  if (filtered) return <p>No tests match this filter.</p>
-  return <p>Open a saved automation and send a test comment or DM to see the results here.</p>
+  if (filtered) return <p>No conversations match these filters.</p>
+  if (includeTests) return <p>No conversations or tests yet. Preview a saved automation to try it out.</p>
+  return <p>No live conversations yet. Select “Include test conversations” to see your previews.</p>
 }

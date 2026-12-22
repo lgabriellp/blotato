@@ -50,7 +50,7 @@ As an administrator, I want to try a conversation before approving it.
 
 **Arrange** Nora replied “mia@example.org” and received the guide.
 
-**Act** She opens **Test history** and selects that conversation.
+**Act** She opens **Conversations**, checks **Include test conversations** and selects that conversation.
 
 **Assert** One timeline shows the matching comment, public reply, private question, matching email reply and guide. It marks the conversation complete without displaying the email address.
 
@@ -70,7 +70,7 @@ As an administrator, I want to try a conversation before approving it.
 
 **Act** She chooses **Start over**.
 
-**Assert** The composer and thread are empty. The earlier conversation remains in **Test history**.
+**Assert** The composer and thread are empty. The earlier conversation remains in **Conversations** when tests are included.
 
 **Act** She posts “pricing” again.
 

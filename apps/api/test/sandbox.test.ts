@@ -40,6 +40,55 @@ describe('sandbox DM → reply by DM', () => {
     }
   }
 
+  test('the conversations feed hides tests by default and includes only the selected profile’s tests on request', async () => {
+    const env = new TestEnv()
+    await env.setupHttpServer()
+    const session = await env.setupAutomation(directReply())
+    const tenantId = env.getTenantId()
+    await env.sendOpeningDm({ session })
+
+    await env.requestConversations({ tenantId })
+    expect(await env.getResponseBody()).toEqual([])
+    await env.requestConversations({ tenantId, includeTests: true })
+    expect(await env.getResponseBody()).toMatchObject([{ test: true, username: session.username, status: 'completed' }])
+    await env.requestConversations({ tenantId: random.id(), includeTests: true })
+    expect(await env.getResponseBody()).toEqual([])
+  })
+
+  test('including tests keeps the live DM timeline visible without exposing the contact ID', async () => {
+    const env = new TestEnv()
+    const tenantId = random.id()
+    const accountId = random.accountId()
+    const definition = directReply()
+    await env.setupHttpServer({ tenantId, accountId })
+    const session = await env.setupAutomation({ ...definition, tenantId })
+    await env.approve({ input: definition.keyword, replies: [] })
+    await env.enable()
+    await env.processLiveDm({ session, tenantId, accountId })
+
+    await env.requestConversations({ tenantId })
+    expect(await env.getResponseBody()).toMatchObject([
+      {
+        test: false,
+        status: 'completed',
+        events: [
+          { type: 'dm.received', status: 'matched' },
+          { type: 'dm.send', status: 'accepted', reply: 'Hello!' },
+        ],
+      },
+    ])
+    expect(await env.getResponseText()).not.toContain(env.getSessionId())
+
+    await env.sendOpeningDm({ session })
+    await env.requestConversations({ tenantId, includeTests: true })
+    expect(await env.getResponseBody()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ test: false, status: 'completed' }),
+        expect.objectContaining({ test: true, username: session.username }),
+      ]),
+    )
+  })
+
   test('ROB-30 restarting completed simulations keeps each session and its actions independent', async () => {
     const env = new TestEnv()
     const session = await env.setupAutomation(directReply())
@@ -305,6 +354,34 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     }
   }
 
+  test('a missed live DM stays on the timeline without exposing its text', async () => {
+    const env = new TestEnv()
+    const profile = { tenantId: random.id(), accountId: random.accountId() }
+    const definition = emailAutomation()
+    const missed = random.invalidEmail()
+    await env.setupHttpServer(profile)
+    const session = await env.setupAutomation({ ...definition, tenantId: profile.tenantId })
+    await env.approve({ input: definition.keyword, replies: [random.email()] })
+    await env.enable()
+    await env.processLiveDm({ ...profile, session })
+    await env.processLiveDm({ ...profile, session, text: missed })
+
+    await env.requestConversations({ tenantId: profile.tenantId })
+
+    expect(await env.getResponseBody()).toMatchObject([
+      {
+        status: 'waiting',
+        next: { containsEmail: true },
+        events: [
+          { status: 'matched' },
+          { status: 'accepted' },
+          { status: 'unmatched', step: stepNames.waitForEmailDm },
+        ],
+      },
+    ])
+    expect(await env.getResponseText()).not.toContain(missed)
+  })
+
   describe('Starting and continuing a session', () => {
     test('ROB-41 a timely DM matching both rules completes the original conversation once', async () => {
       const env = new TestEnv()
@@ -456,7 +533,6 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
       const accountId = random.id()
       const tenantId = random.id()
       await env.setupLiveAutomation({
-        session,
         accountId,
         tenantId,
         approval: { input: session.keyword, replies: [random.email()] },

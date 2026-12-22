@@ -28,6 +28,7 @@ export async function migratePostgres(query: MigrationSession['query'], runtimeR
       grant select, insert, update on automations to console;
       -- Disabling an automation cancels conversations and pending actions through triggers.
       grant select, update (status, expires_at) on conversations to console;
+      grant select (tenant_id, conversation_id, created_at, event_type, step_index, outcome) on interactions to console;
       grant select, update (status) on actions to console;
 
       grant select, insert on sandbox_sessions, sandbox_events to console;

@@ -4,6 +4,7 @@ import {
   type Automation,
   type Change,
   type ConsoleData,
+  type ConversationEntry,
   type Tenant,
   type TestConversation,
   validate,
@@ -11,11 +12,11 @@ import {
 } from '@blotato/contracts'
 import { useRef, useState } from 'react'
 import { Icon, Logo, stepSummary, WorkflowPreview } from './art'
+import { Conversations } from './conversations'
 import { Editor } from './editor'
 import { Avatar, ConflictNotice, Modal, PreviousVersion, ProfileForm, previousConfig, Toggle } from './forms'
-import { TestHistory } from './test-history'
 
-type Page = 'Automations' | 'Editor' | 'Profiles' | 'History'
+type Page = 'Automations' | 'Editor' | 'Profiles' | 'Conversations'
 type Navigate = (page: Page, item?: Automation, edit?: boolean) => void
 type OpenDialog = (dialog?: Dialog) => void
 type Dialog =
@@ -97,9 +98,9 @@ function Workspace({ initial, preview }: { initial: ConsoleData; preview?: Previ
   const shell = useRef<HTMLDivElement>(null)
   const Content = contentTag(preview)
   const [data, setData] = useState(initial)
-  const [examples, setExamples] = useState<TestConversation[]>([])
+  const [examples, setExamples] = useState<ConversationEntry[]>([])
   function recordExample(test: TestConversation) {
-    setExamples((previous) => [test, ...previous.filter((t) => t.session_id !== test.session_id)])
+    setExamples((previous) => [{ ...test, test: true }, ...previous.filter((t) => t.session_id !== test.session_id)])
   }
   const [active, setActive] = useState(initial.tenants[0]?.tenant_id)
   const tenant = data.tenants.find((t) => t.tenant_id === active) ?? data.tenants[0]
@@ -184,7 +185,7 @@ function Workspace({ initial, preview }: { initial: ConsoleData; preview?: Previ
           <BackToAutomations page={page} back={back} />
           <SaveAlert error={error} hidden={!!dialog} />
           <ProfilesPage page={page} data={data} switchProfile={switchProfile} open={open} newProfile={newProfile} />
-          <TestHistory visible={page === 'History'} tenant={tenant} examples={preview && examples} />
+          <Conversations visible={page === 'Conversations'} tenant={tenant} examples={preview && examples} />
           <Editor
             example={preview && recordExample}
             visible={page === 'Editor'}
@@ -500,11 +501,11 @@ function Sidebar({
         <button
           type="button"
           disabled={!tenant}
-          aria-current={currentPage(page === 'History')}
-          onClick={() => go('History')}
+          aria-current={currentPage(page === 'Conversations')}
+          onClick={() => go('Conversations')}
         >
           <Icon name="list" />
-          Test history
+          Conversations
         </button>
         <button type="button" aria-current={currentPage(page === 'Profiles')} onClick={() => go('Profiles')}>
           <Icon name="profiles" />

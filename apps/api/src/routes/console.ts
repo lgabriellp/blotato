@@ -1,8 +1,20 @@
+import { conversationsQuery } from '@blotato/contracts'
 import { commit, readConsole } from '@blotato/database'
+import { conversationHistory } from '@blotato/database/conversations'
 import { Hono } from 'hono'
 import type { ApiEnv } from '../http.ts'
-import { consoleOnly, readWrite } from '../middleware.ts'
+import { allowMethods, consoleOnly, readWrite } from '../middleware.ts'
 import { readJson } from '../request.ts'
+
+export const conversationRoutes = new Hono<ApiEnv>()
+conversationRoutes.use('/', consoleOnly, allowMethods('GET'))
+conversationRoutes.get('/', async (c) => {
+  const query = conversationsQuery.safeParse(c.req.query())
+  if (!query.success) return c.body(null, 400)
+  const { tenant_id, include_tests } = query.data
+  const items = await c.env.withConsole((db) => conversationHistory(db, tenant_id, include_tests === 'true'))
+  return c.json(items, 200, { 'Cache-Control': 'no-store' })
+})
 
 export const consoleRoutes = new Hono<ApiEnv>()
 consoleRoutes.use('/', consoleOnly, readWrite)

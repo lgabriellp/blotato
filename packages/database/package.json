@@ -9,6 +9,7 @@
     ".": "./src/database.ts",
     "./admin": "./src/admin.ts",
     "./connection": "./src/connection.ts",
+    "./conversations": "./src/conversations.ts",
     "./fixtures": "./src/fixtures.ts",
     "./graph-fixture": "./src/graph-fixture.ts",
     "./legacy": "./src/legacy.ts",

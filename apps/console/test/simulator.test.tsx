@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { defineSteps, dm, incoming, link, reply, trigger, wait } from '@blotato/testing/pricing'
 import { random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
@@ -86,7 +87,31 @@ describe('DM → comment → email DM → public reply', () => {
   })
 })
 
-test('a missed first comment appears in test history without starting a conversation', () => {
+test('Conversations opens with live conversations and can show and hide labeled tests', () => {
+  const env = new TestEnv()
+  const username = random.username()
+  const events = [
+    { at, step: commentFlow.stepNames.receiveComment, type: trigger.type, status: 'matched', rule: trigger },
+  ]
+  env.setupHistory({ test: false, status: 'completed', next: null, events })
+  env.setupHistory({ username, status: 'waiting', next: wait, events })
+
+  env.showHistory()
+  expect(env.getConversationTitles()).toEqual([expect.stringContaining('Conversation completed')])
+  expect(env.getHtml()).not.toContain(username)
+
+  env.toggleTestConversations()
+  expect(env.getConversationTitles()).toEqual([
+    expect.stringContaining('Conversation completed'),
+    expect.stringContaining(`@${username}`),
+  ])
+  expect(env.getHtml()).toContain('>Test</span>')
+
+  env.toggleTestConversations()
+  expect(env.getConversationTitles()).toHaveLength(1)
+})
+
+test('a missed first comment appears when tests are included without starting a conversation', () => {
   const env = new TestEnv()
   const username = random.username()
   env.setupHistory({
@@ -100,6 +125,7 @@ test('a missed first comment appears in test history without starting a conversa
   })
 
   env.showHistory()
+  env.toggleTestConversations()
 
   expect(env.getHtml()).toContain('<small>No conversation started</small>')
   expect(env.getOptions()).not.toContain(username)
@@ -113,6 +139,7 @@ test('history can show only tests that started a conversation or only those that
   env.setupHistory({ status: 'running', next: null, events: [{ ...comment, status: 'matched' }] })
 
   env.showHistory()
+  env.toggleTestConversations()
 
   expect(env.getHtml()).toContain('Conversation started?')
   expect(env.getMatches({ conversation: 'not-started' })).toEqual([env.getSession()])
@@ -133,13 +160,14 @@ test('a late DM leaves an expired conversation out of the waiting list', () => {
   })
 
   env.showHistory()
+  env.toggleTestConversations()
 
   expect(env.getHtml()).toContain('Conversation expired')
   expect(env.getMatches({ status: 'expired' })).toEqual([env.getSession()])
   expect(env.getMatches({ status: 'waiting' })).toEqual([])
 })
 
-test('test history explains which rules matched, the automatic reply, and what to try next', () => {
+test('the timeline explains which rules matched, the automatic reply, and what to try next', () => {
   const env = new TestEnv()
   const username = random.username()
   env.setupHistory({
@@ -154,6 +182,7 @@ test('test history explains which rules matched, the automatic reply, and what t
   })
 
   env.showHistory()
+  env.toggleTestConversations()
 
   expect(env.getHtml()).toContain('All automations')
   expect(env.getHtml()).toContain('All statuses')
@@ -175,6 +204,7 @@ test('history filters use the automation identity and distinguish processing, wa
   env.setupOtherSessions()
 
   env.showHistory()
+  env.toggleTestConversations()
 
   expect(env.getHtml()).toContain('<small>Processing</small>')
   expect(env.getMatches({ status: 'waiting', selected: true })).toEqual([env.getSession()])
