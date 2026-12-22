@@ -1,9 +1,6 @@
-import { spawnSync } from 'node:child_process'
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { globSync, readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-
-const cwd = resolve(import.meta.dirname, '../../..')
+import { cwd, TestEnv } from './boundary.test-env.ts'
 
 const networkCalls = [
   "fetch('https://example.com')",
@@ -526,47 +523,40 @@ test('aliases stay local while original names and shared models remain exportabl
   expect(env.getErrorLines({ workspace: 'apps/api' })).toEqual([1, 2, 3, 4, 5, 7, 8, 15, 17, 18, 22, 24, 25, 26])
 })
 
-class TestEnv {
-  private readonly errors = new Map<string, number[]>()
-  private forbiddenImports: string[] = []
-  checkManifest({ file }: { file: string }) {
-    const { dependencies, devDependencies, peerDependencies, optionalDependencies } = JSON.parse(
-      readFileSync(join(cwd, file), 'utf8'),
-    )
-    // The infrastructure package runs both CLIs during deployment.
-    if (file === 'packages/infra/package.json') {
-      delete devDependencies?.cf
-      delete devDependencies?.wrangler
-    }
-    const names = Object.keys({ ...dependencies, ...devDependencies, ...peerDependencies, ...optionalDependencies })
-    const imports = names.map((name) => `import ${JSON.stringify(name)}`)
-    this.forbiddenImports = lint(dirname(file), imports).map((line) => names[line - 1])
-  }
-  getForbiddenImports() {
-    return this.forbiddenImports
-  }
-  lint({ workspace, lines, filename }: { workspace: string; lines: string[]; filename?: string }) {
-    this.errors.set(workspace, lint(workspace, lines, filename))
-  }
-  getErrorLines({ workspace }: { workspace: string }) {
-    return this.errors.get(workspace)
-  }
-}
+test('test callbacks create their own environment and use named DM or comment actions and shared generators', () => {
+  const env = new TestEnv()
+  const workspace = 'packages/qa'
+  env.lint({
+    workspace,
+    filename: 'probe.test.ts',
+    lines: [
+      "test('valid', () => { const env = new TestEnv(); env.sendDm(); expect(env.getStatus()).toBe(200) })",
+      "it('inline', () => run())",
+      "test.concurrent('missing', async () => { await run() })",
+      "test.each(rows)('late', () => { initialize(); const env = new TestEnv(); env.sendDm() })",
+      'env.sendReply()',
+      'crypto.randomUUID()',
+      'Math.random()',
+      'random.eventId()',
+    ],
+  })
+  expect(env.getErrorLines({ workspace })).toEqual([2, 3, 4, 5, 6, 7])
+})
 
-function lint(workspace: string, lines: string[], filename = 'probe.ts') {
-  const dir = mkdtempSync(join(cwd, workspace, 'boundary-'))
-  try {
-    const file = join(dir, filename)
-    writeFileSync(file, lines.join('\n'))
-    const result = spawnSync('node_modules/.bin/biome', ['lint', file, '--reporter=json'], { cwd, encoding: 'utf8' })
-    const { diagnostics } = JSON.parse(result.stdout)
-    const errors = []
-    for (const diagnostic of diagnostics) {
-      if (diagnostic.severity === 'error') errors.push(diagnostic.location.start.line)
-    }
-    if (result.status !== Number(errors.length > 0)) throw new Error(result.stderr || result.stdout)
-    return errors.sort((a, b) => a - b)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-}
+test('environment files reject assertions, vague names and direct randomness', () => {
+  const env = new TestEnv()
+  const workspace = 'packages/qa'
+  env.lint({
+    workspace,
+    filename: 'probe.test-env.tsx',
+    lines: [
+      'export class TestEnv {',
+      'sendComment() { return random.eventId() }',
+      'sendReply() { return 1 }',
+      'getStatus = () => expect(value)',
+      'sendDm() { return crypto.randomUUID() }',
+      '}',
+    ],
+  })
+  expect(env.getErrorLines({ workspace })).toEqual([3, 4, 5])
+})

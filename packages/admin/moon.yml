@@ -1,6 +1,8 @@
 dependsOn:
   - contracts
   - database
+  - id: testing
+    scope: development
 
 tasks:
   test:
@@ -10,6 +12,7 @@ tasks:
       - 'test/**/*'
       - 'package.json'
       - '/pnpm-lock.yaml'
+      - '/packages/testing/src/**/*'
       - '/packages/contracts/src/**/*'
       - '/packages/database/src/**/*'
       - '/packages/database/vendor/**/*'

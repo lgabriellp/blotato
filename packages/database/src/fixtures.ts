@@ -93,6 +93,17 @@ export function expireConversations(db: Database, tenant_id: string) {
     .execute()
 }
 
+// Moves a waiting conversation into a state the worker would reach: running its next action, or failed.
+export function setConversationStatus(db: Database, tenant_id: string, status: 'running' | 'failed') {
+  const query = db.updateTable('conversations').where('tenant_id', '=', tenant_id).where('status', '=', 'waiting')
+  function transition() {
+    if (status === 'running')
+      return query.set((eb) => ({ status, expires_at: null, step_index: eb('step_index', '+', 1) }))
+    return query.set({ status, expires_at: null, finished_at: new Date() })
+  }
+  return transition().execute()
+}
+
 export async function makeVisible(db: Database, tenant_id: string, queue: 'inbox' | 'outbox') {
   const table = sql.table(`pgmq.q_${queue}`)
   const { rows } =

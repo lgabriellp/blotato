@@ -1,63 +1,42 @@
+import { random } from '@bloatato/testing/random'
 import { expect, test } from 'vitest'
-import { createFakeGraph } from '../src/fake-instagram.ts'
-import { instagramGraph } from '../src/instagram.ts'
-import { graphStore } from './graph.ts'
-
-const db = graphStore()
-
-const attemptedAt = new Date('2026-05-05T12:00:00.567Z')
-const timestamp = '2026-05-05T12:00:00+0000'
-const comment = { type: 'comment.send', commentId: 'parent', text: 'Sent!', attemptedAt } as const
-const prompt = { type: 'dm.send', contactId: 'contact', text: 'Your email?', attemptedAt } as const
-const reply = { id: 'match', from: { id: 'shop' }, text: comment.text, timestamp }
-const outgoing = {
-  id: 'dm1',
-  from: { id: 'shop' },
-  to: { data: [{ id: 'contact' }] },
-  message: prompt.text,
-  created_time: timestamp,
-}
-
-const conversation = { data: [{ id: 'thread' }] }
-const messages = { id: 'thread', messages: { data: [{ id: 'dm1', created_time: attemptedAt.getTime() - 567 }] } }
-const replyPages = [
-  {
-    data: [
-      { ...reply, id: 'manual', text: 'Sent' },
-      { ...reply, id: 'other', from: { id: 'other' } },
-      { ...reply, id: 'old', timestamp: '2026-05-05T11:59:59Z' },
-      { ...reply, id: 'late', timestamp: '2026-05-05T12:01:01Z' },
-    ],
-    paging: { next: 'https://example.org/ignore', cursors: { after: 'second' } },
-  },
-  { data: [reply] },
-]
-const messagePages = [
-  conversation,
-  { id: 'thread', messages: { ...messages.messages, paging: { next: 'more' } } },
-  conversation,
-  { id: 'thread', messages: { data: [outgoing, { ...outgoing, id: 'dm2' }] } },
-  outgoing,
-  { ...outgoing, id: 'dm2' },
-]
+import { historyFixture, TestEnv } from './history.test-env.ts'
 
 test.concurrent('reads the original comment thread, follows cursors and ignores unrelated replies', async () => {
   const env = new TestEnv()
-  env.setupHistory({ responses: replyPages })
+  const { accountId, contactId, comment, reply } = historyFixture()
+  const cursor = random.token()
+  const replyPages = [
+    {
+      data: [
+        { ...reply, id: random.eventId(), text: 'Sent' },
+        { ...reply, id: random.eventId(), from: { id: random.accountId() } },
+        { ...reply, id: random.eventId(), timestamp: '2026-05-05T11:59:59Z' },
+        { ...reply, id: random.eventId(), timestamp: '2026-05-05T12:01:01Z' },
+      ],
+      paging: { next: 'https://example.org/ignore', cursors: { after: cursor } },
+    },
+    { data: [reply] },
+  ]
+
+  env.setupHistory({ accountId, contactId, responses: replyPages })
 
   await env.lookup({ delivery: comment })
 
-  expect(env.getResults()).toEqual([{ status: 'matched', resultId: 'match' }])
-  expect(env.getPaths()).toEqual(['/v27.0/parent/replies', '/v27.0/parent/replies'])
-  expect(env.getParameter({ request: 1, name: 'after' })).toBe('second')
+  expect(env.getResults()).toEqual([{ status: 'matched', resultId: reply.id }])
+  expect(env.getPaths()).toEqual([`/v27.0/${comment.commentId}/replies`, `/v27.0/${comment.commentId}/replies`])
+  expect(env.getParameter({ request: 1, name: 'after' })).toBe(cursor)
   expect(await env.getDeliveries()).toEqual([])
 })
 
 test.concurrent('refuses indistinguishable comment replies and an incomplete thread', async () => {
   const env = new TestEnv()
+  const { accountId, contactId, comment, reply } = historyFixture()
   env.setupHistory({
+    accountId,
+    contactId,
     responses: [
-      { data: [reply, { ...reply, id: 'duplicate' }] },
+      { data: [reply, { ...reply, id: random.eventId() }] },
       { data: [reply], paging: { next: 'more' } },
       { data: [] },
     ],
@@ -72,33 +51,50 @@ test.concurrent('refuses indistinguishable comment replies and an incomplete thr
 })
 
 test.concurrent.each([
-  { label: 'match', message: outgoing, expected: { status: 'matched', resultId: outgoing.id } },
-  { label: 'wrong message ID', message: { ...outgoing, id: 'dm2' }, expected: { status: 'incomplete' } },
-  { label: 'wrong sender', message: { ...outgoing, from: { id: 'contact' } }, expected: { status: 'not_found' } },
+  { label: 'match', change: () => ({}), status: 'matched' },
+  { label: 'wrong message ID', change: () => ({ id: random.eventId() }), status: 'incomplete' },
+  { label: 'wrong sender', change: (contactId: string) => ({ from: { id: contactId } }), status: 'not_found' },
   {
     label: 'wrong recipient',
-    message: { ...outgoing, to: { data: [{ id: 'someone' }] } },
-    expected: { status: 'not_found' },
+    change: () => ({ to: { data: [{ id: random.contactId() }] } }),
+    status: 'not_found',
   },
-  { label: 'different text', message: { ...outgoing, message: 'Hi' }, expected: { status: 'not_found' } },
+  { label: 'different text', change: () => ({ message: random.text() }), status: 'not_found' },
 ])(
   'uses the contact conversation and verifies outbound sender, recipient, text and message ID ($label)',
-  async ({ message, expected }) => {
+  async ({ change, status }) => {
     const env = new TestEnv()
-    env.setupHistory({ responses: [conversation, messages, message] })
+    const { accountId, contactId, conversation, messages, outgoing, prompt } = historyFixture()
+    env.setupHistory({
+      accountId,
+      contactId,
+      responses: [conversation, messages, { ...outgoing, ...change(contactId) }],
+    })
 
     await env.lookup({ delivery: prompt })
 
+    const expected = { status, ...(status === 'matched' && { resultId: outgoing.id }) }
     expect(env.getResults()).toEqual([expected])
-    expect(env.getPaths()).toEqual(['/v27.0/me/conversations', '/v27.0/thread', '/v27.0/dm1'])
-    expect(env.getParameter({ request: 0, name: 'user_id' })).toBe('contact')
+    expect(env.getPaths()).toEqual(['/v27.0/me/conversations', `/v27.0/${messages.id}`, `/v27.0/${outgoing.id}`])
+    expect(env.getParameter({ request: 0, name: 'user_id' })).toBe(contactId)
     expect(await env.getDeliveries()).toEqual([])
   },
 )
 
 test.concurrent('does not infer delivery when the DM window is truncated or multiple DMs match', async () => {
   const env = new TestEnv()
-  env.setupHistory({ responses: messagePages })
+  const { accountId, contactId, conversation, messages, outgoing, prompt } = historyFixture()
+  const duplicate = { ...outgoing, id: random.eventId() }
+  const messagePages = [
+    conversation,
+    { id: messages.id, messages: { ...messages.messages, paging: { next: 'more' } } },
+    conversation,
+    { id: messages.id, messages: { data: [outgoing, duplicate] } },
+    outgoing,
+    duplicate,
+  ]
+
+  env.setupHistory({ accountId, contactId, responses: messagePages })
 
   await env.lookup({ delivery: prompt })
   await env.lookup({ delivery: prompt })
@@ -106,41 +102,3 @@ test.concurrent('does not infer delivery when the DM window is truncated or mult
   expect(env.getResults()).toEqual([{ status: 'incomplete' }, { status: 'ambiguous' }])
   expect(await env.getDeliveries()).toEqual([])
 })
-
-class TestEnv {
-  private readonly graph = createFakeGraph(db, crypto.randomUUID(), 'contact')
-  private readonly requests: URL[] = []
-  private readonly responses: unknown[] = []
-  private readonly client = instagramGraph('shop', 'test-token', async (input, init) => {
-    const req = new Request(input, init)
-    const url = new URL(req.url)
-    if (req.method === 'POST') return this.graph.request(req)
-    if (
-      req.method !== 'GET' ||
-      url.origin !== 'https://graph.instagram.com' ||
-      req.headers.get('authorization') !== 'Bearer test-token'
-    )
-      throw new Error('Unexpected Graph history request')
-    this.requests.push(url)
-    return Response.json(this.responses.shift())
-  })
-  private readonly results: Awaited<ReturnType<typeof this.client.lookupDelivery>>[] = []
-  setupHistory({ responses }: { responses: unknown[] }) {
-    this.responses.push(...responses)
-  }
-  async lookup({ delivery }: { delivery: typeof comment | typeof prompt }) {
-    this.results.push(await this.client.lookupDelivery(delivery))
-  }
-  getResults() {
-    return this.results
-  }
-  getPaths() {
-    return this.requests.map((url) => url.pathname)
-  }
-  getParameter({ request, name }: { request: number; name: string }) {
-    return this.requests[request].searchParams.get(name)
-  }
-  getDeliveries() {
-    return this.graph.deliveries()
-  }
-}

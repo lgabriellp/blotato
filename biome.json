@@ -157,7 +157,26 @@
       }
     },
     {
-      "includes": ["**/*.test.ts"],
+      "includes": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
+      "plugins": ["./packages/qa/rules/require-test-env.grit"]
+    },
+    {
+      "includes": ["**/*.test-env.ts", "**/*.test-env.tsx"],
+      "plugins": ["./packages/qa/rules/no-test-env-assertions.grit"]
+    },
+    {
+      "includes": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.test-env.ts",
+        "**/*.test-env.tsx",
+        "**/*.spec.ts",
+        "**/*.spec.tsx"
+      ],
+      "plugins": [
+        "./packages/qa/rules/no-direct-randomness.grit",
+        "./packages/qa/rules/no-ambiguous-test-actions.grit"
+      ],
       "linter": {
         "rules": {
           "style": {

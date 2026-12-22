@@ -460,6 +460,91 @@ The suite also runs the
 [deployment smoke script](packages/qa/src/smoke.mjs) offline.
 Run just that test with `pnpm --dir apps/console exec vitest run test/smoke.test.tsx`.
 
+### Writing tests
+
+Put each exported `TestEnv` class in its own `*.test-env.ts` or
+`*.test-env.tsx` file alongside its tests. Keep database, client and mock
+details there. Each test starts with a fresh environment. Use setup methods,
+name the action and channel, then assert against read-only getters. Pass one
+options object when a method needs inputs. Generate fresh values per call
+and pass shared values explicitly for retries, duplicates and related inputs.
+
+Keep the scenario in the test. Setup can create an account, save a revision
+or activate an automation. Show the comments, DMs, queue deliveries and
+retries in the test body or a sequence defined beside the tests. Use the
+same named step indexes in API responses, delivery records and UI history.
+
+Group conversation tests by automation in a `describe` block. Start with the
+simplest interaction. Use `defineSteps` to build the automation and its typed
+`stepNames` index map from the same ordered definition. Give repeated prompts
+distinct names. `stepNames.completed` is the index just past the last step.
+
+Define the steps, approval example and any reusable interactions in the test
+suite. `setupAutomation` activates the supplied definition. Use
+`receiveComment` or `receiveDm` for individual inputs, or pass a sequence to
+`performInteractions` and check the saved index after every input with
+`getStepIndexes()`. The worker processes automatic replies between inputs.
+
+```ts
+function commentThenEmail({ keyword }: { keyword: Keyword }) {
+  return [{ comment: keyword }, { dm: random.email() }]
+}
+
+describe('comment → ask for email by DM → receive email → send link', () => {
+  const { steps, stepNames } = defineSteps({
+    receiveComment: trigger,
+    askForEmailDm: dm,
+    waitForEmailDm: wait,
+    sendLinkDm: link,
+  })
+
+  test('a valid email DM completes the conversation', async () => {
+    const env = new TestEnv()
+    const keyword = random.keyword()
+    const automation = await env.setupAutomation(emailAutomation({ steps, keyword }))
+    expect(await env.getStepIndex({ automation })).toBeUndefined()
+
+    await env.performInteractions({ automation, interactions: commentThenEmail({ keyword }) })
+
+    expect(env.getStepIndexes()).toEqual([stepNames.waitForEmailDm, stepNames.completed])
+  })
+})
+```
+
+- [Conversation behavior](apps/worker/test/conversation.test.ts) checks the
+  persisted index before and after each comment or DM, once the worker has
+  processed all automatic replies. Use `toBeUndefined()` before creation.
+  A previous result can serve as the next precondition. For a replay, check
+  the unchanged index and that no additional message was sent.
+- [Conversation processing](packages/database/test/conversation-processing.test.ts)
+  covers claims, receipts, and deferred messages for each automation.
+- [Queue tests](apps/api/test/queues.test.ts) cover webhook intake, delivery,
+  retries, and worker restarts.
+- [Sandbox](apps/api/test/sandbox.test.ts) covers previews, session ownership,
+  history, and repeated or delayed messages.
+
+Keep a feature’s success and failure cases together. Group them by automation
+and behavior, starting with the simplest interaction. A scenario ID helps
+track a regression without giving it a separate suite.
+
+The architecture suite checks all test environments for interactions hidden
+in setup methods and flags literal step indexes in test cases. It also
+requires named index assertions around actions in `conversation.test.ts`
+and `*.conversation.test.ts` files.
+
+Methods take zero arguments or one options object. Generate fresh inputs
+inside each call with `random` from `@bloatato/testing/random`. For example,
+`sendDm({ eventId = random.eventId() }: { eventId?: EventId } = {})`
+creates a distinct event by default. Use the exported `EventId`, `ContactId`,
+`Username`, `Keyword` and `Email` types for those inputs. Pass a named value or
+a returned message explicitly when the scenario needs the same data twice.
+Keep meaningful boundaries, protocol constants and malformed examples literal.
+
+Biome flags missing environments, ambiguous channel names, assertions in
+helpers and direct randomness. The QA suite checks file ownership, method
+signatures, common fixed or cached inputs, and the action and assertions in
+each scenario. Run `pnpm --dir packages/qa test` to check these conventions.
+
 ## Instagram adapter
 
 `instagramEvents` accepts a verified webhook payload and extracts text comments

@@ -1,83 +1,121 @@
-import { defaults, type Step, type TestConversation } from '@bloatato/contracts'
-import { newAutomation, updateAutomation } from '@bloatato/domain/review'
-import { dm, incoming, link, reply, trigger, wait } from '@bloatato/testing/pricing'
-import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test } from 'vitest'
-import { emptyRun, sendMessage } from '../ui/simulator'
-import { ConversationProgress, filterTests, TestHistory } from '../ui/test-history'
+import { defineSteps, dm, incoming, link, reply, trigger, wait } from '@bloatato/testing/pricing'
+import { random } from '@bloatato/testing/random'
+import { describe, expect, test } from 'vitest'
+import { at, TestEnv } from './simulator.test-env.tsx'
 
-const tenant = { tenant_id: crypto.randomUUID(), handle: 'shop', name: 'Shop', test: true }
+const commentFlow = defineSteps({
+  receiveComment: trigger,
+  publicReply: reply,
+  prompt: dm,
+  waitForEmailDm: wait,
+  sendLinkDm: link,
+})
+describe('comment → public reply → email DM → link', () => {
+  const definition = commentFlow
+  const { stepNames } = definition
+  test('unmatched comments and DMs stay visible while only matching inputs reach approval', () => {
+    const env = new TestEnv()
+    const keyword = random.keyword()
+    const missed = random.text()
+    const matched = `${keyword} please`
+    const invalidEmail = random.invalidEmail()
+    const email = random.email()
+    const steps = definition.steps.map((step) => {
+      if (step.type === 'comment.received') return { ...step, keyword }
+      return step
+    })
+    env.setupAutomation({ steps })
 
-const at = '2026-05-12T15:20:01Z'
+    expect(env.getStepIndex()).toBe(stepNames.receiveComment)
+    env.sendComment({ text: missed })
+    expect(env.getStepIndex()).toBe(stepNames.receiveComment)
+    expect(env.getRun()).toMatchObject({ inputs: [], messages: [{ text: missed }], unread: false })
 
-test('unmatched attempts stay visible while only successful messages reach approval', () => {
-  const env = new TestEnv()
-  env.setupAutomation({ steps: [trigger, reply, dm, wait, link] })
+    env.sendComment({ text: matched })
+    expect(env.getStepIndex()).toBe(stepNames.waitForEmailDm)
+    expect(env.getRun()).toMatchObject({ unread: true })
+    expect(env.getResponses()).toEqual([reply, dm])
 
-  env.send({ text: 'hello' })
-  env.send({ text: 'Pricing please' })
-  env.markRead()
-  env.send({ text: 'missing email' })
-  env.send({ text: 'mia@example.com' })
-  env.approve()
+    env.markRead()
+    env.sendDm({ text: invalidEmail })
+    expect(env.getStepIndex()).toBe(stepNames.waitForEmailDm)
+    expect(env.getRun()).toMatchObject({ inputs: [matched], unread: false })
 
-  expect(env.getRun({ turn: 0 })).toMatchObject({ index: 0, inputs: [], messages: [{ text: 'hello' }], unread: false })
-  expect(env.getRun({ turn: 1 })).toMatchObject({ index: 3, unread: true })
-  expect(env.getResponses({ turn: 1 })).toEqual([reply, dm])
-  expect(env.getRun({ turn: 2 })).toMatchObject({ index: 3, inputs: ['Pricing please'], unread: false })
-  expect(env.getRun()).toMatchObject({ index: 5 })
-  expect(env.getTexts()).toEqual([
-    'hello',
-    'Pricing please',
-    reply.text,
-    dm.text,
-    'missing email',
-    'mia@example.com',
-    link.text,
-  ])
-  expect(env.getReplies()).toEqual(['mia@example.com'])
-  expect(env.getApproval()).toBeTruthy()
+    env.sendDm({ text: email })
+    expect(env.getStepIndex()).toBe(stepNames.completed)
+    env.approve()
+    expect(env.getTexts()).toEqual([missed, matched, reply.text, dm.text, invalidEmail, email, link.text])
+    expect(env.getApprovalReplies()).toEqual([email])
+    expect(env.getApproval()).toBeTruthy()
+  })
 })
 
-test('a DM can lead to a new comment and a public response to a later DM', () => {
-  const env = new TestEnv()
-  env.setupAutomation({ steps: [incoming, dm, trigger, reply, wait, reply] })
+describe('DM → comment → email DM → public reply', () => {
+  const definition = defineSteps({
+    receiveDm: incoming,
+    prompt: dm,
+    receiveComment: trigger,
+    publicReply: reply,
+    waitForEmailDm: wait,
+    finalReply: reply,
+  })
+  const { stepNames } = definition
+  test('a DM can lead to a new comment and a public response to a later DM', () => {
+    const env = new TestEnv()
+    const keyword = random.keyword()
+    const email = random.email()
+    const steps = definition.steps.map((step) => {
+      if (step.type === 'comment.received') return { ...step, keyword }
+      return step
+    })
+    env.setupAutomation({ steps })
 
-  env.send({ text: 'Hi' })
-  env.send({ text: 'pricing' })
-  env.send({ text: 'mia@example.com' })
+    expect(env.getStepIndex()).toBe(stepNames.receiveDm)
+    env.sendDm({ text: random.text() })
+    expect(env.getStepIndex()).toBe(stepNames.receiveComment)
+    expect(env.getRun()).toMatchObject({ unread: false })
 
-  expect(env.getRun({ turn: 0 })).toMatchObject({ index: 2, unread: false })
-  expect(env.getRun({ turn: 1 })).toMatchObject({ index: 4, unread: false })
-  expect(env.getRun()).toMatchObject({ index: 6, unread: true })
-  expect(env.getLastMessage()).toEqual(reply)
+    env.sendComment({ text: keyword })
+    expect(env.getStepIndex()).toBe(stepNames.waitForEmailDm)
+    expect(env.getRun()).toMatchObject({ unread: false })
+
+    env.sendDm({ text: email })
+    expect(env.getStepIndex()).toBe(stepNames.completed)
+    expect(env.getRun()).toMatchObject({ unread: true })
+    expect(env.getLastMessage()).toEqual(reply)
+  })
 })
 
 test('a missed first comment appears in test history without starting a conversation', () => {
   const env = new TestEnv()
+  const username = random.username()
   env.setupHistory({
+    username,
     status: 'new',
     started: false,
     next: trigger,
-    events: [{ at, step: 0, type: trigger.type, status: 'unmatched', rule: trigger }],
+    events: [
+      { at, step: commentFlow.stepNames.receiveComment, type: trigger.type, status: 'unmatched', rule: trigger },
+    ],
   })
 
   env.showHistory()
 
   expect(env.getHtml()).toContain('<small>No conversation started</small>')
-  expect(env.getOptions()).not.toContain('mia.chen')
+  expect(env.getOptions()).not.toContain(username)
   expect(env.getHtml()).toContain('Comment didn’t match')
 })
 
 test('a late DM leaves an expired conversation out of the waiting list', () => {
   const env = new TestEnv()
+  const { stepNames } = defineSteps({ receiveDm: incoming, prompt: dm, waitForEmailDm: wait, sendLinkDm: link })
   env.setupHistory({
     status: 'expired',
     next: null,
     events: [
-      { at, step: 0, type: incoming.type, status: 'matched', rule: incoming },
-      { at: '2026-05-12T15:20:02Z', step: 1, type: dm.type, status: 'accepted', reply: dm.text },
-      { at: '2026-05-21T15:20:03Z', step: 2, type: wait.type, status: 'unmatched', rule: wait },
+      { at, step: stepNames.receiveDm, type: incoming.type, status: 'matched', rule: incoming },
+      { at: '2026-05-12T15:20:02Z', step: stepNames.prompt, type: dm.type, status: 'accepted', reply: dm.text },
+      { at: '2026-05-21T15:20:03Z', step: stepNames.waitForEmailDm, type: wait.type, status: 'unmatched', rule: wait },
     ],
   })
 
@@ -91,13 +129,15 @@ test('a late DM leaves an expired conversation out of the waiting list', () => {
 
 test('test history explains which rules matched, the automatic reply, and what to try next', () => {
   const env = new TestEnv()
+  const username = random.username()
   env.setupHistory({
+    username,
     status: 'waiting',
     next: wait,
     events: [
-      { at, step: 0, type: trigger.type, status: 'matched', rule: trigger },
-      { at, step: 1, type: reply.type, status: 'accepted', reply: reply.text },
-      { at, step: 3, type: wait.type, status: 'unmatched', rule: wait },
+      { at, step: commentFlow.stepNames.receiveComment, type: trigger.type, status: 'matched', rule: trigger },
+      { at, step: commentFlow.stepNames.publicReply, type: reply.type, status: 'accepted', reply: reply.text },
+      { at, step: commentFlow.stepNames.waitForEmailDm, type: wait.type, status: 'unmatched', rule: wait },
     ],
   })
 
@@ -106,7 +146,7 @@ test('test history explains which rules matched, the automatic reply, and what t
   expect(env.getHtml()).toContain('All automations')
   expect(env.getHtml()).toContain('All statuses')
   expect(env.getHtml()).toContain('Show only this conversation')
-  expect(env.getHtml()).toContain('Pricing · v1 · @mia.chen')
+  expect(env.getHtml()).toContain(`Pricing · v1 · @${username}`)
   expect(env.getHtml()).toContain('Comment contained “pricing” and started the conversation')
   expect(env.getHtml()).toContain(reply.text)
   expect(env.getHtml()).toContain('DM didn’t match. Expected an email address.')
@@ -118,7 +158,7 @@ test('history filters use the automation identity and distinguish processing, wa
   env.setupHistory({
     status: 'waiting',
     next: wait,
-    events: [{ at, step: 0, type: trigger.type, status: 'matched', rule: trigger }],
+    events: [{ at, step: commentFlow.stepNames.receiveComment, type: trigger.type, status: 'matched', rule: trigger }],
   })
   env.setupOtherSessions()
 
@@ -131,107 +171,3 @@ test('history filters use the automation identity and distinguish processing, wa
   expect(env.getMatches({ status: 'running' })).toEqual([env.getSession({ index: 3 })])
   expect(env.getHtml()).toContain('Conversation started. Waiting for a DM with an email address')
 })
-
-class TestEnv {
-  private item!: ReturnType<typeof newAutomation>
-  private readonly runs: (typeof emptyRun)[] = []
-  private approvedAt: string | null = null
-  private read = false
-  private html = ''
-  private readonly history: TestConversation[] = []
-  setupAutomation({ steps }: { steps: Step[] }) {
-    this.item = newAutomation(tenant.tenant_id, { ...defaults, name: 'Pricing', steps })
-  }
-  send({ text }: { text: string }) {
-    let previous = this.runs.at(-1) ?? emptyRun
-    if (this.read) previous = { ...previous, unread: false }
-    this.runs.push(sendMessage(this.item, previous, text))
-    this.read = false
-  }
-  markRead() {
-    this.read = true
-  }
-  approve() {
-    const [input, ...replies] = this.getRun().inputs
-    this.approvedAt = updateAutomation(this.item, {
-      type: 'approve',
-      tenant_id: tenant.tenant_id,
-      id: this.item.id,
-      revision: this.item.revision,
-      runs: [{ input, replies }],
-    }).approved_at
-  }
-  getRun({ turn }: { turn?: number } = {}) {
-    const run = this.runs.at(turn ?? -1)
-    if (!run) throw new Error('Missing simulator turn')
-    return run
-  }
-  getReplies() {
-    return this.getRun().inputs.slice(1)
-  }
-  getResponses({ turn }: { turn: number }) {
-    return this.runs[turn].messages.slice(2)
-  }
-  getTexts() {
-    return this.getRun().messages.map((m) => m.text)
-  }
-  getLastMessage() {
-    return this.getRun().messages.at(-1)
-  }
-  getApproval() {
-    return this.approvedAt
-  }
-  getHtml() {
-    return this.html
-  }
-  getOptions() {
-    return this.html.split('</select>')[0]
-  }
-  setupHistory({
-    status,
-    next,
-    events,
-    started = true,
-  }: {
-    status: string
-    next: TestConversation['next']
-    events: TestConversation['events']
-    started?: boolean
-  }) {
-    let conversation_id: string | null = null
-    if (started) conversation_id = crypto.randomUUID()
-    this.history.push({
-      automation_id: crypto.randomUUID(),
-      session_id: crypto.randomUUID(),
-      conversation_id,
-      name: 'Pricing',
-      revision: 1,
-      username: 'mia.chen',
-      status,
-      next,
-      events,
-    })
-  }
-  setupOtherSessions() {
-    const [started] = this.history
-    this.history.push(
-      { ...started, status: 'completed', next: null, revision: 2 },
-      { ...started, automation_id: crypto.randomUUID() },
-      { ...started, status: 'new', conversation_id: null, events: [{ ...started.events[0], status: 'queued' }] },
-    )
-  }
-  showHistory() {
-    this.html = renderToStaticMarkup(<TestHistory visible tenant={tenant} examples={this.history} />)
-  }
-  showProgress() {
-    this.html = renderToStaticMarkup(<ConversationProgress test={this.history[0]} />)
-  }
-  getMatches({ status, selected = false }: { status: string; selected?: boolean }) {
-    let automation = ''
-    if (selected) automation = this.history[0].automation_id
-    return filterTests(this.history, automation, status)
-  }
-  getSession({ index = 0 }: { index?: number } = {}) {
-    return this.history[index]
-  }
-}

@@ -3,6 +3,8 @@ dependsOn:
   - database
   - instagram
   - worker
+  - id: testing
+    scope: development
 
 tasks:
   test:

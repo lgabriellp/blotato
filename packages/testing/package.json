@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./random": "./src/random.ts",
     "./pricing": "./src/pricing.ts"
   },
   "scripts": {
