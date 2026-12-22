@@ -1,5 +1,5 @@
-import { defineSteps, dm, pricingEvents, trigger } from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+import { defineSteps, dm, pricingEvents, trigger } from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { expect, test } from 'vitest'
 import { TestEnv } from './enqueue.test-env.ts'
 

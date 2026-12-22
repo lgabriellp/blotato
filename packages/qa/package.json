@@ -1,5 +1,5 @@
 {
-  "name": "@bloatato/qa",
+  "name": "@blotato/qa",
   "private": true,
   "type": "module",
   "exports": {
@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@bloatato/testing": "workspace:*",
+    "@blotato/testing": "workspace:*",
     "@types/node": "24.10.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

@@ -1,5 +1,5 @@
-import { entityId } from '@bloatato/contracts'
-import { type InstagramEvent, instagramEvent } from '@bloatato/instagram/webhooks'
+import { entityId } from '@blotato/contracts'
+import { type InstagramEvent, instagramEvent } from '@blotato/instagram/webhooks'
 import { sql } from 'kysely'
 import { z } from 'zod'
 import type { Database, Transaction } from './database.ts'

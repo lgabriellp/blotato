@@ -1,4 +1,4 @@
-import { InputError } from '@bloatato/contracts'
+import { InputError } from '@blotato/contracts'
 import { sql } from 'kysely'
 import { Client } from 'pg'
 import type { Database } from './database.ts'

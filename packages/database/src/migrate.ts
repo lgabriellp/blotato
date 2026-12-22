@@ -16,7 +16,7 @@ export async function migratePostgres(query: MigrationSession['query'], runtimeR
     await migrate({ query, exec: query })
     // Provision only on PostgreSQL deployments. Never convert an existing live profile.
     await query(`insert into tenants (tenant_id, name, handle, instagram_account_id, test)
-      values ('9dc68b8c-44e6-4a47-84c1-4fac02345e3a', 'Smoke test', 'bloatato.smoke', 'test:smoke', true)
+      values ('9dc68b8c-44e6-4a47-84c1-4fac02345e3a', 'Smoke test', 'blotato.smoke', 'test:smoke', true)
       on conflict (tenant_id) do nothing`)
     const { rows } = await query(`select tenant_id from tenants where tenant_id = '9dc68b8c-44e6-4a47-84c1-4fac02345e3a'
       and test and instagram_account_id = 'test:smoke'`)

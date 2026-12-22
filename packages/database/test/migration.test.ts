@@ -1,5 +1,5 @@
-import { emailRequest, pricingEvents, privateReply } from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+import { emailRequest, pricingEvents, privateReply } from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { expect, test } from 'vitest'
 import { sandboxTenant } from '../src/sandbox.ts'
 import { TestEnv } from './migration.test-env.ts'

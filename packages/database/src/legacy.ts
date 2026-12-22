@@ -1,4 +1,4 @@
-import { type ConfigInput, defaults, InputError, type LoadedConfig, type Step } from '@bloatato/contracts'
+import { type ConfigInput, defaults, InputError, type LoadedConfig, type Step } from '@blotato/contracts'
 import { z } from 'zod'
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)

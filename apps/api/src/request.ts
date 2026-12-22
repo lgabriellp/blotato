@@ -1,7 +1,7 @@
-import { InputError } from '@bloatato/contracts'
-import { log } from '@bloatato/contracts/settings'
-import { queuesReady } from '@bloatato/database/queue'
-import { InvalidWebhook, instagramEvents } from '@bloatato/instagram/webhooks'
+import { InputError } from '@blotato/contracts'
+import { log } from '@blotato/contracts/settings'
+import { queuesReady } from '@blotato/database/queue'
+import { InvalidWebhook, instagramEvents } from '@blotato/instagram/webhooks'
 import type { WithDatabase } from './http.ts'
 
 export function readJson(text: string, message: string): unknown {

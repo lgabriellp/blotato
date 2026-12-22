@@ -1,7 +1,7 @@
-import { entityId } from '@bloatato/contracts'
-import { instagramTokens, log, type Settings } from '@bloatato/contracts/settings'
-import type { Database } from '@bloatato/database'
-import { ack, archiveInbox, inboxMessage, pendingJobs, read } from '@bloatato/database/queue'
+import { entityId } from '@blotato/contracts'
+import { instagramTokens, log, type Settings } from '@blotato/contracts/settings'
+import type { Database } from '@blotato/database'
+import { ack, archiveInbox, inboxMessage, pendingJobs, read } from '@blotato/database/queue'
 import {
   atomic,
   claimAction,
@@ -12,14 +12,14 @@ import {
   type Result,
   receiveEvent,
   recordDeliveryHistory,
-} from '@bloatato/database/runtime'
+} from '@blotato/database/runtime'
 import {
   type HistoryResult,
   InstagramApiError,
   type InstagramClient,
   instagramGraph,
   type MessageReceipt,
-} from '@bloatato/instagram'
+} from '@blotato/instagram'
 
 type ClientFor = (account: string) => InstagramClient | undefined
 

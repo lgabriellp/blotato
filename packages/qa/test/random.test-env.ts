@@ -1,4 +1,4 @@
-import { createRandom } from '@bloatato/testing/random'
+import { createRandom } from '@blotato/testing/random'
 
 function sample(source: ReturnType<typeof createRandom>) {
   return {

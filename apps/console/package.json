@@ -1,5 +1,5 @@
 {
-  "name": "@bloatato/console",
+  "name": "@blotato/console",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,18 +14,18 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@bloatato/contracts": "workspace:*",
-    "@bloatato/domain": "workspace:*",
+    "@blotato/contracts": "workspace:*",
+    "@blotato/domain": "workspace:*",
     "next": "15.5.19",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },
   "devDependencies": {
-    "@bloatato/api": "workspace:*",
-    "@bloatato/database": "workspace:*",
-    "@bloatato/qa": "workspace:*",
-    "@bloatato/testing": "workspace:*",
-    "@bloatato/worker": "workspace:*",
+    "@blotato/api": "workspace:*",
+    "@blotato/database": "workspace:*",
+    "@blotato/qa": "workspace:*",
+    "@blotato/testing": "workspace:*",
+    "@blotato/worker": "workspace:*",
     "@types/node": "24.10.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.1.9",

@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url'
-import { log, type Settings } from '@bloatato/contracts/settings'
-import { database } from '@bloatato/database/local'
-import { drainTestTenant, runJobs } from '@bloatato/worker/jobs'
-import { startRecovery } from '@bloatato/worker/recovery'
+import { log, type Settings } from '@blotato/contracts/settings'
+import { database } from '@blotato/database/local'
+import { drainTestTenant, runJobs } from '@blotato/worker/jobs'
+import { startRecovery } from '@blotato/worker/recovery'
 import { serve } from '@hono/node-server'
 import { api, type WithDatabase } from './http.ts'
 

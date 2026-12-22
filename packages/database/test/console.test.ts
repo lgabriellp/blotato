@@ -1,4 +1,4 @@
-import { InputError, type Step } from '@bloatato/contracts'
+import { InputError, type Step } from '@blotato/contracts'
 import {
   defineSteps,
   dm,
@@ -10,8 +10,8 @@ import {
   reply,
   trigger,
   wait,
-} from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+} from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { activation, draft_config, TestEnv } from './console.test-env.ts'
 

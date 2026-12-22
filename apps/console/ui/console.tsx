@@ -8,7 +8,7 @@ import {
   type TestConversation,
   validate,
   workflowIssue,
-} from '@bloatato/contracts'
+} from '@blotato/contracts'
 import { useRef, useState } from 'react'
 import { Icon, Logo, stepSummary, WorkflowPreview } from './art'
 import { Editor } from './editor'

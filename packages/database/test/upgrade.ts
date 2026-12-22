@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { startVitest } from 'vitest/node'
 
@@ -14,11 +14,15 @@ try {
   const archive = join(work, 'base.tar')
   execFileSync('git', ['archive', '--output', archive, base, 'package.json', 'src', 'vendor'])
   execFileSync('tar', ['-xf', archive, '-C', work])
+  const alias: Record<string, string> = { '#base-migration': join(work, 'src/migrate.ts') }
+  // Revisions before the workspace rename import the same packages under their original scope.
+  const [baseScope] = JSON.parse(readFileSync(join(work, 'package.json'), 'utf8')).name.split('/')
+  if (baseScope !== '@blotato') alias[baseScope] = '@blotato'
   const suite = await startVitest(
     'test',
     ['test/migration.test.ts'],
     { run: true, watch: false, silent: 'passed-only', testTimeout: 30000 },
-    { resolve: { alias: { '#base-migration': join(work, 'src/migrate.ts') } } },
+    { resolve: { alias } },
   )
   await suite.close()
 } finally {

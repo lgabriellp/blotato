@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { InputError, type SandboxMessage, type TestConversation, validateConfig } from '@bloatato/contracts'
-import type { InstagramEvent } from '@bloatato/instagram'
+import { InputError, type SandboxMessage, type TestConversation, validateConfig } from '@blotato/contracts'
+import type { InstagramEvent } from '@blotato/instagram'
 import { type Generated, sql } from 'kysely'
 import type { Audit, Database, Transaction } from './database.ts'
 import { readConfig } from './legacy.ts'

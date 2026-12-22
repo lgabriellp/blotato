@@ -5,5 +5,5 @@ or {
   JsNamedImportSpecifier() as $name
 } where {
   $name <: r"^(?:(?:globalThis\.)?(?:Math\.random|(?:crypto\.)?(?:randomUUID|randomBytes|getRandomValues|randomInt)))(?: as .*)?$",
-  register_diagnostic(span=$name, message="Generate fresh inputs with @bloatato/testing/random.", severity="error")
+  register_diagnostic(span=$name, message="Generate fresh inputs with @blotato/testing/random.", severity="error")
 }

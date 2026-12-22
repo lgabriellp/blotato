@@ -16,7 +16,7 @@ await writeFile(
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bloatato · Design system</title>
+<title>Blotato · Design system</title>
 <style>${css}</style></head>
 <body><div id="root"></div>
 <script>${outputFiles[0].text.replace(/<\/script/gi, '<\\/script')}</script>

@@ -7,8 +7,8 @@ import {
   privateReply,
   repeatedRequest,
   trigger,
-} from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+} from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { TestEnv } from './conversation-processing.test-env.ts'
 

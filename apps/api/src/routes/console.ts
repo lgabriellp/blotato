@@ -1,4 +1,4 @@
-import { commit, readConsole } from '@bloatato/database'
+import { commit, readConsole } from '@blotato/database'
 import { Hono } from 'hono'
 import type { ApiEnv } from '../http.ts'
 import { consoleOnly, readWrite } from '../middleware.ts'

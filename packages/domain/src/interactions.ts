@@ -1,4 +1,4 @@
-import type { Step } from '@bloatato/contracts'
+import type { Step } from '@blotato/contracts'
 
 export function interactionGroups(sequence: Pick<Step, 'kind'>[]) {
   const groups: { source: number; actions: number[] }[] = []

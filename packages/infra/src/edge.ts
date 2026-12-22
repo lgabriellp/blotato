@@ -3,6 +3,7 @@ import { copyFile, cp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/p
 import { resolve } from 'node:path'
 
 const [action, app] = process.argv.slice(2)
+// These deployed Worker IDs own the existing secrets and service bindings.
 const names = { console: 'bloatato-web', api: 'bloatato-api', worker: 'bloatato-jobs' }
 if (
   (action !== 'build' && action !== 'check' && action !== 'deploy') ||
@@ -21,10 +22,10 @@ function database(role: 'API' | 'CONSOLE' | 'WORKER', binding = 'DB') {
   if (id) return `${binding}: bindings.hyperdrive({ id: ${JSON.stringify(id)} }),`
   return ''
 }
-function domains(host: string | undefined) {
-  if (host) return `domains: [${JSON.stringify(host)}],`
-  return ''
-}
+// Keep existing console links and registered Instagram callbacks working during the hostname change.
+const domains = []
+if (host) domains.push(host)
+if (host === 'blotato.lgabriellp.com') domains.push('bloatato.lgabriellp.com')
 
 function textBinding(name: string, value: string | undefined) {
   if (value) return `${name}: bindings.text(${JSON.stringify(value)}),`
@@ -33,10 +34,11 @@ function textBinding(name: string, value: string | undefined) {
 
 const options = {
   console: `assets: { runWorkerFirst: ['/api/*'] },
-    ${domains(host)}
+    domains: ${JSON.stringify(domains)},
     env: { API: bindings.worker({ worker: '${names.api}' }) },`,
   api: `env: {
       ${textBinding('CONSOLE_HOST', host)}
+      ${textBinding('CONSOLE_ALIAS', domains[1])}
       ${textBinding('SMOKE_TOKEN_HASH', smokeHash)}
       ${database('API')}
       ${database('CONSOLE', 'CONSOLE_DB')}

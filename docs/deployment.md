@@ -7,11 +7,16 @@
 | `apps/worker` | `bloatato-jobs` | Drain PGMQ on demand and run recovery every 15 minutes. |
 
 Only the console has a public route. Its proxy preserves the original hostname,
-query and request body. The private API checks `CONSOLE_HOST` for `/api/console`
+query and request body. The private API checks the configured hostnames for `/api/console`
 and verifies Meta requests on `/api/instagram`. The console holds no database
 credentials or Instagram secrets. **The console is public.** Anyone who visits
-`bloatato.lgabriellp.com` can manage profiles and automations. The smoke drain
+`blotato.lgabriellp.com` can manage profiles and automations. The smoke drain
 requires a deployment token even on that hostname.
+
+The default deployment keeps `bloatato.lgabriellp.com` as an alias for
+existing links and Instagram callbacks. Other custom domains have no alias.
+The Worker IDs above retain their original spelling to preserve their secrets
+and service bindings.
 
 The jobs schedule processes overdue work, reconciles interrupted sends and
 expires waits. A failed wake-up or delayed retry can wait until the next sweep.
@@ -32,8 +37,7 @@ for all three. Builds replace these directories. Keep secrets outside them.
 | `API_HYPERDRIVE_ID` | Binds `DB` for webhooks and health checks as `api`. |
 | `CONSOLE_HYPERDRIVE_ID` | Binds `CONSOLE_DB` for console requests handled by the API as `console`. |
 | `WORKER_HYPERDRIVE_ID` | Binds `DB` on the jobs Worker as `worker`. |
-| `CONSOLE_HOST` | Public custom domain. GitHub Actions defaults to `bloatato.lgabriellp.com`. |
-| `PRIVATE_BOOTSTRAP=true` | GitHub Actions only. Omit the public hostname and skip smoke checks during initial setup. |
+| `CONSOLE_HOST` | Public custom domain. GitHub Actions defaults to `blotato.lgabriellp.com`. |
 | `SMOKE_TOKEN_HASH` | Generated per public deployment. Only the API receives the SHA-256 digest. |
 
 Preview URLs and `workers.dev` are disabled for all three Workers.
@@ -77,11 +81,15 @@ Run workflow** on `main`, or run `gh workflow run deploy.yml --ref main`.
 
 ## First deployment
 
+Run the initial setup locally from the repository root for a new installation.
+These commands deploy real Workers. GitHub Actions publishes the console and
+runs smoke checks on every production deployment.
+
 1. Create a dedicated Neon database owned by `migrator`. Create the login roles
    `console`, `api` and `worker` in SQL with distinct passwords and no elevated
    membership. The deployment migration grants their table and queue permissions
    inside the migration transaction. It fails if any runtime role is missing.
-   Set the GitHub credentials above. The first migration installs the vendored
+   The first migration installs the vendored
    [PGMQ SQL](https://github.com/pgmq/pgmq/blob/v1.13.1/INSTALLATION.md) and both
    queues. See [database operations](operations.md) for linking and recovery.
 2. Sign in with `pnpm --dir packages/infra exec cf auth login`. For
@@ -89,15 +97,25 @@ Run workflow** on `main`, or run `gh workflow run deploy.yml --ref main`.
    use the direct database address and
    [disable query caching](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/).
    Create one configuration per runtime role through `cf hyperdrive create`
-   or the dashboard. Set the three Hyperdrive variables above on GitHub.
-3. For a private first deployment, run `gh variable set PRIVATE_BOOTSTRAP --body true`.
-   Run the workflow on `main` to migrate and deploy jobs, API and console in order.
-4. Configure the Worker secrets below. Keep the hostname in a zone managed by
-   the deployment account.
-5. Run `gh variable delete PRIVATE_BOOTSTRAP` and rerun the workflow on `main`.
-   This publishes the console and runs smoke checks.
+   or the dashboard. Export the three Hyperdrive IDs and `CLOUDFLARE_ACCOUNT_ID`
+   in your local shell using the variable names above.
+3. Set `DATABASE_URL` to the direct migration URL in your local shell. Run the
+   migration, then deploy jobs, API and console without a public hostname.
+
+   ```sh
+   pnpm admin migrate --runtime-roles &&
+     env -u DATABASE_URL -u CONSOLE_HOST -u SMOKE_TOKEN_HASH pnpm deploy:edge
+   ```
+
+   With `CONSOLE_HOST` unset, the local build omits the custom domain.
+   Use this command only for a new installation.
+4. Configure the [Worker secrets](#worker-secrets) and the [GitHub Actions](#github-actions)
+   credentials. Set the same Hyperdrive IDs on GitHub. If you use a different
+   hostname, set `CONSOLE_HOST` on GitHub to a domain in the deployment account.
+5. Run `gh workflow run deploy.yml --ref main` to publish the console and verify
+   the deployment. Use this workflow for subsequent releases.
 6. For live delivery, link a separate, verified profile. Register
-   `https://bloatato.lgabriellp.com/api/instagram` with Meta and subscribe to
+   `https://blotato.lgabriellp.com/api/instagram` with Meta and subscribe to
    comments and messages. Never link the smoke profile to a real account.
 
 ## Post-deployment checks

@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { testTenantId } from '@bloatato/contracts'
+import { testTenantId } from '@blotato/contracts'
 import { Hono } from 'hono'
 import type { ApiEnv } from '../http.ts'
 import { consoleOnly } from '../middleware.ts'

@@ -1,6 +1,6 @@
-import type { Sample, Step } from '@bloatato/contracts'
+import type { Sample, Step } from '@blotato/contracts'
 
-import { type Email, type EventId, random } from '@bloatato/testing/random'
+import { type Email, type EventId, random } from '@blotato/testing/random'
 import { afterAll, vi } from 'vitest'
 import { commit } from '../src/database.ts'
 import { actions, conversations, expireConversations, makeVisible, seedProfile } from '../src/fixtures.ts'

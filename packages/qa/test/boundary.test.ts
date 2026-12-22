@@ -26,7 +26,7 @@ const databaseCalls = [
   'use(binding.connectionString)',
   "connect('postgresql://localhost/example')",
   "connect('https://ep-demo.neon.tech/sql')",
-  "import '@bloatato/database/queue'",
+  "import '@blotato/database/queue'",
 ]
 
 const graphRequests = [
@@ -237,7 +237,7 @@ test.each(['apps/api', 'apps/worker'])('%s parses shared schemas without buildin
     workspace: `${app}/src`,
     lines: [
       "import { z as schema } from 'zod'",
-      "import { sandboxMessage, entityId as id } from '@bloatato/contracts'",
+      "import { sandboxMessage, entityId as id } from '@blotato/contracts'",
       "api.get('/', c => schema.uuid().safeParse(c.req.param('id')))",
       "api.get('/', c => sandboxMessage.pick({ tenant_id: true }).safeParse(c.req.query()))",
       "api.get('/', c => id.optional().parse(c.req.param('id')))",
@@ -245,7 +245,7 @@ test.each(['apps/api', 'apps/worker'])('%s parses shared schemas without buildin
       "api.post('/', async c => sandboxMessage.parse(await c.req.json()))",
       'other.pick({})',
       'JSON.parse(raw)',
-      "import * as contracts from '@bloatato/contracts'",
+      "import * as contracts from '@blotato/contracts'",
       "api.post('/', c => contracts.sandboxMessage.extend({}).parse(c.req.query()))",
     ],
   })
@@ -354,14 +354,14 @@ test('only database owners open connections and start transactions', () => {
   env.lint({
     workspace: 'packages/admin/src',
     lines: [
-      "import '@bloatato/database/postgres'",
-      "import { openConsole as open } from '@bloatato/database/local'",
+      "import '@blotato/database/postgres'",
+      "import { openConsole as open } from '@blotato/database/local'",
       'open()',
       'db.destroy()',
       "pool['end']()",
       'new PGlite()',
       'withLocalDatabase(url, dir, run)',
-      "import { database as raw } from '@bloatato/database/local'",
+      "import { database as raw } from '@blotato/database/local'",
       'raw()',
     ],
   })
@@ -410,13 +410,13 @@ test('database, network and workspace restrictions apply together', () => {
       "db.selectFrom('tenants')",
       "client.query('select 1')",
       'sql`select 1`',
-      "import '@bloatato/database/runtime'",
-      "export * from '@bloatato/worker/jobs'",
+      "import '@blotato/database/runtime'",
+      "export * from '@blotato/worker/jobs'",
       "import 'react/jsx-runtime'",
       "import 'node:https'",
       'fetch(url)',
       "import '../../testing/src/pricing.ts'",
-      "import '@bloatato/contracts'",
+      "import '@blotato/contracts'",
       "c.req.query('search')",
     ],
   })
@@ -430,13 +430,13 @@ test('database, network and workspace restrictions apply together', () => {
       'const request = fetch',
       'request(url)',
       "globalThis['fetch'](url)",
-      "import {instagramGraph as makeClient} from '@bloatato/instagram'",
+      "import {instagramGraph as makeClient} from '@blotato/instagram'",
       'makeClient(account, token, request)',
     ],
   })
   env.lint({
     workspace: 'apps/console',
-    lines: ["import 'react'", "fetch('/api/console')", "import '@bloatato/api/edge'"],
+    lines: ["import 'react'", "fetch('/api/console')", "import '@blotato/api/edge'"],
   })
 
   expect(env.getErrorLines({ workspace: 'packages/domain' })).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
@@ -500,7 +500,7 @@ test('only the Instagram package can address Graph directly', () => {
     workspace: 'apps/worker',
     lines: [
       ...graphRequests,
-      "import {instagramGraph} from '@bloatato/instagram'",
+      "import {instagramGraph} from '@blotato/instagram'",
       'instagramGraph(account, token).sendMessage(id, text)',
       "request('/api/instagram')",
       "open('https://www.instagram.com/shop/')",

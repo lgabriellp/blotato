@@ -1,4 +1,4 @@
-import { type ContactId, type EventId, random } from '@bloatato/testing/random'
+import { type ContactId, type EventId, random } from '@blotato/testing/random'
 import { afterAll, beforeAll, vi } from 'vitest'
 import { createFakeGraph } from '../src/fake-instagram.ts'
 import { instagramEvents, instagramGraph } from '../src/instagram.ts'

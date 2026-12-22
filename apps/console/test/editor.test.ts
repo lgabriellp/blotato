@@ -1,6 +1,6 @@
-import { missingAction } from '@bloatato/contracts'
-import { defineSteps, dm, incoming, link, reply, trigger, wait } from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+import { missingAction } from '@blotato/contracts'
+import { defineSteps, dm, incoming, link, reply, trigger, wait } from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { expect, test } from 'vitest'
 import { TestEnv } from './editor.test-env.ts'
 

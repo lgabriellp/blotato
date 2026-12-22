@@ -1,5 +1,5 @@
-import { commit } from '@bloatato/database'
-import { openConsole } from '@bloatato/database/local'
+import { commit } from '@blotato/database'
+import { openConsole } from '@blotato/database/local'
 import { onTestFinished, vi } from 'vitest'
 import edge from '../edge'
 

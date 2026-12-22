@@ -1,5 +1,5 @@
 {
-  "name": "@bloatato/api",
+  "name": "@blotato/api",
   "private": true,
   "type": "module",
   "exports": {
@@ -16,15 +16,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@bloatato/contracts": "workspace:*",
-    "@bloatato/database": "workspace:*",
-    "@bloatato/instagram": "workspace:*",
-    "@bloatato/worker": "workspace:*",
+    "@blotato/contracts": "workspace:*",
+    "@blotato/database": "workspace:*",
+    "@blotato/instagram": "workspace:*",
+    "@blotato/worker": "workspace:*",
     "@hono/node-server": "2.1.13",
     "hono": "5.0.3"
   },
   "devDependencies": {
-    "@bloatato/testing": "workspace:*",
+    "@blotato/testing": "workspace:*",
     "@types/node": "24.10.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

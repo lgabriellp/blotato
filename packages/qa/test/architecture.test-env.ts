@@ -198,8 +198,8 @@ function inspectImports() {
   try {
     const prod = join(dir, 'imports.ts')
     const spec = join(dir, 'imports.test.ts')
-    writeFileSync(prod, "import '@bloatato/contracts'; export * from '@bloatato/database/queue'")
-    writeFileSync(spec, "import('@bloatato/database/queue'); require('@bloatato/instagram')")
+    writeFileSync(prod, "import '@blotato/contracts'; export * from '@blotato/database/queue'")
+    writeFileSync(spec, "import('@blotato/database/queue'); require('@blotato/instagram')")
     const errors = checkArchitecture([prod, spec])
 
     const productionError = errors[0]
@@ -265,7 +265,7 @@ function inspectTransactions() {
 }
 
 function allowed(workspace: string, name: string, development: boolean) {
-  if (!name.startsWith('@bloatato/')) return true
+  if (!name.startsWith('@blotato/')) return true
   const id = name.split('/')[1]
   const project = projects.find((p) => p.source === workspace)
   return (

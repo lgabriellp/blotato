@@ -1,5 +1,5 @@
-import { log, type Settings } from '@bloatato/contracts/settings'
-import type { Database } from '@bloatato/database'
+import { log, type Settings } from '@blotato/contracts/settings'
+import type { Database } from '@blotato/database'
 import { runJobs } from './jobs.ts'
 
 const global = globalThis as typeof globalThis & { recoveryStarted?: boolean }

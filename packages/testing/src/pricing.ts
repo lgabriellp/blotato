@@ -1,4 +1,4 @@
-import type { Action, Step, Trigger } from '@bloatato/contracts'
+import type { Action, Step, Trigger } from '@blotato/contracts'
 import { type Keyword, random } from './random.ts'
 export const legacy = {
   name: 'Pricing',

@@ -1,13 +1,13 @@
 import { createHash, createHmac } from 'node:crypto'
-import { seedProfile } from '@bloatato/database/fixtures'
-import { openConsole } from '@bloatato/database/local'
-import { connect } from '@bloatato/database/postgres'
-import { pendingJobs } from '@bloatato/database/queue'
-import { random } from '@bloatato/testing/random'
+import { seedProfile } from '@blotato/database/fixtures'
+import { openConsole } from '@blotato/database/local'
+import { connect } from '@blotato/database/postgres'
+import { pendingJobs } from '@blotato/database/queue'
+import { random } from '@blotato/testing/random'
 import { onTestFinished, vi } from 'vitest'
 import api from '../src/edge.ts'
 
-vi.mock('@bloatato/database/postgres', () => ({ connect: vi.fn() }))
+vi.mock('@blotato/database/postgres', () => ({ connect: vi.fn() }))
 
 const connections = new Map<string, Awaited<ReturnType<typeof openConsole>>>()
 vi.mocked(connect).mockImplementation((url) => {
@@ -28,8 +28,9 @@ export class TestEnv {
     this.settings.DB = this.connection.DB
     this.settings.CONSOLE_DB = this.connection.DB
   }
-  setupHost({ host }: { host: string }) {
+  setupHost({ host, alias }: { host: string; alias?: string }) {
     this.settings.CONSOLE_HOST = host
+    this.settings.CONSOLE_ALIAS = alias
   }
   async setupTestProfile({ tenantId, accountId }: { tenantId: string; accountId: string }) {
     await seedProfile(this.connection.db, tenantId, accountId, true)

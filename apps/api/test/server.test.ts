@@ -1,4 +1,4 @@
-import { random } from '@bloatato/testing/random'
+import { random } from '@blotato/testing/random'
 import { expect, test } from 'vitest'
 import { signedComment, TestEnv, tokenHash } from './server.test-env.ts'
 

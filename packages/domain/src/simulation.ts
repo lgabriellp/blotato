@@ -1,5 +1,5 @@
-import type { Action, Step, Tenant } from '@bloatato/contracts'
-import { instagramEvents } from '@bloatato/instagram/webhooks'
+import type { Action, Step, Tenant } from '@blotato/contracts'
+import { instagramEvents } from '@blotato/instagram/webhooks'
 import { advance } from './conversation.ts'
 
 export function simulate(tenant: Pick<Tenant, 'tenant_id'>, steps: Step[], input: string, replies: string[] = []) {

@@ -1,8 +1,8 @@
 import { resolve } from 'node:path'
-import { InputError } from '@bloatato/contracts'
-import { listProfiles, migrateDatabase, openDeadLetters, resolveDeadLetter } from '@bloatato/database/admin'
-import { withLocalDatabase } from '@bloatato/database/local'
-import { linkInstagramAccount } from '@bloatato/database/runtime'
+import { InputError } from '@blotato/contracts'
+import { listProfiles, migrateDatabase, openDeadLetters, resolveDeadLetter } from '@blotato/database/admin'
+import { withLocalDatabase } from '@blotato/database/local'
+import { linkInstagramAccount } from '@blotato/database/runtime'
 import { z } from 'zod'
 
 const command = z.union([

@@ -1,11 +1,4 @@
-import {
-  type Automation,
-  type Change,
-  type Config,
-  InputError,
-  type Trigger,
-  validateConfig,
-} from '@bloatato/contracts'
+import { type Automation, type Change, type Config, InputError, type Trigger, validateConfig } from '@blotato/contracts'
 import { simulate } from './simulation.ts'
 
 export function newAutomation(tenant_id: string, config: Config): Automation {

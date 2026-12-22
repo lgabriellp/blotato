@@ -1,5 +1,5 @@
-import { type Automation, type Change, InputError, type Tenant, validate } from '@bloatato/contracts'
-import { newAutomation, updateAutomation } from '@bloatato/domain/review'
+import { type Automation, type Change, InputError, type Tenant, validate } from '@blotato/contracts'
+import { newAutomation, updateAutomation } from '@blotato/domain/review'
 import type { ColumnType, Generated, Kysely, Transaction as KyselyTransaction, Selectable } from 'kysely'
 import { readConfig, type StoredConfig, upgradeInput } from './legacy.ts'
 import { lockProfile, type RuntimeTables } from './runtime.ts'

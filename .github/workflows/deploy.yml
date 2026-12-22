@@ -38,7 +38,7 @@ jobs:
       group: production
       cancel-in-progress: false
     env:
-      CONSOLE_HOST: ${{ vars.PRIVATE_BOOTSTRAP != 'true' && (vars.CONSOLE_HOST || 'bloatato.lgabriellp.com') || '' }}
+      CONSOLE_HOST: ${{ vars.CONSOLE_HOST || 'blotato.lgabriellp.com' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -61,7 +61,6 @@ jobs:
         run: pnpm admin migrate --runtime-roles
       - name: Generate a smoke token for this deployment
         id: smoke
-        if: env.CONSOLE_HOST != ''
         run: node packages/infra/src/release.ts smoke-token
       - name: Deploy jobs, API and console
         env:
@@ -73,8 +72,7 @@ jobs:
           SMOKE_TOKEN_HASH: ${{ steps.smoke.outputs.hash }}
         run: pnpm deploy:edge
       - name: Verify the console and drain the test tenant
-        if: env.CONSOLE_HOST != ''
         timeout-minutes: 2
         env:
           SMOKE_TOKEN: ${{ steps.smoke.outputs.token }}
-        run: pnpm --filter @bloatato/qa smoke
+        run: pnpm --filter @blotato/qa smoke

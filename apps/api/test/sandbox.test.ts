@@ -1,5 +1,5 @@
-import { defineSteps, dm, incoming, link, reply, trigger, wait } from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+import { defineSteps, dm, incoming, link, reply, trigger, wait } from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { TestEnv } from './sandbox.test-env.ts'
 

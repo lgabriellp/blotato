@@ -12,7 +12,7 @@ import {
   type TestConversation,
   workflowColors,
   workflowIssue,
-} from '@bloatato/contracts'
+} from '@blotato/contracts'
 import { useId, useState } from 'react'
 import { Icon, stepSummary, steps, triggerSummary } from './art'
 import { activationLabel, FieldError, PreviousVersion, previousConfig } from './forms'

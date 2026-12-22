@@ -1,6 +1,6 @@
 import { once } from 'node:events'
-import type { Sample, SandboxMessage, Step } from '@bloatato/contracts'
-import { commit, readConsole } from '@bloatato/database'
+import type { Sample, SandboxMessage, Step } from '@blotato/contracts'
+import { commit, readConsole } from '@blotato/database'
 import {
   actions,
   conversations,
@@ -9,13 +9,13 @@ import {
   seedProfile,
   setConversationStatus,
   smokeSession,
-} from '@bloatato/database/fixtures'
-import { openConsole } from '@bloatato/database/local'
-import { enqueueEvents, pendingJobs } from '@bloatato/database/queue'
-import { sandboxTenant, testHistory } from '@bloatato/database/sandbox'
-import { instagramGraph } from '@bloatato/instagram'
-import { type EventId, type Keyword, random, type Username } from '@bloatato/testing/random'
-import { drainTestTenant, processInbox, processOutbox, runJobs } from '@bloatato/worker/jobs'
+} from '@blotato/database/fixtures'
+import { openConsole } from '@blotato/database/local'
+import { enqueueEvents, pendingJobs } from '@blotato/database/queue'
+import { sandboxTenant, testHistory } from '@blotato/database/sandbox'
+import { instagramGraph } from '@blotato/instagram'
+import { type EventId, type Keyword, random, type Username } from '@blotato/testing/random'
+import { drainTestTenant, processInbox, processOutbox, runJobs } from '@blotato/worker/jobs'
 import { serve } from '@hono/node-server'
 import { onTestFinished, vi } from 'vitest'
 import { api, type WithDatabase } from '../src/http.ts'
@@ -29,7 +29,7 @@ type InSession = { session: Session }
 export class TestEnv {
   private sandbox!: Session
   private server?: Server
-  private history: import('@bloatato/contracts').TestConversation[] = []
+  private history: import('@blotato/contracts').TestConversation[] = []
   private historyStatuses: number[] = []
   private invalidFilters: number[] = []
   private responses: Response[] = []

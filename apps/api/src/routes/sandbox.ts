@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto'
-import { type SandboxMessage, sandboxHistoryQuery, sandboxMessage } from '@bloatato/contracts'
+import { type SandboxMessage, sandboxHistoryQuery, sandboxMessage } from '@blotato/contracts'
 import {
   enqueueTest,
   prepareTest,
@@ -7,7 +7,7 @@ import {
   sandboxTenant,
   testHistory,
   testResult,
-} from '@bloatato/database/sandbox'
+} from '@blotato/database/sandbox'
 import { Hono } from 'hono'
 import type { ApiEnv } from '../http.ts'
 import { consoleOnly, readWrite } from '../middleware.ts'

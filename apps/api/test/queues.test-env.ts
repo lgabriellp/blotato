@@ -2,9 +2,9 @@ import { createHmac } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Sample, Step } from '@bloatato/contracts'
-import type { Settings } from '@bloatato/contracts/settings'
-import { commit } from '@bloatato/database'
+import type { Sample, Step } from '@blotato/contracts'
+import type { Settings } from '@blotato/contracts/settings'
+import { commit } from '@blotato/database'
 import {
   ageHistoryCheck,
   conversations,
@@ -16,10 +16,10 @@ import {
   seedProfile,
   setAttempt,
   actions as tenantActions,
-} from '@bloatato/database/fixtures'
-import { createGraphDatabase } from '@bloatato/database/graph-fixture'
-import { openConsole } from '@bloatato/database/local'
-import { enqueueEvents, pendingJobs, publish, read } from '@bloatato/database/queue'
+} from '@blotato/database/fixtures'
+import { createGraphDatabase } from '@blotato/database/graph-fixture'
+import { openConsole } from '@blotato/database/local'
+import { enqueueEvents, pendingJobs, publish, read } from '@blotato/database/queue'
 import {
   atomic,
   claimAction,
@@ -28,11 +28,11 @@ import {
   linkInstagramAccount,
   receiveEvent,
   recordDeliveryHistory,
-} from '@bloatato/database/runtime'
-import { type InstagramEvent, instagramGraph } from '@bloatato/instagram'
-import { createFakeGraph } from '@bloatato/instagram/testing'
-import { type ContactId, type EventId, random } from '@bloatato/testing/random'
-import { processInbox, processOutbox, reconcileDeliveries, runJobs } from '@bloatato/worker/jobs'
+} from '@blotato/database/runtime'
+import { type InstagramEvent, instagramGraph } from '@blotato/instagram'
+import { createFakeGraph } from '@blotato/instagram/testing'
+import { type ContactId, type EventId, random } from '@blotato/testing/random'
+import { processInbox, processOutbox, reconcileDeliveries, runJobs } from '@blotato/worker/jobs'
 import { afterAll, vi } from 'vitest'
 import { api, type WithDatabase } from '../src/http.ts'
 
@@ -554,7 +554,7 @@ async function interruptTransition(shop: Shop) {
 }
 
 async function restartWorker(eventId: EventId, automation: Definition) {
-  const directory = await mkdtemp(join(tmpdir(), 'bloatato-restart-'))
+  const directory = await mkdtemp(join(tmpdir(), 'blotato-restart-'))
   let disk = await openConsole(directory)
   try {
     const { tenant_id, accountId, graph, sentAt, keyword, contactId } = await createShop(disk, { automation })
@@ -628,7 +628,7 @@ async function restartAfterAcceptance({
 }) {
   const methods = []
 
-  const directory = await mkdtemp(join(tmpdir(), 'bloatato-dm-restart-'))
+  const directory = await mkdtemp(join(tmpdir(), 'blotato-dm-restart-'))
   let disk = await openConsole(directory)
   try {
     const shop = await createShop(disk, { automation })

@@ -9,8 +9,8 @@ import {
   type Trigger,
   triggerEvents,
   workflowColors,
-} from '@bloatato/contracts'
-import { actionPosition } from '@bloatato/domain/interactions'
+} from '@blotato/contracts'
+import { actionPosition } from '@blotato/domain/interactions'
 import type { ReactNode, Ref } from 'react'
 import { Icon, stepName, steps, triggerSummary } from './art'
 

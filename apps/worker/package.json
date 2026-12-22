@@ -1,5 +1,5 @@
 {
-  "name": "@bloatato/worker",
+  "name": "@blotato/worker",
   "private": true,
   "type": "module",
   "exports": {
@@ -16,12 +16,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@bloatato/contracts": "workspace:*",
-    "@bloatato/database": "workspace:*",
-    "@bloatato/instagram": "workspace:*"
+    "@blotato/contracts": "workspace:*",
+    "@blotato/database": "workspace:*",
+    "@blotato/instagram": "workspace:*"
   },
   "devDependencies": {
-    "@bloatato/testing": "workspace:*",
+    "@blotato/testing": "workspace:*",
     "@types/node": "24.10.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

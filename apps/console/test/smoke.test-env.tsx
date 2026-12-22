@@ -1,21 +1,21 @@
 import { createHash } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
-import api from '@bloatato/api/edge'
-import type { Step } from '@bloatato/contracts'
-import { commit } from '@bloatato/database'
-import { actions, interactions, makeVisible, smokeSession } from '@bloatato/database/fixtures'
-import { connect } from '@bloatato/database/postgres'
-import { pendingJobs, publish } from '@bloatato/database/queue'
-import { runSmoke } from '@bloatato/qa/smoke'
-import { type EventId, random } from '@bloatato/testing/random'
-import worker from '@bloatato/worker/edge'
+import api from '@blotato/api/edge'
+import type { Step } from '@blotato/contracts'
+import { commit } from '@blotato/database'
+import { actions, interactions, makeVisible, smokeSession } from '@blotato/database/fixtures'
+import { connect } from '@blotato/database/postgres'
+import { pendingJobs, publish } from '@blotato/database/queue'
+import { runSmoke } from '@blotato/qa/smoke'
+import { type EventId, random } from '@blotato/testing/random'
+import worker from '@blotato/worker/edge'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { vi } from 'vitest'
 import Layout, { metadata } from '../app/layout'
 import Page from '../app/page'
 import consoleEdge from '../edge'
 
-vi.mock('@bloatato/database/postgres', () => ({ connect: vi.fn() }))
+vi.mock('@blotato/database/postgres', () => ({ connect: vi.fn() }))
 vi.mock('node:timers/promises', { spy: true })
 
 export class TestEnv {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { dm, incoming, link, reply, trigger, wait } from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+import { dm, incoming, link, reply, trigger, wait } from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { expect, test } from 'vitest'
 import { TestEnv } from './automation-controls.test-env.tsx'
 
