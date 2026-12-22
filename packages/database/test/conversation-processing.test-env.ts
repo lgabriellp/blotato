@@ -120,14 +120,14 @@ export class TestEnv {
   getStatusBeforeDeadline() {
     return this.beforeDeadline
   }
-  async getDmOutcome({ conversation, eventId }: Subject & { eventId: EventId }) {
-    const row = await db
+  getDmInteraction({ conversation, eventId }: Subject & { eventId: EventId }) {
+    return db
       .selectFrom('interactions')
       .select('outcome')
       .where('tenant_id', '=', conversation.shop.tenant_id)
+      .where('event_type', '=', 'dm.received')
       .where('event_id', '=', eventId)
       .executeTakeFirstOrThrow()
-    return row.outcome
   }
   getClaimedDm({ claim }: { claim: Claim }) {
     return claim.step

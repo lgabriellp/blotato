@@ -9,16 +9,16 @@ export function migrationSession() {
   return { pglite, db }
 }
 
+function smokeProfile(db: Database) {
+  return db.selectFrom('tenants').selectAll().where('instagram_account_id', '=', 'test:smoke').executeTakeFirstOrThrow()
+}
+
 export async function smokeSession() {
   const { db, pglite } = migrationSession()
   try {
     await pglite.exec('create role api; create role console; create role worker')
     await migrate(db, true)
-    const profile = await db
-      .selectFrom('tenants')
-      .selectAll()
-      .where('instagram_account_id', '=', 'test:smoke')
-      .executeTakeFirstOrThrow()
+    const profile = await smokeProfile(db)
     return {
       db,
       profile,

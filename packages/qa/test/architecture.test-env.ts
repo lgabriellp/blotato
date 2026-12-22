@@ -3,7 +3,7 @@ import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wri
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
-import { checkQueries } from '../src/check-queries.ts'
+import { checkQueries, inlineRequiredRow } from '../src/check-queries.ts'
 import { checkTestEnv } from '../src/check-test-env.ts'
 
 const root = resolve(import.meta.dirname, '../../..')
@@ -55,8 +55,10 @@ export class TestEnv {
         function many() {
           one()
           db.selectFrom('tenants').execute()
-          db.selectFrom('tenants')['executeTakeFirstOrThrow']()
+          return db.selectFrom('tenants')['executeTakeFirstOrThrow']()
         }
+        function required() { return db.selectFrom('tenants').executeTakeFirstOrThrow() }
+        async function mixed() { const row = await db.selectFrom('tenants').executeTakeFirstOrThrow(); return row.id }
         for (const id of ids) lookup(db, id)
         ids.map(wrapper)
         ids.forEach(() => wrapper())
@@ -338,6 +340,8 @@ function checkArchitecture(files: string[]) {
   }
 
   function visit(node: ts.Node, active?: ts.ParameterDeclaration) {
+    if (ts.isCallExpression(node) && inlineRequiredRow(node))
+      report(node, 'required-row-query: return executeTakeFirstOrThrow() directly from a named function')
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       if (node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) checkImport(node.moduleSpecifier)
     }
@@ -400,8 +404,9 @@ function checkArchitecture(files: string[]) {
   for (const file of files) {
     const source = program.getSourceFile(file)
     if (!source) throw new Error(`Unable to check ${file}`)
-    if (file.startsWith(src + sep) && dirname(file) !== src)
-      report(source, 'repository-location: keep database modules directly in packages/database/src')
+    const migration = /^migrations\/\d+_\w+\.ts$/.test(relative(src, file).split(sep).join('/'))
+    if (file.startsWith(src + sep) && dirname(file) !== src && !migration)
+      report(source, 'repository-location: only numbered migrations belong outside the database source root')
     if (/\/(?:packages\/(?:database|admin)|apps\/(?:api|worker))\/src\//.test(file)) querySources.push(source)
     checkTestEnv(source, checker, report)
     visit(source)

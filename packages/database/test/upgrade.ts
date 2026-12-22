@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { startVitest } from 'vitest/node'
 
@@ -14,10 +14,9 @@ try {
   const archive = join(work, 'base.tar')
   execFileSync('git', ['archive', '--output', archive, base, 'package.json', 'src', 'vendor'])
   execFileSync('tar', ['-xf', archive, '-C', work])
-  for (const file of readdirSync(join(work, 'src'))) {
-    if (!/^\d+_.*\.ts$/.test(file)) continue
-    const released = readFileSync(join(work, 'src', file))
-    if (!released.equals(readFileSync(join(import.meta.dirname, '../src', file)))) {
+  for (const file of globSync('src/migrations/*.ts', { cwd: work })) {
+    const released = readFileSync(join(work, file))
+    if (!released.equals(readFileSync(join(import.meta.dirname, '..', file)))) {
       throw new Error(`Keep ${file} unchanged and add the next numbered migration.`)
     }
   }

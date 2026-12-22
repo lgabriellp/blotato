@@ -197,7 +197,7 @@ export class TestEnv {
     return this.results[0]
   }
   getConversation({ id }: { id: string }) {
-    return db.selectFrom('conversations').selectAll().where('id', '=', id).executeTakeFirstOrThrow()
+    return conversationById(id)
   }
   async getUpdatedAt({ id }: { id: string }) {
     return (await this.getConversation({ id })).updated_at.getTime()
@@ -326,6 +326,10 @@ async function rejection(operation: Promise<unknown>) {
   throw new Error('Expected the operation to reject')
 }
 
+function conversationById(id: string) {
+  return db.selectFrom('conversations').selectAll().where('id', '=', id).executeTakeFirstOrThrow()
+}
+
 async function violateConstraints(
   tenant: TestTenant,
   {
@@ -416,8 +420,7 @@ async function violateConstraints(
   const invalidArchive = await rejection(
     db.updateTable('automations').set({ archived_at: activation }).where('id', '=', id).execute(),
   )
-  const result = await db.selectFrom('conversations').selectAll().where('id', '=', run.id).executeTakeFirstOrThrow()
-  const observedStatus = result.status
+  const observedStatus = (await conversationById(run.id)).status
   const tables = await sql<{
     table_name: string
     columns: string[]

@@ -112,7 +112,9 @@ and administrative queries in [`admin.ts`](packages/database/src/admin.ts).
 Reuse an existing repository method when multiple callers need the same query.
 
 Keep each Kysely execution in a named function, with at most one direct
-execution per function. Inside `atomic()` call these functions with the same
+execution per function. Return `executeTakeFirstOrThrow()` directly from a
+named query function or method. Await that function in the caller to process
+the row. Inside `atomic()` call these functions with the same
 transaction. Batch database lookups and writes outside loops and collection
 callbacks. For example, `enqueueEvents` joins a webhook batch to live profiles
 and current conversations before calling `pgmq.send_batch` in input order.
@@ -382,7 +384,7 @@ next action transactionally, just like a direct receipt.
 
 ### Database
 
-Kysely applies pending [numbered TypeScript migrations](packages/database/src/migrate.ts)
+Kysely applies pending [numbered TypeScript migrations](packages/database/src/migrations)
 in order when PGlite opens or the PostgreSQL deployment starts. The baseline creates
 the conversation schema on a fresh install and verifies existing installations in place.
 All eight application tables have `created_at` and `updated_at`.
@@ -503,9 +505,13 @@ Run just that test with `pnpm --dir apps/console exec vitest run test/smoke.test
 ### Pull request upgrades
 
 Each PR must work on an installation of its target branch. For each database
-change, add the next numbered TypeScript migration and register it in
+change, add the next numbered TypeScript file in
+[`src/migrations/`](packages/database/src/migrations) and register it in
 [`migrate.ts`](packages/database/src/migrate.ts). Leave released migrations
-unchanged. Any new database view needs an explicit design decision.
+unchanged. Use Kysely's Schema API for tables, columns, constraints and
+indexes, and the query builder for backfills. Keep PostgreSQL-specific
+operations such as triggers, locks and PGMQ setup in SQL.
+Any new database view needs an explicit design decision.
 
 Follow **expand–contract** for schema, stored data and queue formats.
 

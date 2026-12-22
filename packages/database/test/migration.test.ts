@@ -71,13 +71,12 @@ test('upgrading preserves earlier sandbox outcomes and keeps any deployed view a
   })
   const eventId = random.eventId()
   await env.setupSandboxEvent({ sandboxTenant, sessionId: random.id(), eventId, tenantId, automationId })
-  const timestamp = await env.getEventTimestamp({ eventId })
+  const { updated_at } = await env.getSandboxEvent({ eventId })
   const hadView = await env.getSandboxViewPresence()
 
   await env.migrate({ runtimeRoles: true })
 
-  expect(await env.getSandboxOutcome({ eventId })).toBe('unmatched')
-  expect(await env.getEventTimestamp({ eventId })).toEqual(timestamp)
+  expect(await env.getSandboxEvent({ eventId })).toMatchObject({ outcome: 'unmatched', updated_at })
   expect(await env.getSandboxViewPresence()).toBe(hadView)
 })
 

@@ -1,8 +1,8 @@
 import { Migrator } from 'kysely/migration'
-import * as baseline from './001_baseline.ts'
-import * as sandboxOutcomes from './002_sandbox_outcomes.ts'
 import type { Database } from './database.ts'
 import { runScript } from './migration-script.ts'
+import * as baseline from './migrations/001_baseline.ts'
+import * as sandboxOutcomes from './migrations/002_sandbox_outcomes.ts'
 import { sandboxAccount, sandboxTenant } from './sandbox.ts'
 import { atomic } from './transaction.ts'
 

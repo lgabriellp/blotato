@@ -4,10 +4,10 @@ import { type EventId, random } from '@blotato/testing/random'
 import { sql } from 'kysely'
 import { onTestFinished } from 'vitest'
 import { smokeSession as deployedSession } from '#base-migration'
-import { up as installBaseline } from '../src/001_baseline.ts'
 import type { Database } from '../src/database.ts'
 import { actions, deadLetters, migrationSession, seedProfile } from '../src/fixtures.ts'
 import { migrate } from '../src/migrate.ts'
+import { up as installBaseline } from '../src/migrations/001_baseline.ts'
 import { read } from '../src/queue.ts'
 import { receiveEvent } from '../src/runtime.ts'
 
@@ -222,23 +222,8 @@ export class TestEnv {
     }>`select to_regclass('public.sandbox_results') is not null as present`.execute(this.db)
     return rows[0].present
   }
-  async getSandboxOutcome({ eventId }: { eventId: EventId }) {
-    return (
-      await this.db
-        .selectFrom('sandbox_events')
-        .select('outcome')
-        .where('event_id', '=', eventId)
-        .executeTakeFirstOrThrow()
-    ).outcome
-  }
-  async getEventTimestamp({ eventId }: { eventId: EventId }) {
-    return (
-      await this.db
-        .selectFrom('sandbox_events')
-        .select('updated_at')
-        .where('event_id', '=', eventId)
-        .executeTakeFirstOrThrow()
-    ).updated_at
+  getSandboxEvent({ eventId }: { eventId: EventId }) {
+    return this.db.selectFrom('sandbox_events').selectAll().where('event_id', '=', eventId).executeTakeFirstOrThrow()
   }
   async processQueuedDm() {
     const { message } = await read(this.db, 'inbox')

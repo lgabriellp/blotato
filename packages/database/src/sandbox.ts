@@ -174,13 +174,17 @@ export function enqueueTest(db: Database, events: InstagramEvent[]) {
   })
 }
 
-export async function testResult(db: Database, message: SandboxMessage) {
-  const event = await db
+function sandboxEventOutcome(db: Database, message: SandboxMessage) {
+  return db
     .selectFrom('sandbox_events')
     .select('outcome')
     .where('event_id', '=', message.event_id)
     .where('session_id', '=', message.session_id)
     .executeTakeFirstOrThrow()
+}
+
+export async function testResult(db: Database, message: SandboxMessage) {
+  const event = await sandboxEventOutcome(db, message)
   if (!event.outcome || event.outcome === 'deferred') return
   const run = await sessionConversation(db, message.session_id)
   if (!run) {

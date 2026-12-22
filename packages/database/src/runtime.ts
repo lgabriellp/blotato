@@ -167,6 +167,28 @@ function conversation(db: Database, tenant: string, contact: string, trx?: Trans
   )
 }
 
+function updateConversationStep(
+  db: Database,
+  run: Run,
+  changes: {
+    step_index: number
+    last_comment_id?: string
+    status: 'running' | 'waiting' | 'completed'
+    expires_at: Date | typeof deadline | null
+  },
+  trx?: Transaction,
+) {
+  return (trx ?? db)
+    .updateTable('conversations')
+    .set(changes)
+    .where('tenant_id', '=', run.tenant_id)
+    .where('id', '=', run.id)
+    .where('status', '=', run.status)
+    .where('step_index', '=', run.step_index)
+    .returningAll()
+    .executeTakeFirstOrThrow()
+}
+
 async function move(
   db: Database,
   run: Run,
@@ -181,19 +203,12 @@ async function move(
     if (options.recovered && run.expires_at) return { status: 'waiting', expires_at: run.expires_at } as const
     return { status: 'waiting', expires_at: deadline } as const
   }
-  const updated = await (trx ?? db)
-    .updateTable('conversations')
-    .set({
-      step_index,
-      last_comment_id: options.commentId,
-      ...nextState(),
-    })
-    .where('tenant_id', '=', run.tenant_id)
-    .where('id', '=', run.id)
-    .where('status', '=', run.status)
-    .where('step_index', '=', run.step_index)
-    .returningAll()
-    .executeTakeFirstOrThrow()
+  const updated = await updateConversationStep(
+    db,
+    run,
+    { step_index, last_comment_id: options.commentId, ...nextState() },
+    trx,
+  )
   if (next?.kind === 'action') await enqueue(db, updated, trx)
   return updated
 }

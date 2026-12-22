@@ -62,6 +62,7 @@ test('repository queries are named, execute once per function and cannot hide in
   env.inspectQueries()
 
   expect(env.getQueryErrors()).toEqual([
+    'required-row-query:',
     'one-query-per-function:',
     'named-query:',
     'no-queries-in-loops:',
