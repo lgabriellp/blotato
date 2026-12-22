@@ -21,7 +21,6 @@ describe('comment → private DM', () => {
       ...keywordAutomation({ steps, keyword }),
       maxConversationsPerPerson: 1,
     })
-    expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
     expect(await env.getConversation({ conversation })).toMatchObject({ step_index: stepNames.sendDm })
@@ -60,7 +59,6 @@ describe('comment → request email → send link', () => {
     const env = new TestEnv()
     const keyword = random.keyword()
     const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
-    expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
     expect(await env.getConversation({ conversation })).toMatchObject({ step_index: stepNames.askForEmailDm })
@@ -94,13 +92,10 @@ describe('comment → request email → send link', () => {
     const env = new TestEnv()
     const keyword = random.keyword()
     const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
-    expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
-    expect(await env.getConversation({ conversation })).toMatchObject({ step_index: stepNames.askForEmailDm })
     const prompt = await env.claimDmDelivery({ conversation })
     await env.confirmDmDelivery({ claim: prompt })
-    expect(await env.getStepIndex({ automation })).toBe(stepNames.waitForEmailDm)
     const deadline = (await env.getConversation({ conversation })).expires_at!
     expect(await env.getConversation({ conversation })).toMatchObject({
       step_index: stepNames.waitForEmailDm,
@@ -124,14 +119,14 @@ describe('comment → request email → send link', () => {
     const openingId = random.eventId()
     const keyword = random.keyword()
     const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
-    expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword, eventId: openingId })
     const conversation = env.getStartedConversation({ automation })
-    expect(await env.getConversation({ conversation })).toMatchObject({ step_index: stepNames.askForEmailDm })
     const prompt = await env.claimDmDelivery({ conversation })
     await env.confirmDmDelivery({ claim: prompt })
-    expect(await env.getStepIndex({ automation })).toBe(stepNames.waitForEmailDm)
-    expect(await env.getConversation({ conversation })).toMatchObject({ status: 'waiting' })
+    expect(await env.getConversation({ conversation })).toMatchObject({
+      status: 'waiting',
+      step_index: stepNames.waitForEmailDm,
+    })
 
     await env.expireConversation({ conversation })
     expect(await env.getConversation({ conversation })).toMatchObject({ status: 'expired' })
@@ -162,13 +157,10 @@ describe('comment → request email twice → send link', () => {
     const env = new TestEnv()
     const keyword = random.keyword()
     const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
-    expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
-    expect(await env.getConversation({ conversation })).toMatchObject({ step_index: stepNames.askForEmailDm })
     const prompt = await env.claimDmDelivery({ conversation })
     await env.confirmDmDelivery({ claim: prompt })
-    expect(await env.getStepIndex({ automation })).toBe(stepNames.waitForEmailDm)
     const eventId = random.eventId()
     const text = random.email()
     expect(await env.getDmDeliveries({ conversation })).toHaveLength(1)
@@ -205,13 +197,10 @@ describe('comment → request email twice → send link', () => {
     const env = new TestEnv()
     const keyword = random.keyword()
     const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
-    expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
-    expect(await env.getConversation({ conversation })).toMatchObject({ step_index: stepNames.askForEmailDm })
     const prompt = await env.claimDmDelivery({ conversation })
     await env.confirmDmDelivery({ claim: prompt })
-    expect(await env.getStepIndex({ automation })).toBe(stepNames.waitForEmailDm)
     const original = await env.getConversation({ conversation })
     expect(await env.getConversation({ conversation })).toMatchObject({
       step_index: stepNames.waitForEmailDm,
@@ -264,13 +253,10 @@ describe('comment → request email, confirmation and billing email → send lin
     const env = new TestEnv()
     const keyword = random.keyword()
     const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
-    expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
-    expect(await env.getConversation({ conversation })).toMatchObject({ step_index: stepNames.askForEmailDm })
     const prompt = await env.claimDmDelivery({ conversation })
     await env.confirmDmDelivery({ claim: prompt })
-    expect(await env.getStepIndex({ automation })).toBe(stepNames.waitForEmailDm)
     expect(await env.getConversation({ conversation })).toMatchObject({
       step_index: stepNames.waitForEmailDm,
       status: 'waiting',
@@ -307,10 +293,8 @@ describe('comment → request email, confirmation and billing email → send lin
     const env = new TestEnv()
     const keyword = random.keyword()
     const automation = await env.setupAutomation(keywordAutomation({ steps, keyword }))
-    expect(await env.getStepIndex({ automation })).toBeUndefined()
     await env.receiveComment({ automation, text: keyword })
     const conversation = env.getStartedConversation({ automation })
-    expect(await env.getConversation({ conversation })).toMatchObject({ step_index: stepNames.askForEmailDm })
     const eventId = random.eventId()
     expect(await env.getLatestDmDelivery({ conversation })).toMatchObject({ status: 'pending' })
 

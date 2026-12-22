@@ -28,7 +28,10 @@ describe('Inbox processing without an automation', () => {
     const text = random.text()
     await env.enqueueDm({ tenantId: env.getTenantId(), accountId: env.getAccountId(), text, occurredAt: 0 })
     await env.enqueueDm({ eventId, text, tenantId: healthy, accountId: healthy })
+    expect(await env.getPendingJobs({ tenantId: env.getTenantId() })).toBe(1)
+
     await env.runJobs()
+
     expect(await env.getInteractions({ tenantId: healthy })).toMatchObject([{ event_id: eventId }])
     expect(await env.getPendingJobs({ tenantId: healthy })).toBe(0)
     expect(await env.getInteractions({ tenantId: env.getTenantId() })).toEqual([])
@@ -41,7 +44,6 @@ describe('comment → public reply', () => {
   test('DEL-19 without Instagram credentials the jobs worker never calls Meta and keeps live deliveries queued', async () => {
     const env = new TestEnv()
     await env.setupAutomation({ automation: keywordAutomation({ steps }), mode: 'live' })
-    expect(await env.getStepIndex()).toBeUndefined()
     const run = await env.receiveComment()
     expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     await env.claimDelivery({ id: run.id, step: stepNames.replyToComment })
@@ -62,7 +64,6 @@ describe('comment → public reply → private DM', () => {
   test('DEL-18 scheduled recovery never sends to Meta or looks up delivery history for a test tenant with credentials', async () => {
     const env = new TestEnv()
     await env.setupAutomation({ automation: keywordAutomation({ steps }), mode: 'test' })
-    expect(await env.getStepIndex()).toBeUndefined()
     const run = await env.receiveComment()
     expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     await env.claimDelivery({ id: run.id, step: stepNames.replyToComment })
@@ -83,9 +84,7 @@ describe('comment → public reply → private DM', () => {
     await env.setupAutomation({ automation: keywordAutomation({ steps }), mode: 'live' })
 
     env.setupReceipts({ reply: 'reply', prompt: 'prompt' })
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveComment()
-    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     await env.runJobs()
     expect(env.getMetaCalls()).toBe(0)
     await env.releaseOutbox()
@@ -94,8 +93,7 @@ describe('comment → public reply → private DM', () => {
     await env.runJobs({ settings })
     await env.runJobs({ settings })
     expect(env.getMetaCalls()).toBe(2)
-    expect(await env.getStepIndex()).toBe(stepNames.completed)
-    expect(await env.getConversations()).toMatchObject([{ status: 'completed' }])
+    expect(await env.getConversations()).toMatchObject([{ status: 'completed', step_index: stepNames.completed }])
     expect(await env.getActions()).toMatchObject([
       { attempts: 1, result_id: 'reply' },
       { attempts: 1, result_id: 'prompt' },
@@ -108,9 +106,7 @@ describe('comment → public reply → private DM', () => {
     await env.setupAutomation({ automation: keywordAutomation({ steps }), mode: 'live' })
 
     env.setupReceipts({ reply: 'reply', prompt: 'prompt' })
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveComment()
-    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     await env.processOutbox({ accountId: env.getAccountId(), token: 'old' })
     expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
     const other = random.accountId()
@@ -121,10 +117,9 @@ describe('comment → public reply → private DM', () => {
     await env.runJobs({
       settings: { INSTAGRAM_TOKENS: JSON.stringify({ [env.getAccountId()]: 'new', [other]: 'other' }) },
     })
-    expect(await env.getStepIndex()).toBe(stepNames.completed)
     expect(env.getAuthorization()).toEqual(['Bearer old', 'Bearer new'])
     expect(env.getPath()).toBe(`/v27.0/${env.getAccountId()}/messages`)
-    expect(await env.getConversations()).toMatchObject([{ status: 'completed' }])
+    expect(await env.getConversations()).toMatchObject([{ status: 'completed', step_index: stepNames.completed }])
   })
 })
 

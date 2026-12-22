@@ -18,7 +18,6 @@ describe('sandbox comment → public reply', () => {
       openingIndex: stepNames.receiveComment,
       replyIndex: stepNames.completed,
     })
-    expect(await env.getStepIndex({ session })).toBeUndefined()
     await env.sendComment({ session, text: keyword, eventId: session.openingId })
     expect(await env.getStepIndex({ session })).toBe(stepNames.completed)
 
@@ -44,13 +43,11 @@ describe('sandbox DM → reply by DM', () => {
   test('ROB-30 restarting completed simulations keeps each session and its actions independent', async () => {
     const env = new TestEnv()
     const session = await env.setupAutomation(directReply())
-    expect(await env.getStepIndex({ session })).toBeUndefined()
     await env.sendOpeningDm({ session })
     expect(env.getOpeningStatus({ session })).toBe(200)
     expect(await env.getStepIndex({ session })).toBe(stepNames.completed)
     for (let i = 0; i < 2; i++) {
       const sessionId = random.id()
-      expect(await env.getStepIndex({ session, sessionId })).toBeUndefined()
       await env.startSessionWithDm({ session, sessionId })
       expect(await env.getStepIndex({ session, sessionId })).toBe(stepNames.completed)
     }
@@ -66,15 +63,11 @@ describe('sandbox DM → reply by DM', () => {
   test('GAP-12 history reads cannot cross tenants by session or conversation ID', async () => {
     const env = new TestEnv()
     const session = await env.setupAutomation(directReply())
-    expect(await env.getStepIndex({ session })).toBeUndefined()
     await env.sendOpeningDm({ session })
-    expect(env.getOpeningStatus({ session })).toBe(200)
     expect(await env.getStepIndex({ session })).toBe(stepNames.completed)
 
     const other = await env.setupAutomation({ ...directReply(), shared: session })
-    expect(await env.getStepIndex({ session: other })).toBeUndefined()
     await env.sendOpeningDm({ session: other })
-    expect(env.getOpeningStatus({ session: other })).toBe(200)
     expect(await env.getStepIndex({ session: other })).toBe(stepNames.completed)
     await env.readForeignHistory({ owner: session, other })
 
@@ -88,10 +81,8 @@ describe('sandbox DM → reply by DM', () => {
   }, async () => {
     const env = new TestEnv()
     const session = await env.setupAutomation(directReply())
-    expect(await env.getStepIndex({ session })).toBeUndefined()
     await env.sendOpeningDm({ session })
-    expect(env.getOpeningStatus({ session })).toBe(200)
-    expect(await env.getStepIndex({ session })).toBe(stepNames.completed)
+    expect(env.getConversationId()).toEqual(expect.any(String))
 
     await env.openSessionsWithDm({ count: 99, text: session.keyword })
     await env.openSessionsWithDm({ count: 1, text: random.text() })
@@ -108,7 +99,6 @@ describe('sandbox DM → reply by DM', () => {
   test('GAP-06 opening the same fresh session twice at once with identical IDs is idempotent', async () => {
     const env = new TestEnv()
     const session = await env.setupAutomation(directReply())
-    expect(await env.getStepIndex({ session })).toBeUndefined()
     const sessionId = session.session_id
 
     await env.raceDms({ session, sessionId, eventId: random.eventId() })
@@ -122,7 +112,6 @@ describe('sandbox DM → reply by DM', () => {
   test('GAP-07 opening the same fresh session twice at once with different IDs keeps one opening', async () => {
     const env = new TestEnv()
     const session = await env.setupAutomation(directReply())
-    expect(await env.getStepIndex({ session })).toBeUndefined()
     const sessionId = session.session_id
 
     await env.raceDms({ session, sessionId })
@@ -189,10 +178,8 @@ describe('sandbox comment → request email → send thanks', () => {
         automations: [{ approved_at: expect.any(String), enabled_at: enabledTimestamp(enabled) }],
       })
       const sessionId = random.id()
-      expect(await env.getStepIndex({ session, sessionId })).toBeUndefined()
       await env.sendComment({ session, text: keyword, sessionId })
       expect(await env.getResponseBody()).toMatchObject({ index: stepNames.waitForEmailDm })
-      expect(await env.getStepIndex({ session, sessionId })).toBe(stepNames.waitForEmailDm)
       await env.sendDm({ session, text: email, sessionId })
       expect(await env.getResponseBody()).toMatchObject({ test: { status: 'completed' } })
       expect(await env.getStepIndex({ session, sessionId })).toBe(stepNames.completed)
@@ -230,7 +217,6 @@ describe('sandbox comment → public reply → request email → send thanks', (
       steps: [{ ...trigger, keyword }, ...steps.slice(1)],
     })
     const sessionId = session.session_id
-    expect(await env.getStepIndex({ session })).toBeUndefined()
     await env.sendComment({ session, text: random.text() })
     expect(await env.getResponseBody()).toMatchObject({
       index: stepNames.receiveComment,
@@ -251,7 +237,6 @@ describe('sandbox comment → public reply → request email → send thanks', (
     expect(await env.getStepIndex({ session })).toBe(stepNames.completed)
 
     const fresh = random.id()
-    expect(await env.getStepIndex({ session, sessionId: fresh })).toBeUndefined()
     await env.sendComment({ session, text: keyword, sessionId: fresh })
     expect(await env.getResponseBody()).toMatchObject({ index: stepNames.waitForEmailDm })
     expect(await env.getStepIndex({ session, sessionId: fresh })).toBe(stepNames.waitForEmailDm)
@@ -324,7 +309,6 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-41 a timely DM matching both rules completes the original conversation once', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
       expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
@@ -350,10 +334,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('GAP-11 a username differing only in case continues the same session', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       await env.sendDm({ session, uppercaseUsername: true, text: random.email() })
 
@@ -364,15 +345,12 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-25 switching usernames requires a fresh session', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       const username = random.username()
       const before = await env.getHistory()
       await env.sendDm({ session: { ...session, username }, text: random.email() })
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       expect(await env.getHistory()).toEqual(before)
 
       await env.startSessionWithDm({ session, username })
@@ -389,13 +367,10 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test.each(['edit', 'archive'])('ROB-26 reject sandbox DMs after an automation %s', async (mode) => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       await env.changeAutomation({ mode })
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       await env.sendDm({ session, text: `${session.keyword} ${random.email()}` })
 
       expect(env.getStatus()).toBe(400)
@@ -407,9 +382,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('GAP-14 a reply to a failed conversation is rejected cleanly', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       await env.setupStatus({ session, status: 'failed' })
@@ -423,9 +396,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('GAP-13 a session stuck in running does not affect a fresh session', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       await env.setupStatus({ session, status: 'running' })
@@ -445,9 +416,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-24 a different automation cannot take over a session in the same tenant', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       await env.borrowSession({ text: `${session.keyword} ${random.email()}`, session, sameTenant: true })
@@ -464,9 +433,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-23 a session cannot be borrowed by another tenant with a valid automation', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       const tenantId = await env.borrowSession({
@@ -485,10 +452,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-32 concurrent live and sandbox DMs with identical event and contact IDs stay isolated', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       const accountId = random.id()
       const tenantId = random.id()
       await env.setupLiveAutomation({
@@ -523,10 +487,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('GAP-10 a retry with upper-case IDs is the same request', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       const dm = { session, text: random.email(), eventId: random.eventId() }
 
       await env.sendDm(dm)
@@ -539,12 +500,9 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-22 changing DM text under the same event ID is rejected without mutating the timeline', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       const dm = await env.sendDm({ session, text: random.invalidEmail() })
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
+      expect(await env.getEventStatuses()).toContain('unmatched')
       const before = await env.getHistory()
 
       await env.redeliverDm({ dm, text: `${session.keyword} ${random.email()}` })
@@ -558,9 +516,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('GAP-02 reusing the opening event ID for a later step is rejected, not a 500', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       await env.sendDm({ session, eventId: session.openingId, text: random.email() })
@@ -572,15 +528,11 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('GAP-01 an event ID already used by another session is rejected, not a 500', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       const other = await env.setupAutomation({ ...emailAutomation(), shared: session })
-      expect(await env.getStepIndex({ session: other })).toBeUndefined()
       await env.sendOpeningDm({ session: other })
-      expect(env.getOpeningStatus({ session: other })).toBe(200)
       expect(await env.getStepIndex({ session: other })).toBe(stepNames.waitForEmailDm)
       await env.startSessionWithDm({ session: other, username: other.username, eventId: session.openingId })
 
@@ -590,10 +542,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-27 redelivering a DM after losing the response returns the committed result unchanged', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       const dm = await env.sendDm({ session, text: `${session.keyword} ${random.email()}` })
       await env.discardResponse()
@@ -611,12 +560,9 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-45 retrying the opening DM after an unmatched DM preserves the original conversation', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       await env.sendDm({ session, text: random.invalidEmail() })
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
+      expect(await env.getEventStatuses()).toContain('unmatched')
       const before = await env.getHistory()
 
       await env.redeliverOpeningDm({ session })
@@ -635,20 +581,15 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-46 retrying an older unmatched DM at the same step leaves the timeline unchanged', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       const firstDm = await env.sendDm({ session, text: random.invalidEmail() })
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       await env.sendDm({ session, text: random.invalidEmail() })
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
+      expect(await env.getEventStatuses()).toEqual(['matched', 'accepted', 'unmatched', 'unmatched'])
       const before = await env.getHistory()
 
       await env.redeliverDm({ dm: firstDm })
 
       expect(env.getStatuses()).toEqual([200, 200, 200])
-      expect(await env.getEventStatuses()).toEqual(['matched', 'accepted', 'unmatched', 'unmatched'])
       expect(await env.getResponseStepIndex()).toBe(await env.getResponseStepIndex({ attempt: 0 }))
       expect(await env.getHistory()).toEqual(before)
       expect(await env.getInteractions()).toHaveLength(3)
@@ -662,10 +603,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-21 two concurrent submissions of the same DM produce one action', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       await env.raceDms({
         sessionId: session.session_id,
@@ -693,9 +631,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('GAP-05 two different replies racing at the same step produce one completion', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       await env.raceDms({ session, sessionId: session.session_id, text: random.email() })
@@ -711,10 +647,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-28 an incomplete drain leaves the DM queued for a safe retry', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
       const dm = await env.sendDmWithDeferredDrain({ text: `${session.keyword} ${random.email()}`, session })
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
@@ -734,10 +667,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('GAP-03 a drain that reports the profile missing fails safely and a retry completes', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       const dm = { session, text: random.email(), eventId: random.eventId() }
 
       await env.sendDm({ ...dm, drain: 'missing' })
@@ -751,10 +681,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('GAP-04 a drain that throws fails safely and a retry completes', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
-      expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       const dm = { session, text: random.email(), eventId: random.eventId() }
 
       await env.sendDm({ ...dm, drain: 'throw' })
@@ -768,7 +695,6 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-31 a crash after session creation but before enqueue can be retried with the original IDs', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       const sessionId = session.session_id
       const dm = await env.interruptOpeningDm({ sessionId })
       expect(env.getStatuses()).toEqual([500])
@@ -790,9 +716,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-47 an expired DM that misses the opening rule returns no actionable step', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       await env.setupExpiration()
 
@@ -811,9 +735,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-42 a late DM matching the opening rule is consumed without starting another conversation', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       await env.setupExpiration()
 
@@ -833,9 +755,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
       async (_, matches) => {
         const env = new TestEnv()
         const session = await env.setupAutomation(emailAutomation())
-        expect(await env.getStepIndex({ session })).toBeUndefined()
         await env.sendOpeningDm({ session })
-        expect(env.getOpeningStatus({ session })).toBe(200)
         expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
 
         let text: string = random.email()
@@ -851,9 +771,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-43 a new sandbox session can start after a queued DM expires', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       await env.sendDmWithDeferredDrain({ text: `${session.keyword} ${random.email()}`, session })
       expect(await env.getPendingJobs()).toBe(1)
@@ -871,9 +789,7 @@ describe('sandbox DM → request email → receive email → send thanks', () =>
     test('ROB-44 an expired sandbox DM cannot block the general worker from processing another profile', async () => {
       const env = new TestEnv()
       const session = await env.setupAutomation(emailAutomation())
-      expect(await env.getStepIndex({ session })).toBeUndefined()
       await env.sendOpeningDm({ session })
-      expect(env.getOpeningStatus({ session })).toBe(200)
       expect(await env.getStepIndex({ session })).toBe(stepNames.waitForEmailDm)
       await env.sendDmWithDeferredDrain({ text: `${session.keyword} ${random.email()}`, session })
       expect(await env.getPendingJobs()).toBe(1)

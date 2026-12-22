@@ -124,7 +124,6 @@ describe('comment → public reply', () => {
     expect(env.getOutbox()).toBeUndefined()
     expect(await env.getStepIndex()).toBeUndefined()
     await env.processInbox()
-    expect(env.getProcessed()).toBe(true)
     expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     expect(await env.getFinalStatus()).toBe('running')
   })
@@ -134,7 +133,6 @@ describe('comment → public reply', () => {
     await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
     const eventId = random.eventId()
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveComment()
     expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     await env.postComment({ eventId, text: env.getKeyword() })
@@ -142,7 +140,6 @@ describe('comment → public reply', () => {
     await env.processOutbox({ request: async () => Response.json({ error: { code: 10 } }, { status: 400 }) })
     expect(await env.getFinalStatus()).toBe('failed')
     await env.processInbox()
-    expect(env.getProcessed()).toBe(true)
     await env.readOutbox()
     expect(env.getOutbox()).toBeUndefined()
     expect(await env.getInteractions()).toContainEqual({
@@ -179,9 +176,7 @@ describe('comment → public reply', () => {
     const env = new TestEnv()
     await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveComment()
-    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     await env.processOutbox({ request: async () => new Response(null, { status: 429 }) })
     expect(await env.getDelays()).toHaveLength(1)
     await env.disable()
@@ -197,9 +192,7 @@ describe('comment → public reply', () => {
     const env = new TestEnv()
     await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveComment()
-    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     const request = async () => Response.json({ error: { code: 4 } }, { status: 429 })
     for (const [min, max] of [
       [1.5, 4.5],
@@ -230,9 +223,7 @@ describe('comment → public reply', () => {
     const env = new TestEnv()
     await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveComment()
-    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     const request = async () => {
       await env.releaseOutbox()
       await env.processOutbox({ request })
@@ -252,9 +243,7 @@ describe('comment → private DM', () => {
   test('a private reply receipt for someone other than the commenter leaves delivery unconfirmed', async () => {
     const env = new TestEnv()
     await env.setupAutomation({ automation: keywordAutomation({ steps }) })
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveComment()
-    expect(await env.getStepIndex()).toBe(stepNames.sendDm)
 
     await env.processOutbox({
       request: async () => Response.json({ message_id: random.id(), recipient_id: random.contactId() }),
@@ -277,9 +266,7 @@ describe('incoming DM → send guide by DM', () => {
     const { steps, stepNames } = directGuide()
     await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveDm({ text: env.getKeyword() })
-    expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
     await env.processOutbox({ request: async () => Response.json({ error: { code: 4 } }, { status: 429 }) })
     expect(env.getSendCount()).toBe(1)
     await env.enqueueDelivery({ step: stepNames.sendGuideDm })
@@ -288,7 +275,6 @@ describe('incoming DM → send guide by DM', () => {
     expect(env.getSendCount()).toBe(1)
     await env.releaseOutbox()
     await env.processOutbox()
-    expect(env.getProcessed()).toBe(true)
     expect(env.getSendCount()).toBe(2)
     expect(await env.getFinalStatus()).toBe('completed')
   })
@@ -298,9 +284,7 @@ describe('incoming DM → send guide by DM', () => {
     const { steps, stepNames } = directGuide()
     await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveDm({ text: env.getKeyword() })
-    expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
     await env.processOutbox({
       request: async () => Response.json({ message_id: random.id(), recipient_id: random.contactId() }),
     })
@@ -367,9 +351,7 @@ describe('incoming DM → send guide by DM', () => {
       const { steps, stepNames, text } = directGuide()
       await env.setupAutomation({ automation: keywordAutomation({ steps }), contactId })
 
-      expect(await env.getStepIndex()).toBeUndefined()
       await env.receiveDm({ text: env.getKeyword() })
-      expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
       if (attempts === 2) {
         await env.processOutbox({ request: async () => new Response(null, { status: 429 }) })
         await env.processOutbox()
@@ -433,9 +415,7 @@ describe('comment → public reply → private DM', () => {
     const env = new TestEnv()
     await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveComment()
-    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     await env.processOutbox({
       request: async (...args) => {
         const receipt = await env.acceptDelivery({ args })
@@ -460,10 +440,8 @@ describe('comment → public reply → private DM', () => {
     const env = new TestEnv()
     await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-    expect(await env.getStepIndex()).toBeUndefined()
     const eventId = random.eventId()
     await env.receiveComment({ eventId })
-    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     await env.processOutbox()
     expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
     await env.processOutbox({ request: async () => Response.json({ error: { code: 10 } }, { status: 403 }) })
@@ -486,7 +464,6 @@ describe('comment → public reply → private DM', () => {
     await env.setupAutomation({ automation: keywordAutomation({ steps }), commentId })
 
     const eventId = random.eventId()
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.receiveComment({ eventId: commentId })
     expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     await env.enqueueComment({ eventId, mediaId: random.id() })
@@ -531,9 +508,8 @@ describe('comment → request email by DM → send guide', () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-      expect(await env.getStepIndex()).toBeUndefined()
       await env.performInteractions({ interactions: throughPrompt() })
-      expect(env.getStepIndexes()).toEqual([stepNames.askForEmailDm, stepNames.waitForEmailDm])
+      expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
       await env.setupAdditionalAutomation({
         steps: [incoming, { ...dm, text: random.text() }],
         approval: { input: random.text(), replies: [] },
@@ -551,9 +527,8 @@ describe('comment → request email by DM → send guide', () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-      expect(await env.getStepIndex()).toBeUndefined()
       await env.performInteractions({ interactions: throughPrompt() })
-      expect(env.getStepIndexes()).toEqual([stepNames.askForEmailDm, stepNames.waitForEmailDm])
+      expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
       const { id } = await env.getCurrentConversation()
       await env.enqueueDms({
         messages: Array.from({ length: 2 }, () => ({ eventId: random.eventId(), text: random.email() })),
@@ -562,7 +537,6 @@ describe('comment → request email by DM → send guide', () => {
       expect(env.getJobs()).toEqual([true, true])
       expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
       await env.processOutbox()
-      expect(env.getProcessed()).toBe(true)
       await env.processOutbox()
       expect(env.getProcessed()).toBe(false)
       expect(await env.getInteractions()).toHaveLength(3)
@@ -575,9 +549,8 @@ describe('comment → request email by DM → send guide', () => {
       await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
       const eventId = random.eventId()
-      expect(await env.getStepIndex()).toBeUndefined()
       await env.performInteractions({ interactions: throughPrompt() })
-      expect(env.getStepIndexes()).toEqual([stepNames.askForEmailDm, stepNames.waitForEmailDm])
+      expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
       await env.setupAdditionalAutomation({
         steps: [incoming, { ...dm, text: random.text() }],
         approval: { input: random.text(), replies: [] },
@@ -587,7 +560,6 @@ describe('comment → request email by DM → send guide', () => {
       await env.expireConversations()
       await env.processInbox()
 
-      expect(env.getProcessed()).toBe(true)
       expect(await env.getConversations()).toMatchObject([{ id: original.id, status: 'expired' }])
       expect(await env.getInteractions()).toContainEqual({
         event_id: eventId,
@@ -601,9 +573,8 @@ describe('comment → request email by DM → send guide', () => {
       await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
       const eventId = random.eventId()
-      expect(await env.getStepIndex()).toBeUndefined()
       await env.performInteractions({ interactions: throughPrompt() })
-      expect(env.getStepIndexes()).toEqual([stepNames.askForEmailDm, stepNames.waitForEmailDm])
+      expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
       const first = await env.getCurrentConversation()
       await env.enqueueDms({ messages: [{ eventId, text: random.email() }] })
       await env.expireConversations()
@@ -626,7 +597,6 @@ describe('comment → request email by DM → send guide', () => {
       await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
       const eventId = random.eventId()
-      expect(await env.getStepIndex()).toBeUndefined()
       await env.receiveComment()
       expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
       await env.processOutbox({ request: async () => new Response(null, { status: 429 }) })
@@ -649,9 +619,7 @@ describe('comment → request email by DM → send guide', () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-      expect(await env.getStepIndex()).toBeUndefined()
       await env.receiveComment()
-      expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
       await env.processOutbox({ request: async () => new Response(null, { status: 429 }) })
       expect(await env.getActions()).toMatchObject([{ status: 'pending', attempts: 1 }])
       await env.releaseOutbox()
@@ -691,7 +659,6 @@ describe('comment → request email by DM → send guide', () => {
         const env = new TestEnv()
         await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-        expect(await env.getStepIndex()).toBeUndefined()
         await env.receiveComment()
         expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
         const claim = await env.claimDelivery({ step: stepNames.askForEmailDm })
@@ -727,7 +694,6 @@ describe('comment → request email by DM → send guide', () => {
         env.selectAccount({ account })
         expect(await env.getStepIndex()).toBeUndefined()
         await env.performInteractions({ interactions: throughPrompt({ commentId }) })
-        expect(env.getStepIndexes()).toEqual([stepNames.askForEmailDm, stepNames.waitForEmailDm])
         await env.enqueueDms({ messages: [sharedDm] })
       }
       for (const account of [first, second]) {
@@ -750,9 +716,8 @@ describe('comment → request email by DM → send guide', () => {
       const env = new TestEnv()
       await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-      expect(await env.getStepIndex()).toBeUndefined()
       await env.performInteractions({ interactions: throughEmailDm() })
-      expect(env.getStepIndexes()).toEqual([stepNames.askForEmailDm, stepNames.waitForEmailDm, stepNames.sendGuideDm])
+      expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
       const id = (await env.getDelivery({ step: stepNames.askForEmailDm })).result_id
       expect(await env.getDelivery({ step: stepNames.askForEmailDm })).toHaveProperty('result_id', expect.any(String))
       await env.processOutbox({
@@ -773,7 +738,6 @@ describe('comment → request email by DM → send guide', () => {
       const contactId = random.contactId()
       await env.setupAutomation({ automation: keywordAutomation({ steps }), contactId })
 
-      expect(await env.getStepIndex()).toBeUndefined()
       await env.receiveComment()
       expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
       await env.processOutbox({
@@ -825,7 +789,6 @@ describe('comment → request email by DM → send guide', () => {
       await env.receiveDm({ text: random.email(), replyTo: promptId })
       expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
       await env.processOutbox()
-      expect(env.getProcessed()).toBe(true)
       await env.processOutbox()
       expect(env.getProcessed()).toBe(false)
       expect(await env.getDeliveries()).toMatchObject([
@@ -889,7 +852,6 @@ describe('comment → public reply → request email by DM → send guide', () =
     const commentId = random.eventId()
     await env.setupAutomation({ automation: keywordAutomation({ steps }), contactId, commentId })
 
-    expect(await env.getStepIndex()).toBeUndefined()
     await env.notify({ channel: 'comment', text: random.text() })
     expect(await env.getStepIndex()).toBeUndefined()
     await env.processOutbox()

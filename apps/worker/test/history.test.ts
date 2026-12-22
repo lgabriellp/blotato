@@ -19,7 +19,6 @@ describe('incoming DM → send DM', () => {
   test('ROB-37 repeated history outages preserve one send attempt until recovery', async () => {
     const env = new TestEnv()
     await env.setupAutomation({ steps, approval: { input: random.text(), replies: [] } })
-    expect(await env.getStepIndex()).toBeUndefined()
     const run = await env.receiveDm({ dm: pricingEvents().message })
     expect(await env.getStepIndex()).toBe(stepNames.sendDm)
     await env.claimDelivery({ run })
@@ -43,9 +42,10 @@ describe('incoming DM → send DM', () => {
       },
     })
     await env.reconcile({ accountId: env.getAccountId() })
-    expect(await env.getStepIndex()).toBe(stepNames.completed)
     expect(await env.getActions()).toMatchObject([{ status: 'accepted', attempts: 1, result_id: 'restored' }])
-    expect(await env.getConversations()).toMatchObject([{ id: run.id, status: 'completed' }])
+    expect(await env.getConversations()).toMatchObject([
+      { id: run.id, status: 'completed', step_index: stepNames.completed },
+    ])
   })
   test('ROB-36 a history sweep leaves the 21st candidate for the next invocation', async () => {
     const env = new TestEnv()
@@ -78,9 +78,7 @@ describe('incoming DM → two outgoing DMs', () => {
     const env = new TestEnv()
     await env.setupAutomation({ steps, approval: { input: random.text(), replies: [] } })
     const { message } = pricingEvents()
-    expect(await env.getStepIndex()).toBeUndefined()
     const run = await env.receiveDm({ dm: message })
-    expect(await env.getStepIndex()).toBe(stepNames.firstDm)
     const claim = (await env.claimDelivery({ run }))!
     const second = (await env.recordReceipt({ claim, result: { resultId: 'used' } }))!
     expect(await env.getStepIndex()).toBe(stepNames.secondDm)
@@ -162,7 +160,6 @@ describe('comment → request email → send link', () => {
     const env = new TestEnv()
     const { event } = pricingEvents()
     await env.setupAutomation({ steps, approval: { input: event.text, replies: [random.email()] } })
-    expect(await env.getStepIndex()).toBeUndefined()
     const run = await env.receiveComment({ comment: event })
     expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
     await env.claimDelivery({ run })
@@ -212,9 +209,7 @@ describe('comment → public reply → request email → send link', () => {
         })
       },
     })
-    expect(await env.getStepIndex()).toBeUndefined()
     const run = await env.receiveComment({ comment: event })
-    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
     const first = (await env.claimDelivery({ run }))!
     await env.ageAttempt({ step: stepNames.replyToComment })
     await env.reconcile({ accountId: env.getAccountId() })

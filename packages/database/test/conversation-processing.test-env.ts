@@ -29,9 +29,6 @@ export class TestEnv {
     this.key = await shop.activate(steps, approval, maxConversationsPerPerson)
     return shop
   }
-  getStepIndex({ automation }: { automation: Shop }) {
-    return conversations(db, automation.tenant_id).then((rows) => rows[0]?.step_index)
-  }
   async claimDmDelivery({ conversation }: Subject) {
     return conversation.shop.claim(await this.getConversation({ conversation }))
   }

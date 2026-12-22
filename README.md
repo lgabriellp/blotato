@@ -501,6 +501,11 @@ only a profile. A public reply retry needs a comment and one reply. Add a
 second action when checking that a receipt schedules it, and a waiting step
 when checking how the next input is handled.
 
+Cover the successful path in the simplest test. Each later test creates
+its own data and skips setup assertions that its outcome already proves.
+Before a failure or retry, check any prerequisite needed to rule out a
+false positive, such as a stored receipt or an unmatched DM.
+
 Group conversation tests by automation in a `describe` block. Start with the
 simplest interaction. Use `defineSteps` to build the automation and its typed
 `stepNames` index map from the same ordered definition. Give repeated prompts
@@ -509,8 +514,10 @@ distinct names. `stepNames.completed` is the index just past the last step.
 Define the steps, approval example and any reusable interactions in the test
 suite. `setupAutomation` activates the supplied definition. Use
 `receiveComment` or `receiveDm` for individual inputs, or pass a sequence to
-`performInteractions` and check the saved index after every input with
-`getStepIndexes()`. The worker processes automatic replies between inputs.
+`performInteractions`. The worker processes automatic replies between inputs.
+In conversation progression tests, check the saved index after every input
+with `getStepIndexes()`. In queue tests, check only the state relevant to
+the job under test.
 
 ```ts
 function commentThenEmail({ keyword }: { keyword: Keyword }) {

@@ -297,18 +297,12 @@ export class TestEnv {
   selectAccount({ account }: { account: Shop }) {
     this.shop = account
   }
-  private indexes: (number | undefined)[] = []
   async performInteractions({ interactions }: { interactions: readonly Interaction[] }) {
-    this.indexes = []
     for (const action of interactions) {
       if (action === 'deliver') await this.processOutbox()
       if (typeof action === 'object' && 'comment' in action) await this.receiveComment({ eventId: action.comment })
       if (typeof action === 'object' && 'dm' in action) await this.receiveDm({ text: action.dm })
-      this.indexes.push(await this.getStepIndex())
     }
-  }
-  getStepIndexes() {
-    return this.indexes
   }
 
   private response!: Response
