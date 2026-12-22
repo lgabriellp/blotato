@@ -8,13 +8,13 @@ import {
   type Tenant,
   type TestConversation,
   type Trigger,
+  workflowColors,
 } from '@bloatato/contracts'
-import { hasEmail } from '@bloatato/domain/conversation'
 import { simulate } from '@bloatato/domain/simulation'
-import { type Ref, useEffect, useRef, useState } from 'react'
-import { Icon, triggerSummary, WorkflowPreview } from './art'
+import { type Ref, useEffect, useId, useRef, useState } from 'react'
+import { Icon, WorkflowPreview } from './art'
 import { Avatar, ConflictNotice, FieldError } from './forms'
-import { ConversationProgress, CurrentTest } from './test-history'
+import { CurrentTest, requirements } from './test-history'
 
 type Run = {
   index: number
@@ -24,6 +24,10 @@ type Run = {
 }
 
 export const emptyRun: Run = { index: 0, inputs: [], messages: [], unread: false }
+
+export function guestUsername() {
+  return `guest_${crypto.randomUUID().slice(0, 8)}`
+}
 
 function onPost({ type }: { type: Trigger['type'] | Action['type'] }) {
   return type === 'comment.received' || type === 'comment.send'
@@ -48,8 +52,45 @@ export function sendMessage(item: Automation, run: Run, text: string, index = ex
   return { index, inputs, messages: [...messages, ...responses], unread }
 }
 
-function suggestion({ keyword = '', containsEmail }: Trigger) {
-  return [keyword, containsEmail && !hasEmail(keyword) && 'mia@example.com'].filter(Boolean).join(' ') || 'Hello!'
+function instruction(trigger: Trigger, post: boolean) {
+  if (post !== onPost(trigger)) {
+    if (post) return 'Open your DMs to continue.'
+    return 'Open the post to leave a comment.'
+  }
+  const needs = requirements(trigger)
+  if (post) return `Leave a comment with ${needs}.`
+  if (needs) return `Send a DM with ${needs}.`
+  return 'Send any DM to continue.'
+}
+
+function previewHint(test: TestConversation | undefined, next: Step | undefined, post: boolean, approved: boolean) {
+  if (test?.status === 'expired')
+    return (
+      <>
+        <strong>Conversation expired</strong>Start over to try again.
+      </>
+    )
+  if (!next)
+    return (
+      <>
+        <strong>
+          <Icon name="check" size={16} /> Conversation completed
+        </strong>
+        {approved && 'Start over to try another test.'}
+        {!approved && 'Happy with the replies? Approve this version. You can enable it separately.'}
+      </>
+    )
+  if (next.kind !== 'trigger') return null
+  let feedback = ''
+  if (test?.conversation_id && test.events.findLast((event) => event.rule)?.step === 0)
+    feedback = 'Conversation started.'
+  if (post === onPost(next) && test?.events.at(-1)?.status === 'unmatched') feedback = 'That didn’t match.'
+  return (
+    <>
+      <strong>{feedback}</strong>
+      {instruction(next, post)}
+    </>
+  )
 }
 
 function threadNames(unread: boolean) {
@@ -153,7 +194,7 @@ export function Conversation({
   if (trigger.kind !== 'trigger') throw new Error('Missing entry trigger.')
   const startsOnPost = onPost(trigger)
   const [post, setPost] = useState(startsOnPost)
-  const [user, setUser] = useState('mia.chen')
+  const [user, setUser] = useState(guestUsername)
   const [editing, setEditing] = useState(false)
   const [run, setRun] = useState(emptyRun)
   const [draft, setDraft] = useState('')
@@ -162,19 +203,19 @@ export function Conversation({
   const [error, setError] = useState('')
   const [retry, setRetry] = useState<SandboxMessage>()
   const feed = useRef<HTMLDivElement>(null)
+  const hintId = useId()
   const [input, ...replies] = run.inputs
-  const complete = run.index === steps.length
-  function pendingTrigger() {
-    if (test?.status === 'expired') return
-    const step = steps[run.index]
-    if (step?.kind === 'trigger' && post === onPost(step)) return step
-  }
-  const pending = pendingTrigger()
-  const missed = !sending && !!pending && run.messages.at(-1)?.type === pending.type
+  const next = steps[run.index]
+  const expired = test?.status === 'expired'
+  const approved = !!item.approved_at
+  const pending = !expired && next?.kind === 'trigger' && post === onPost(next)
+  const waiting = !expired && !!next && !pending
+  const restartHere = expired || (!next && approved)
+  const showHint = !sending && !busy && !editing && !error
+  const { background, color } = workflowColors[cover]
   const labels = thread(post, run.unread)
   const comments = run.messages.filter(onPost)
   const dms = run.messages.filter((message) => !onPost(message))
-  const waiting = !complete && !pending
   const disabled = busy || editing
   function canSwitch() {
     if (sending) return false
@@ -202,7 +243,7 @@ export function Conversation({
       event_id: crypto.randomUUID(),
       username: user,
       step_index: run.index,
-      type: pending.type,
+      type: next.type,
       text: draft,
     }
     try {
@@ -229,7 +270,8 @@ export function Conversation({
     }
   }
 
-  function restart() {
+  function restart(username: string) {
+    setUser(username)
     setRetry(undefined)
     setTest(undefined)
     setError('')
@@ -239,16 +281,31 @@ export function Conversation({
     setEditing(false)
   }
 
+  const restartButton = (
+    <button type="button" className="test" disabled={busy || sending} onClick={() => restart(guestUsername())}>
+      <Icon name="reset" size={15} />
+      Start over
+    </button>
+  )
+  const threadLink = (
+    <ThreadLink
+      canSwitch={canSwitch()}
+      post={post}
+      unread={run.unread}
+      label={labels.other}
+      open={() => {
+        setPost(!post)
+        setRun({ ...run, unread: false })
+      }}
+    />
+  )
   return (
     <div className="preview conversation">
       <div className="phone">
         <header>
           <Avatar tenant={tenant} />
           <b>{tenant.handle}</b>
-          <button type="button" className="test" disabled={busy || sending} onClick={restart}>
-            <Icon name="reset" size={15} />
-            Start over
-          </button>
+          {!restartHere && restartButton}
           <Icon name="instagram" size={22} />
         </header>
         <PostThread
@@ -262,50 +319,38 @@ export function Conversation({
         />
         <DirectMessages post={post} tenant={tenant} dms={dms} feed={feed} />
         <div className="phone-controls">
-          <ThreadLink
-            canSwitch={canSwitch()}
-            post={post}
-            unread={run.unread}
-            label={labels.other}
-            open={() => {
-              setPost(!post)
-              setRun({ ...run, unread: false })
-            }}
-          />
-          <ConversationProgress test={test} />
-          <MessageComposer
-            pending={pending}
-            labels={labels}
-            missed={missed}
-            draft={draft}
-            setDraft={setDraft}
-            disabled={disabled}
-            sending={sending}
-            locked={!!retry || sending}
-            send={send}
-          />
+          {!waiting && threadLink}
+          <div className="preview-action">
+            <div id={hintId} role="status" className="preview-hint" style={{ background, color }}>
+              {showHint && previewHint(test, next, post, approved)}
+            </div>
+            {waiting && threadLink}
+            <MessageComposer
+              pending={pending}
+              hintId={hintId}
+              labels={labels}
+              draft={draft}
+              setDraft={setDraft}
+              disabled={disabled}
+              sending={sending}
+              locked={!!retry || sending}
+              send={send}
+            />
+            {restartHere && restartButton}
+            <Approval
+              visible={!next && !approved}
+              disabled={disabled}
+              approve={() => approve(item, [{ input, replies }])}
+            />
+          </div>
           <FieldError invalid={!!error} role="alert">
             {error}
           </FieldError>
-          <Approval
-            complete={complete}
-            approved={!!item.approved_at}
-            disabled={disabled}
-            approve={() => approve(item, [{ input, replies }])}
-          />
           <ConflictNotice items={items} tenant={tenant} id={item.id} trigger={trigger} input={input ?? draft} />
         </div>
         <footer>
           <TestUser editing={editing} user={user} busy={busy || sending} edit={() => setEditing(true)} />
-          <EditTestUser
-            editing={editing}
-            user={user}
-            cancel={() => setEditing(false)}
-            save={(name) => {
-              setUser(name)
-              restart()
-            }}
-          />
+          <EditTestUser editing={editing} user={user} cancel={() => setEditing(false)} save={restart} />
         </footer>
         <CurrentTest test={test} />
       </div>
@@ -456,21 +501,21 @@ function ThreadLink({
 }
 
 function MessageComposer({
+  pending,
   locked,
   sending,
-  pending,
+  hintId,
   labels,
-  missed,
   draft,
   setDraft,
   disabled,
   send,
 }: {
+  pending: boolean
   locked: boolean
   sending: boolean
-  pending?: Trigger
+  hintId: string
   labels: ReturnType<typeof thread>
-  missed: boolean
   draft: string
   setDraft: (draft: string) => void
   disabled: boolean
@@ -497,6 +542,7 @@ function MessageComposer({
           autoComplete="off"
           value={draft}
           aria-label={labels.field}
+          aria-describedby={hintId}
           placeholder={labels.placeholder}
           onChange={(e) => setDraft(e.target.value)}
         />
@@ -505,55 +551,16 @@ function MessageComposer({
           {!sending && labels.submit}
         </button>
       </div>
-      <div className="composer-hint">
-        <small role="status">
-          {sending && 'Testing your automation…'}
-          {missed && 'Message didn’t match. '}
-          {!sending && triggerSummary(pending)}
-        </small>
-        <button
-          type="button"
-          className="text-link"
-          disabled={locked}
-          onClick={() => {
-            setDraft(suggestion(pending))
-            composer.current?.focus()
-          }}
-        >
-          Use sample
-        </button>
-      </div>
     </form>
   )
 }
 
-function Approval({
-  complete,
-  approved,
-  disabled,
-  approve,
-}: {
-  complete: boolean
-  approved: boolean
-  disabled: boolean
-  approve: () => void
-}) {
-  if (!complete) return null
-
-  const status = (
-    <strong role="status">
-      <Icon name="check" size={16} /> Conversation completed
-    </strong>
-  )
-  if (approved) return status
+function Approval({ visible, disabled, approve }: { visible: boolean; disabled: boolean; approve: () => void }) {
+  if (!visible) return null
   return (
-    <>
-      {status}
-      <small>Approve this version when you’re happy with the replies. You can enable it separately.</small>
-      <button type="button" className="button primary" disabled={disabled} onClick={approve}>
-        Approve this version
-      </button>
-    </>
+    <button type="button" className="button primary" disabled={disabled} onClick={approve}>
+      Approve this version
+    </button>
   )
 }
 
@@ -563,7 +570,7 @@ function TestUser({ editing, user, busy, edit }: { editing: boolean; user: strin
   return (
     <>
       <span>
-        Testing as <b>@{user}</b>
+        You’re playing as <b>@{user}</b>
       </span>
       <button className="text-link" type="button" disabled={busy} onClick={edit}>
         Change

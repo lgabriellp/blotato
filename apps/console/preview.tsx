@@ -21,7 +21,7 @@ import { Console, SaveAlert, saveError } from './ui/console'
 import { ActivationStatus, AutomationDetails, EditorHeader, SavedHeader } from './ui/editor'
 import { Avatar, ConflictNotice, Modal, ProfileForm, Toggle } from './ui/forms'
 import { InteractionCards } from './ui/interaction-cards'
-import { Conversation } from './ui/simulator'
+import { Conversation, guestUsername } from './ui/simulator'
 import { StepInspector } from './ui/step-inspector'
 import { TestHistory } from './ui/test-history'
 
@@ -292,7 +292,7 @@ const historyExamples: TestConversation[] = [
     automation_id: pricing.id,
     name: pricing.draft_config.name,
     revision: 1,
-    username: 'mia.chen',
+    username: guestUsername(),
     status: 'waiting',
     next: { kind: 'trigger', type: 'dm.received', containsEmail: true },
     events: [

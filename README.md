@@ -187,13 +187,15 @@ the preceding action and removes its follow-ups. You can leave a trigger
 empty while editing. The diagram flags it until you add an action or remove
 the trigger. Every trigger needs at least one action to save.
 
-Choose **Save** to open the Instagram sandbox. Post a comment or send a DM
-as the test user. Matching messages trigger automatic replies. Open the
-notification to switch between the post and direct messages. If a message
-doesn't match, try again or choose **Use sample**. Only matching messages
+Choose **Save** to open the Instagram sandbox. Each preview gives you a random
+guest username. **You’re playing as @username** shows whose comments and DMs
+you’re sending. A hint beside the next action explains what to type and
+when to switch between the post and direct messages. If a message doesn't
+match, follow the hint and try again. Only matching messages
 count toward the test. Open **See what happened** to see which messages matched,
-the replies sent and what the automation needs next. **Start over** and **Change**
-begin separate tests. A conversation starts only when the first rule matches.
+the replies sent and what the automation needs next. **Start over** begins a
+new test with a new guest username. **Change** lets you start a test with a
+username you choose. A conversation starts only when the first rule matches.
 Choose **Test history** in the sidebar to review
 the last 100 tests for this profile. Filter by automation, status, or whether
 a conversation started. Expand a row to see the timeline or focus on one conversation.
