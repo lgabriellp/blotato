@@ -15,6 +15,7 @@ import { Icon, Logo, stepSummary, WorkflowPreview } from './art'
 import { Conversations } from './conversations'
 import { Editor } from './editor'
 import { Avatar, ConflictNotice, Modal, PreviousVersion, ProfileForm, previousConfig, Toggle } from './forms'
+import { track } from './usage'
 
 type Page = 'Automations' | 'Editor' | 'Profiles' | 'Conversations'
 type Navigate = (page: Page, item?: Automation, edit?: boolean) => void
@@ -33,7 +34,9 @@ const persist: Save = async (_, change) => {
   })
   if (!response.ok)
     throw new Error((await response.json().catch(() => null))?.error ?? 'Save failed. Please try again.')
-  return response.json()
+  const result = await response.json()
+  if (change.type === 'automation' && !change.id) track('automation.created')
+  return result
 }
 
 type Preview = { save: Save; page?: Page; item?: Automation; edit?: boolean }

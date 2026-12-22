@@ -3,6 +3,7 @@
 import type { ConsoleData } from '@blotato/contracts'
 import { useEffect, useState } from 'react'
 import { Console } from '../ui/console'
+import { track } from '../ui/usage'
 
 function firstVisit() {
   const key = 'blotato.presentation.seen'
@@ -27,7 +28,10 @@ export default function Page() {
     fetch('/api/console', { signal: controller.signal, cache: 'no-store' })
       .then(async (response) => {
         if (!response.ok) throw new Error()
-        setInitial(await response.json())
+        const data = await response.json()
+        if (controller.signal.aborted) return
+        setInitial(data)
+        track('console.opened')
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true)

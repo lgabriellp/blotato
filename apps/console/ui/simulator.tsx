@@ -15,6 +15,7 @@ import { type Ref, useEffect, useId, useRef, useState } from 'react'
 import { Icon, WorkflowPreview } from './art'
 import { CurrentTest, requirements } from './conversations'
 import { Avatar, ConflictNotice, FieldError } from './forms'
+import { track } from './usage'
 
 type Run = {
   index: number
@@ -263,6 +264,7 @@ export function Conversation({
         setRetry(message)
         const result = await submit(message)
         setRun(sendMessage(item, run, message.text, result.index ?? run.index))
+        if (!test) track('sandbox.started')
         setTest(result.test)
         setRetry(undefined)
       }

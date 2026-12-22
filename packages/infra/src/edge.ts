@@ -33,7 +33,10 @@ if (host) domains.push(host)
 const options = {
   console: `assets: { runWorkerFirst: ['/api/*'] },
     domains: ${JSON.stringify(domains)},
-    env: { API: bindings.worker({ worker: '${names.api}' }) },`,
+    env: {
+      API: bindings.worker({ worker: '${names.api}' }),
+      USAGE: bindings.analyticsEngineDataset({ name: 'blotato_usage' }),
+    },`,
   api: `env: {
       ${textBinding('CONSOLE_HOST', host)}
       ${textBinding('SMOKE_TOKEN_HASH', smokeHash)}
@@ -84,6 +87,12 @@ if (app === 'console') {
   await cp('.next/static', '.edge/assets/_next/static', { recursive: true })
   await copyFile('.next/server/app/index.html', '.edge/assets/index.html')
   await cp('public', '.edge/assets', { recursive: true, dereference: true })
+  execFileSync(process.execPath, ['--run', 'build:usage'], { stdio: 'inherit' })
+  for (const page of ['presentation', 'full_presentation', 'design-system']) {
+    const file = `.edge/assets/${page}.html`
+    const html = await readFile(file, 'utf8')
+    await writeFile(file, html.replace('</head>', '<script defer src="/usage.js"></script></head>'))
+  }
   await writeFile(
     '.edge/wrangler.config.ts',
     `import { defineWranglerConfig } from 'wrangler/experimental-config'

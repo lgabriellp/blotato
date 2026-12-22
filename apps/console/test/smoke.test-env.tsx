@@ -123,7 +123,7 @@ async function runReleaseSmoke(eventId: EventId, steps: Step[]) {
       }
       if (pathname !== '/') {
         await setRole(requestRole(pathname))
-        const response = await consoleEdge.fetch(request, { API })
+        const response = await consoleEdge.fetch(request, { API, USAGE: { writeDataPoint: vi.fn() } })
         requests.push(`${request.method} ${pathname} ${response.status}`)
         return response
       }

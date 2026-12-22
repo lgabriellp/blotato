@@ -6,6 +6,7 @@
     "dev": "pnpm --parallel --filter @blotato/api --filter @blotato/console run dev",
     "build": "pnpm -r --filter \"./apps/*\" run build",
     "admin": "pnpm --filter @blotato/admin admin",
+    "analytics": "pnpm --dir packages/infra exec cf analytics-engine sql query --body \"SELECT blob1 AS event, SUM(_sample_interval) AS total FROM blotato_usage WHERE timestamp >= NOW() - INTERVAL '7' DAY GROUP BY blob1 ORDER BY total DESC\"",
     "build:edge": "pnpm -r --filter \"./apps/*\" run build:edge",
     "check:edge": "pnpm -r --filter \"./apps/*\" run check:edge",
     "deploy:edge": "pnpm --dir apps/worker deploy:edge && pnpm --dir apps/api deploy:edge && pnpm --dir apps/console deploy:edge",
