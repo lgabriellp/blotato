@@ -138,10 +138,18 @@ export class TestEnv {
   showProgress() {
     this.html = renderToStaticMarkup(<ConversationProgress test={this.history[0]} />)
   }
-  getMatches({ status, selected = false }: { status: string; selected?: boolean }) {
+  getMatches({
+    status = '',
+    selected = false,
+    conversation = '',
+  }: {
+    status?: string
+    selected?: boolean
+    conversation?: '' | 'started' | 'not-started'
+  }) {
     let automation = ''
     if (selected) automation = this.history[0].automation_id
-    return filterTests(this.history, automation, status)
+    return filterTests(this.history, automation, status, conversation)
   }
   getSession({ index = 0 }: { index?: number } = {}) {
     return this.history[index]

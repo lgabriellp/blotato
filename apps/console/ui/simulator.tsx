@@ -11,7 +11,7 @@ import {
 } from '@bloatato/contracts'
 import { hasEmail } from '@bloatato/domain/conversation'
 import { simulate } from '@bloatato/domain/simulation'
-import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
+import { type Ref, useEffect, useRef, useState } from 'react'
 import { Icon, triggerSummary, WorkflowPreview } from './art'
 import { Avatar, ConflictNotice, FieldError } from './forms'
 import { ConversationProgress, CurrentTest } from './test-history'
@@ -64,12 +64,14 @@ function thread(post: boolean, unread: boolean) {
       field: 'Instagram comment',
       placeholder: 'Add a comment…',
       submit: 'Post',
+      submitting: 'Posting…',
       other: names.dm,
     }
   return {
     field: 'Instagram DM',
     placeholder: 'Message…',
     submit: 'Send',
+    submitting: 'Sending…',
     other: names.post,
   }
 }
@@ -168,7 +170,7 @@ export function Conversation({
     if (step?.kind === 'trigger' && post === onPost(step)) return step
   }
   const pending = pendingTrigger()
-  const missed = !!pending && run.messages.at(-1)?.type === pending.type
+  const missed = !sending && !!pending && run.messages.at(-1)?.type === pending.type
   const labels = thread(post, run.unread)
   const comments = run.messages.filter(onPost)
   const dms = run.messages.filter((message) => !onPost(message))
@@ -277,11 +279,11 @@ export function Conversation({
             missed={missed}
             draft={draft}
             setDraft={setDraft}
-            disabled={disabled || sending}
+            disabled={disabled}
+            sending={sending}
             locked={!!retry || sending}
             send={send}
           />
-          <TestStatus visible={sending}>Testing your automation…</TestStatus>
           <FieldError invalid={!!error} role="alert">
             {error}
           </FieldError>
@@ -455,6 +457,7 @@ function ThreadLink({
 
 function MessageComposer({
   locked,
+  sending,
   pending,
   labels,
   missed,
@@ -464,6 +467,7 @@ function MessageComposer({
   send,
 }: {
   locked: boolean
+  sending: boolean
   pending?: Trigger
   labels: ReturnType<typeof thread>
   missed: boolean
@@ -474,6 +478,7 @@ function MessageComposer({
 }) {
   const composer = useRef<HTMLInputElement>(null)
   if (!pending) return null
+  const submitDisabled = disabled || sending || !draft.trim()
 
   return (
     <form
@@ -495,14 +500,16 @@ function MessageComposer({
           placeholder={labels.placeholder}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button type="submit" disabled={disabled || !draft.trim()}>
-          {labels.submit}
+        <button type="submit" aria-busy={sending} disabled={submitDisabled}>
+          {sending && labels.submitting}
+          {!sending && labels.submit}
         </button>
       </div>
       <div className="composer-hint">
         <small role="status">
+          {sending && 'Testing your automation…'}
           {missed && 'Message didn’t match. '}
-          {triggerSummary(pending)}
+          {!sending && triggerSummary(pending)}
         </small>
         <button
           type="button"
@@ -600,9 +607,4 @@ function EditTestUser({
       </button>
     </form>
   )
-}
-
-function TestStatus({ visible, children }: { visible: boolean; children: ReactNode }) {
-  if (!visible) return null
-  return <small role="status">{children}</small>
 }

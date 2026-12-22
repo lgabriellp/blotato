@@ -137,10 +137,14 @@ export function TestHistory({
   return <History key={tenant.tenant_id} tenant={tenant} examples={examples} />
 }
 
-export function filterTests(tests: TestConversation[], automation: string, status: string) {
-  return tests.filter(
-    (test) => (!automation || test.automation_id === automation) && (!status || testStatus(test) === status),
-  )
+export function filterTests(tests: TestConversation[], automation: string, status: string, conversation: string) {
+  return tests.filter((test) => {
+    if (automation && test.automation_id !== automation) return false
+    if (status && testStatus(test) !== status) return false
+    if (conversation === 'started') return !!test.conversation_id
+    if (conversation === 'not-started') return !test.conversation_id
+    return true
+  })
 }
 
 function History({ tenant, examples }: { tenant: Tenant; examples?: TestConversation[] }) {
@@ -149,6 +153,7 @@ function History({ tenant, examples }: { tenant: Tenant; examples?: TestConversa
   const [selected, setSelected] = useState('')
   const [automation, setAutomation] = useState('')
   const [status, setStatus] = useState('')
+  const [conversation, setConversation] = useState('')
   const [refresh, setRefresh] = useState(0)
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh explicitly reloads persisted conversations.
   useEffect(() => {
@@ -170,8 +175,8 @@ function History({ tenant, examples }: { tenant: Tenant; examples?: TestConversa
   for (const test of tests ?? []) {
     if (!automations.has(test.automation_id)) automations.set(test.automation_id, test.name)
   }
-  const filtered = !!automation || !!status || !!selected
-  const matches = filterTests(tests ?? [], automation, status)
+  const filtered = !!automation || !!status || !!conversation || !!selected
+  const matches = filterTests(tests ?? [], automation, status, conversation)
   const results = matches.filter((test) => !selected || test.conversation_id === selected)
   return (
     <section className="test-history">
@@ -221,6 +226,20 @@ function History({ tenant, examples }: { tenant: Tenant; examples?: TestConversa
                 {label}
               </option>
             ))}
+          </select>
+        </label>
+        <label>
+          Conversation started?
+          <select
+            value={conversation}
+            onChange={(e) => {
+              setSelected('')
+              setConversation(e.target.value)
+            }}
+          >
+            <option value="">All tests</option>
+            <option value="started">Yes</option>
+            <option value="not-started">No</option>
           </select>
         </label>
         <ConversationFilter id={selected} label="Back to results" select={() => setSelected('')} />

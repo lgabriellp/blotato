@@ -402,6 +402,7 @@ const groups = {
       content: (
         <EditorHeader
           automation={pricing}
+          cover={pricing.draft_config.cover}
           saved
           disabled
           cancel={() => document.getElementById('automations')?.scrollIntoView()}
