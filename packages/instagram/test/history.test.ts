@@ -1,98 +1,104 @@
-import { test as base, expect } from 'vitest'
-import { createFakeGraph } from '../src/fake-instagram.ts'
-import { instagramGraph } from '../src/instagram.ts'
-import { graphStore } from './graph.ts'
+import { random } from '@bloatato/testing/random'
+import { expect, test } from 'vitest'
+import { historyFixture, TestEnv } from './history.test-env.ts'
 
-const db = graphStore()
-
-const attemptedAt = new Date('2026-05-05T12:00:00.567Z')
-const timestamp = '2026-05-05T12:00:00+0000'
-const comment = { type: 'comment.send', commentId: 'parent', text: 'Sent!', attemptedAt } as const
-const prompt = { type: 'dm.send', contactId: 'contact', text: 'Your email?', attemptedAt } as const
-const reply = { id: 'match', from: { id: 'shop' }, text: comment.text, timestamp }
-const outgoing = {
-  id: 'dm1',
-  from: { id: 'shop' },
-  to: { data: [{ id: 'contact' }] },
-  message: prompt.text,
-  created_time: timestamp,
-}
-
-const test = base.extend('history', ({ onTestFinished }) => {
-  const graph = createFakeGraph(db, crypto.randomUUID(), 'contact')
-  onTestFinished(async () => {
-    expect(await graph.deliveries()).toEqual([])
-  })
-  return (responses: unknown[]) => {
-    const requests: URL[] = []
-    const client = instagramGraph('shop', 'test-token', async (input, init) => {
-      const req = new Request(input, init)
-      const url = new URL(req.url)
-      if (req.method === 'POST') return graph.request(req)
-      expect(req.method).toBe('GET')
-      expect(url.origin).toBe('https://graph.instagram.com')
-      expect(req.headers.get('authorization')).toBe('Bearer test-token')
-      requests.push(url)
-      return Response.json(responses.shift())
-    })
-    return { client, requests }
-  }
-}).concurrent
-
-test('reads the original comment thread, follows cursors and ignores unrelated replies', async ({ history }) => {
-  const { client, requests } = history([
+test('reads the original comment thread, follows cursors and ignores unrelated replies', async () => {
+  const env = new TestEnv()
+  const { accountId, contactId, comment, reply } = historyFixture()
+  const cursor = random.token()
+  const replyPages = [
     {
       data: [
-        { ...reply, id: 'manual', text: 'Sent' },
-        { ...reply, id: 'other', from: { id: 'other' } },
-        { ...reply, id: 'old', timestamp: '2026-05-05T11:59:59Z' },
-        { ...reply, id: 'late', timestamp: '2026-05-05T12:01:01Z' },
+        { ...reply, id: random.eventId(), text: 'Sent' },
+        { ...reply, id: random.eventId(), from: { id: random.accountId() } },
+        { ...reply, id: random.eventId(), timestamp: '2026-05-05T11:59:59Z' },
+        { ...reply, id: random.eventId(), timestamp: '2026-05-05T12:01:01Z' },
       ],
-      paging: { next: 'https://example.org/ignore', cursors: { after: 'second' } },
+      paging: { next: 'https://example.org/ignore', cursors: { after: cursor } },
     },
     { data: [reply] },
-  ])
-  expect(await client.lookupDelivery(comment)).toEqual({ status: 'matched', resultId: 'match' })
-  expect(requests.map((url) => url.pathname)).toEqual(['/v27.0/parent/replies', '/v27.0/parent/replies'])
-  expect(requests[1].searchParams.get('after')).toBe('second')
+  ]
+
+  env.setupHistory({ accountId, contactId, responses: replyPages })
+
+  await env.lookup({ delivery: comment })
+
+  expect(env.getResults()).toEqual([{ status: 'matched', resultId: reply.id }])
+  expect(env.getPaths()).toEqual([`/v27.0/${comment.commentId}/replies`, `/v27.0/${comment.commentId}/replies`])
+  expect(env.getParameter({ request: 1, name: 'after' })).toBe(cursor)
+  expect(await env.getDeliveries()).toEqual([])
 })
 
-test('refuses indistinguishable comment replies and an incomplete thread', async ({ history }) => {
-  const { client } = history([
-    { data: [reply, { ...reply, id: 'duplicate' }] },
-    { data: [reply], paging: { next: 'more' } },
-    { data: [] },
-  ])
-  expect(await client.lookupDelivery(comment)).toEqual({ status: 'ambiguous' })
-  expect(await client.lookupDelivery(comment)).toEqual({ status: 'incomplete' })
-  expect(await client.lookupDelivery(comment)).toEqual({ status: 'not_found' })
+test('refuses indistinguishable comment replies and an incomplete thread', async () => {
+  const env = new TestEnv()
+  const { accountId, contactId, comment, reply } = historyFixture()
+  env.setupHistory({
+    accountId,
+    contactId,
+    responses: [
+      { data: [reply, { ...reply, id: random.eventId() }] },
+      { data: [reply], paging: { next: 'more' } },
+      { data: [] },
+    ],
+  })
+
+  await env.lookup({ delivery: comment })
+  await env.lookup({ delivery: comment })
+  await env.lookup({ delivery: comment })
+
+  expect(env.getResults()).toEqual([{ status: 'ambiguous' }, { status: 'incomplete' }, { status: 'not_found' }])
+  expect(await env.getDeliveries()).toEqual([])
 })
 
-const conversation = { data: [{ id: 'thread' }] }
-const messages = { id: 'thread', messages: { data: [{ id: 'dm1', created_time: attemptedAt.getTime() - 567 }] } }
+test.each([
+  { label: 'match', change: () => ({}), status: 'matched' },
+  { label: 'wrong message ID', change: () => ({ id: random.eventId() }), status: 'incomplete' },
+  { label: 'wrong sender', change: (contactId: string) => ({ from: { id: contactId } }), status: 'not_found' },
+  {
+    label: 'wrong recipient',
+    change: () => ({ to: { data: [{ id: random.contactId() }] } }),
+    status: 'not_found',
+  },
+  { label: 'different text', change: () => ({ message: random.text() }), status: 'not_found' },
+])(
+  'uses the contact conversation and verifies outbound sender, recipient, text and message ID ($label)',
+  async ({ change, status }) => {
+    const env = new TestEnv()
+    const { accountId, contactId, conversation, messages, outgoing, prompt } = historyFixture()
+    env.setupHistory({
+      accountId,
+      contactId,
+      responses: [conversation, messages, { ...outgoing, ...change(contactId) }],
+    })
 
-test('uses the contact conversation and verifies outbound sender, recipient, text and message ID', async ({
-  history,
-}) => {
-  const { client, requests } = history([conversation, messages, outgoing])
-  expect(await client.lookupDelivery(prompt)).toEqual({ status: 'matched', resultId: outgoing.id })
-  expect(requests.map((url) => url.pathname)).toEqual(['/v27.0/me/conversations', '/v27.0/thread', '/v27.0/dm1'])
-  expect(requests[0].searchParams.get('user_id')).toBe('contact')
-  for (const other of [{ from: { id: 'contact' } }, { to: { data: [{ id: 'someone' }] } }, { message: 'Hi' }]) {
-    const lookup = history([conversation, messages, { ...outgoing, ...other }])
-    expect(await lookup.client.lookupDelivery(prompt)).toEqual({ status: 'not_found' })
-  }
-})
+    await env.lookup({ delivery: prompt })
 
-test('does not infer delivery when the DM window is truncated or multiple DMs match', async ({ history }) => {
-  const { client } = history([
+    const expected = { status, ...(status === 'matched' && { resultId: outgoing.id }) }
+    expect(env.getResults()).toEqual([expected])
+    expect(env.getPaths()).toEqual(['/v27.0/me/conversations', `/v27.0/${messages.id}`, `/v27.0/${outgoing.id}`])
+    expect(env.getParameter({ request: 0, name: 'user_id' })).toBe(contactId)
+    expect(await env.getDeliveries()).toEqual([])
+  },
+)
+
+test('does not infer delivery when the DM window is truncated or multiple DMs match', async () => {
+  const env = new TestEnv()
+  const { accountId, contactId, conversation, messages, outgoing, prompt } = historyFixture()
+  const duplicate = { ...outgoing, id: random.eventId() }
+  const messagePages = [
     conversation,
-    { id: 'thread', messages: { ...messages.messages, paging: { next: 'more' } } },
+    { id: messages.id, messages: { ...messages.messages, paging: { next: 'more' } } },
     conversation,
-    { id: 'thread', messages: { data: [outgoing, { ...outgoing, id: 'dm2' }] } },
+    { id: messages.id, messages: { data: [outgoing, duplicate] } },
     outgoing,
-    { ...outgoing, id: 'dm2' },
-  ])
-  expect(await client.lookupDelivery(prompt)).toEqual({ status: 'incomplete' })
-  expect(await client.lookupDelivery(prompt)).toEqual({ status: 'ambiguous' })
+    duplicate,
+  ]
+
+  env.setupHistory({ accountId, contactId, responses: messagePages })
+
+  await env.lookup({ delivery: prompt })
+  await env.lookup({ delivery: prompt })
+
+  expect(env.getResults()).toEqual([{ status: 'incomplete' }, { status: 'ambiguous' }])
+  expect(await env.getDeliveries()).toEqual([])
 })

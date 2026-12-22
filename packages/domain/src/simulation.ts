@@ -1,6 +1,6 @@
 import type { Action, Step, Tenant } from '@bloatato/contracts'
 import { instagramEvents } from '@bloatato/instagram/webhooks'
-import { advance } from './execution.ts'
+import { advance } from './conversation.ts'
 
 export function simulate(tenant: Pick<Tenant, 'tenant_id'>, steps: Step[], input: string, replies: string[] = []) {
   const id = tenant.tenant_id

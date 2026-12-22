@@ -56,7 +56,7 @@ export function updateAutomation(
       replies.length !== steps.slice(1).filter((s) => s.kind === 'trigger').length ||
       simulate(item, steps, input, replies).stage !== 'complete'
     ) {
-      throw new InputError('Complete the simulation before approving this version.')
+      throw new InputError('Complete a test conversation before approving this version.')
     }
     return { ...item, approved_at: item.approved_at ?? new Date().toISOString() }
   }

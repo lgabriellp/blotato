@@ -1,0 +1,32 @@
+language js
+
+or {
+  JsStaticMemberExpression(object=$request, member=$name),
+  JsComputedMemberExpression(object=$request, member=$name),
+  JsVariableDeclarator(id=JsObjectBindingPattern() as $name, initializer=JsInitializerClause(expression=$request))
+} as $access where {
+  $name <: r"^(?:\{.*\bmethod\b.*\}|['\x22`]?method['\x22`]?)$",
+  or {
+    $request <: r"(?i)^(?:.*\.)?(?:req|request)(?:\.raw)?$",
+    $access <: within JsBinaryExpression() as $comparison where {
+      $comparison <: contains JsStringLiteralExpression() as $verb where {
+        $verb <: r"^['\x22](?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE)['\x22]$"
+      }
+    }
+  },
+  or {
+    $access <: within JsBinaryExpression() ,
+    $access <: within JsComputedMemberExpression(member=$access) ,
+    $access <: within JsIfStatement(test=$test) where { $test <: contains $access } ,
+    $access <: JsVariableDeclarator(),
+    $access <: within JsVariableDeclarator(initializer=JsInitializerClause(expression=$access))
+  },
+  $access <: not within JsCallExpression(callee=JsStaticMemberExpression(member=`use`)) ,
+  $access <: not within JsFunctionDeclaration(return_type_annotation=$type) where {
+    $type <: r"^:.*MiddlewareHandler.*"
+  } ,
+  $access <: not within JsVariableDeclarator(variable_annotation=$annotation) where {
+    $annotation <: r"^:.*MiddlewareHandler.*"
+  } ,
+  register_diagnostic(span=$access, message="Split method-specific behavior into separate Hono routes. Keep method guards in middleware.", severity="error")
+}

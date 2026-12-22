@@ -317,8 +317,8 @@ function PickerPlaceholder({ selected, children }: { selected: boolean; children
 }
 
 function TriggerHint({ sequence, selected }: { sequence: Step[]; selected: number }) {
-  if (selected <= 0) return null
-  return <p>Wait for this follower after {stepName(sequence, selected - 1)}.</p>
+  if (selected === 0) return <p>A matching comment or DM starts a conversation.</p>
+  return <p>After {stepName(sequence, selected - 1)}, wait for the same person to continue the conversation.</p>
 }
 
 function ActionHint({ before }: { before?: string }) {

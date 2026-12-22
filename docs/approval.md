@@ -8,7 +8,7 @@ As an administrator, I want to approve only the version I tested.
 
 **Act** Nora simulates “pricing”.
 
-**Assert** The follower receives the private question.
+**Assert** The person receives the private question.
 
 **Act** She tries to approve before replying.
 
@@ -80,4 +80,12 @@ As an administrator, I want to approve only the version I tested.
 
 **Act** She replies “YES”.
 
-**Assert** The guide arrives and she can approve the conversation.
+**Assert** The guide arrives and she can approve the automation.
+
+## APR-07 Preview an approved version
+
+**Arrange** Nora approves Pricing. She tries the preview once while Pricing is disabled and again while it is enabled.
+
+**Act** She selects **Preview**, comments “pricing” and sends “mia@example.org” in the sandbox.
+
+**Assert** The conversation completes without another approval prompt. The preview appears in Test history. Approval and activation stay unchanged, and no messages reach Instagram.

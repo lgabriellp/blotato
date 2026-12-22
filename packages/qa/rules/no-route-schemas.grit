@@ -1,0 +1,20 @@
+language js
+
+or {
+  JsStaticMemberExpression(object=$schema, member=$method),
+  JsComputedMemberExpression(object=$schema, member=$method)
+} as $access where {
+  $method <: r"^['\x22]?(?:pick|omit|extend|safeExtend|merge|partial|required|strict|strip|passthrough|catchall|refine|superRefine|check|transform|pipe|optional|nullable|nullish|default|prefault|catch|array|or|and|brand|readonly|min|max|regex|trim|toLowerCase|toUpperCase)['\x22]?$",
+  $schema <: or {
+    JsIdentifierExpression() as $name,
+    JsStaticMemberExpression(object=$name),
+    JsComputedMemberExpression(object=$name)
+  },
+  $access <: within JsModule(items=$statements) ,
+  $statements <: some JsImport() as $imp where {
+    $imp <: contains JsModuleSource() as $source,
+    $source <: r"^['\x22]@bloatato/contracts(?:/settings)?['\x22]$",
+    $imp <: contains JsIdentifierBinding() as $name
+  },
+  register_diagnostic(span=$access, message="Derive request schemas in packages/contracts before using them in handlers.", severity="error")
+}

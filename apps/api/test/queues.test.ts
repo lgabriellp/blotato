@@ -1,591 +1,926 @@
-import { createHmac } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { commit } from '@bloatato/database'
 import {
-  ageHistoryCheck,
-  deadLetters,
-  executions,
-  expireExecutions,
-  interactions,
-  makeVisible,
-  outboxDelays,
-  setAttempt,
-  actions as tenantActions,
-} from '@bloatato/database/fixtures'
-import { createGraphDatabase } from '@bloatato/database/graph-fixture'
-import { openConsole } from '@bloatato/database/local'
-import { connect } from '@bloatato/database/postgres'
-import { pendingJobs, publish, read } from '@bloatato/database/queue'
-import { atomic, claimAction, finishAction, linkInstagramAccount, receiveEvent } from '@bloatato/database/runtime'
-import { type InstagramEvent, instagramGraph } from '@bloatato/instagram'
-import { createFakeGraph } from '@bloatato/instagram/testing'
-import { processInbox, processOutbox, reconcileDeliveries, runJobs } from '@bloatato/worker/jobs'
-import { afterAll, test as base, expect, vi } from 'vitest'
-import { health, type WithDatabase, webhook } from '../src/http.ts'
+  defineSteps,
+  dm,
+  guide,
+  guideFlow,
+  incoming,
+  keywordAutomation,
+  privateGuide,
+  privateReply,
+  publicAndPrivateReply,
+  publicReply,
+  question,
+  publicText as reply,
+} from '@bloatato/testing/pricing'
+import { random } from '@bloatato/testing/random'
+import { describe, expect, test } from 'vitest'
+import { openingComment, throughEmailDm, throughPrompt } from './guide-interactions.ts'
+import { delivery, post, secrets, TestEnv, url } from './queues.test-env.ts'
 
-async function testDatabase() {
-  if (process.env.TEST_POSTGRES_URL) return connect(process.env.TEST_POSTGRES_URL)
-  return openConsole()
-}
-const db = await testDatabase()
-const withDatabase: WithDatabase = (run) => run(db)
-const instagram = await createGraphDatabase()
-afterAll(() => db.destroy())
-afterAll(() => instagram.destroy())
-const question = "What's your email?"
-const guide = 'https://example.org/pricing'
-const reply = 'Sent you a DM!'
-const config = {
-  name: 'Guide',
-  cover: 0,
-  steps: [
-    { kind: 'trigger', type: 'comment.received', keyword: 'pricing' },
-    { kind: 'action', type: 'comment.send', text: reply },
-    { kind: 'action', type: 'dm.send', text: question },
-    { kind: 'trigger', type: 'dm.received', containsEmail: true },
-    { kind: 'action', type: 'dm.send', text: guide },
-  ],
-}
-async function createShop(db: Awaited<ReturnType<typeof openConsole>>) {
-  const { tenant_id } = await commit(db, {
-    type: 'tenant',
-    name: 'North',
-    handle: `shop_${crypto.randomUUID().slice(0, 8)}`,
+describe('API health and Instagram webhooks', () => {
+  test('health reports a database outage', async () => {
+    const env = new TestEnv()
+    await env.checkHealth()
+    expect(env.getStatus()).toBe(200)
+    await env.checkHealth({ offline: true })
+    expect(env.getStatus()).toBe(503)
   })
-  const accountId = `ig_${tenant_id}`
-  await linkInstagramAccount(db, tenant_id, accountId)
-  const { automationId } = await commit(db, { type: 'automation', tenant_id, draft_config: config })
-  const key = { tenant_id, id: automationId, revision: 1 }
-  await commit(db, { ...key, type: 'approve', runs: [{ input: 'pricing', replies: ['mia@example.org'] }] })
-  await commit(db, { ...key, type: 'toggle', enabled: true })
-  const comment: InstagramEvent = {
-    accountId,
-    eventId: 'comment',
-    mediaId: 'post',
-    occurredAt: Date.now(),
-    type: 'comment.received',
-    contactId: 'mia',
-    text: 'pricing',
-  }
-  const incoming = () => processInbox(db, tenant_id)
-  const answer = async (replyTo?: string) => {
-    await publish(db, 'inbox', {
-      tenant_id,
-      event: {
-        type: 'dm.received',
-        accountId,
-        contactId: 'mia',
-        eventId: 'email',
-        replyTo,
-        occurredAt: Date.now(),
-        text: 'mia@example.org',
-      },
-    })
-    expect(await incoming()).toBe(true)
-  }
-  const sentAt = new Date(Date.now() - 120_000)
-  const graph = createFakeGraph(instagram, tenant_id, comment.contactId, { accountId, sentAt })
-  const client = (request: typeof fetch) => instagramGraph(accountId, 'test-token', request)
-  const outgoing = (request: typeof fetch = graph.request) => processOutbox(db, () => client(request), tenant_id)
-  const recover = (request: typeof fetch = graph.request) => reconcileDeliveries(db, client(request))
-  const actions = () => tenantActions(db, tenant_id)
-  const run = async () => {
-    const [execution] = await executions(db, tenant_id)
-    if (!execution) throw new Error('Missing execution')
-    return execution
-  }
-  return { tenant_id, accountId, comment, key, incoming, outgoing, run, actions, graph, sentAt, recover, answer }
-}
-const test = base.extend('shop', { auto: true }, () => createShop(db)).concurrent
 
-const url = 'https://example.org/api/instagram'
-const secrets = { INSTAGRAM_APP_SECRET: 'test-secret', INSTAGRAM_VERIFY_TOKEN: 'challenge-token' }
-function post(payload: unknown, secret = secrets.INSTAGRAM_APP_SECRET) {
-  const body = JSON.stringify(payload)
-  const mac = createHmac('sha256', secret).update(body).digest('hex')
-  return new Request(url, { method: 'POST', body, headers: { 'X-Hub-Signature-256': `sha256=${mac}` } })
-}
-function delivery(account: string, id: string, text: string, dm = false) {
-  if (dm) {
-    const messaging = [
-      { sender: { id: 'mia' }, recipient: { id: account }, timestamp: Date.now(), message: { mid: id, text } },
-    ]
-    return { object: 'instagram', entry: [{ id: account, messaging }] }
-  }
-  const changes = [{ field: 'comments', value: { id, from: { id: 'mia' }, media: { id: 'post' }, text } }]
-  return { object: 'instagram', entry: [{ id: account, changes }] }
-}
-async function visible(tenant_id: string, queue: 'inbox' | 'outbox', database = db) {
-  expect(await makeVisible(database, tenant_id, queue)).toBe(1)
-}
-
-test('verify Meta challenges and reject forged, malformed or unlinked notifications before scheduling', async ({
-  shop,
-}) => {
-  const wake = vi.fn()
-  const get = vi.fn(() => db)
-  const route = (req: Request) => webhook(req, secrets, (run) => run(get()), wake)
-  const challenge = new Request(`${url}?hub.mode=subscribe&hub.verify_token=challenge-token&hub.challenge=12345`)
-  expect(await (await route(challenge)).text()).toBe('12345')
-  expect((await route(new Request(url))).status).toBe(403)
-  expect((await route(post(delivery(shop.accountId, 'c', 'pricing'), 'wrong'))).status).toBe(403)
-  expect((await route(post({ object: 'page' }))).status).toBe(400)
-  expect(get).not.toHaveBeenCalled()
-  expect((await route(post(delivery('unlinked', 'c', 'pricing')))).status).toBe(200)
-  // Missing either Meta secret turns the endpoint off before any database access.
-  const partial = [
-    {},
-    { INSTAGRAM_APP_SECRET: secrets.INSTAGRAM_APP_SECRET },
-    { INSTAGRAM_VERIFY_TOKEN: secrets.INSTAGRAM_VERIFY_TOKEN },
-  ]
-  for (const env of partial) {
-    const off = vi.fn(() => {
-      throw new Error('Unexpected database access')
-    })
-    expect((await webhook(challenge.clone(), env, off, wake)).status).toBe(404)
-    expect((await webhook(post(delivery(shop.accountId, 'c', 'pricing')), env, off, wake)).status).toBe(404)
-    expect(off).not.toHaveBeenCalled()
-  }
-  expect(wake).not.toHaveBeenCalled()
-  expect(await shop.incoming()).toBe(false)
-  expect((await health(withDatabase)).status).toBe(200)
-  expect(
-    (
-      await health(async () => {
-        throw new Error('offline')
-      })
-    ).status,
-  ).toBe(503)
-})
-
-test('E2E-01 to E2E-04 signed events deliver one ordered guide across redeliveries and a corrected email', async ({
-  shop,
-}) => {
-  const wake = vi.fn()
-  const notify = async (id: string, text: string, dm = false) => {
-    const response = await webhook(post(delivery(shop.accountId, id, text, dm)), secrets, withDatabase, wake)
-    expect(response.status).toBe(200)
-    expect(await shop.incoming()).toBe(true)
-  }
-  const sent: unknown[] = []
-  const request: typeof fetch = async (input, init) => {
-    const body = await new Request(input, init).json()
-    sent.push(body)
-    if (!body.recipient) return Response.json({ id: 'reply-id' })
-    return Response.json({ message_id: `receipt-${sent.length}`, recipient_id: 'mia' })
-  }
-  await notify('bad', 'priced')
-  expect(await shop.outgoing(request)).toBe(false)
-  await notify('good', 'Can I get PRICING please?')
-  await notify('good', 'Can I get PRICING please?')
-  expect((await Promise.all([shop.outgoing(request), shop.outgoing(request)])).filter(Boolean)).toHaveLength(1)
-  expect(await shop.outgoing(request)).toBe(true)
-  expect(sent).toEqual([{ message: reply }, { recipient: { comment_id: 'good' }, message: { text: question } }])
-  const waiting = await shop.run()
-  expect(waiting.status).toBe('waiting')
-  await notify('invalid', 'mia@', true)
-  expect(await shop.run()).toEqual(waiting)
-  await notify('valid', 'My email is mia@example.org', true)
-  await notify('valid', 'My email is mia@example.org', true)
-  expect(await shop.outgoing(request)).toBe(true)
-  expect(await shop.outgoing(request)).toBe(false)
-  expect(sent).toHaveLength(3)
-  expect(sent[2]).toEqual({ recipient: { id: 'mia' }, message: { text: guide } })
-  expect((await shop.run()).status).toBe('completed')
-  expect(wake).toHaveBeenCalledTimes(6)
-  expect(await pendingJobs(db, shop.tenant_id)).toBe(0)
-})
-
-test('LIM-02 a competing comment stays denied when its original conversation ends before dequeue', async ({ shop }) => {
-  await receiveEvent(db, shop.comment)
-  await webhook(post(delivery(shop.accountId, 'competing', 'pricing')), secrets, withDatabase, () => {})
-  await shop.outgoing(async () => Response.json({ error: { code: 10 } }, { status: 400 }))
-  expect((await shop.run()).status).toBe('failed')
-  expect(await shop.incoming()).toBe(true)
-  expect(await read(db, 'outbox', shop.tenant_id)).toBeUndefined()
-  expect(await interactions(db, shop.tenant_id)).toContainEqual({
-    event_id: 'competing',
-    denied_reason: 'conversation_active',
+  test('Meta challenges and invalid webhooks never open a database connection', async () => {
+    const env = new TestEnv()
+    const challenge = random.token()
+    const request = new Request(
+      `${url}?hub.mode=subscribe&hub.verify_token=${secrets.INSTAGRAM_VERIFY_TOKEN}&hub.challenge=${challenge}`,
+    )
+    await env.requestWebhook({ request })
+    expect(await env.getResponseText()).toBe(challenge)
+    await env.requestWebhook({ request: new Request(url) })
+    expect(env.getStatus()).toBe(403)
+    const comment = delivery('comment', random.accountId(), random.eventId(), random.text())
+    await env.requestWebhook({ request: post(comment, random.token()) })
+    expect(env.getStatus()).toBe(403)
+    await env.requestWebhook({ request: post({ object: 'page' }) })
+    expect(env.getStatus()).toBe(400)
+    expect(env.getDatabaseCalls()).toBe(0)
+    expect(env.getWakeCount()).toBe(0)
   })
-})
 
-test('DEL-06 only the scheduled attempt can retry a confirmed rejection', async ({ shop }) => {
-  const [run] = await receiveEvent(db, shop.comment)
-  await shop.outgoing(async () => Response.json({ id: 'posted' }))
-  await shop.outgoing(async () => Response.json({ message_id: 'question', recipient_id: 'mia' }))
-  await receiveEvent(db, {
-    type: 'dm.received',
-    accountId: shop.accountId,
-    contactId: 'mia',
-    eventId: 'email',
-    occurredAt: Date.now(),
-    text: 'mia@example.org',
-  })
-  await shop.outgoing(async () => Response.json({ error: { code: 4 } }, { status: 429 }))
-  await publish(db, 'outbox', { tenant_id: shop.tenant_id, execution_id: run.id, step_index: 4, attempts: 0 })
-  const send = vi.fn(async () => Response.json({ message_id: 'guide', recipient_id: 'mia' }))
-  expect(await shop.outgoing(send)).toBe(true)
-  expect(send).not.toHaveBeenCalled()
-  await visible(shop.tenant_id, 'outbox')
-  expect(await shop.outgoing(send)).toBe(true)
-  expect(send).toHaveBeenCalledTimes(1)
-  expect((await shop.run()).status).toBe('completed')
-})
-
-test('DEL-16 transient failures schedule three delayed retries before a single dead letter', async ({ shop }) => {
-  await receiveEvent(db, shop.comment)
-  const reject = vi.fn(async () => Response.json({ error: { code: 4 } }, { status: 429 }))
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    expect(await shop.outgoing(reject)).toBe(true)
-    expect(await shop.outgoing(reject)).toBe(false)
-    if (attempt < 4) {
-      const messages = await outboxDelays(db, shop.tenant_id)
-      expect(messages).toHaveLength(1)
-      expect(messages[0].delay).toBeGreaterThanOrEqual(2 ** attempt - 0.5)
-      expect(messages[0].delay).toBeLessThan(2 ** (attempt + 1) + 0.5)
-      await visible(shop.tenant_id, 'outbox')
+  test('missing either Meta secret disables challenges and linked comment webhooks', async () => {
+    const env = new TestEnv()
+    const accountId = random.accountId()
+    await env.setupLinkedProfile({ accountId, tenantId: random.id() })
+    const challenge = new Request(
+      `${url}?hub.mode=subscribe&hub.verify_token=${secrets.INSTAGRAM_VERIFY_TOKEN}&hub.challenge=${random.token()}`,
+    )
+    for (const settings of [
+      {},
+      { INSTAGRAM_APP_SECRET: secrets.INSTAGRAM_APP_SECRET },
+      { INSTAGRAM_VERIFY_TOKEN: secrets.INSTAGRAM_VERIFY_TOKEN },
+    ]) {
+      await env.requestWebhook({ request: challenge.clone(), settings })
+      expect(env.getStatus()).toBe(404)
+      const comment = delivery('comment', accountId, random.eventId(), random.text())
+      await env.requestWebhook({ request: post(comment), settings })
+      expect(env.getStatus()).toBe(404)
+      expect(env.getDatabaseCalls()).toBe(0)
     }
+    expect(env.getWakeCount()).toBe(0)
+  })
+
+  test('a signed comment for an unlinked account is acknowledged without scheduling work', async () => {
+    const env = new TestEnv()
+    const tenantId = random.id()
+    await env.setupLinkedProfile({ tenantId, accountId: random.accountId() })
+    const comment = delivery('comment', random.accountId(), random.eventId(), random.text())
+    await env.requestWebhook({ request: post(comment) })
+    expect(env.getStatus()).toBe(200)
+    expect(env.getWakeCount()).toBe(0)
+    expect(await env.getPendingJobs({ tenantId })).toBe(0)
+  })
+
+  test('ROB-33 a signed batch retains valid events around malformed and unsupported changes', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation(publicReply) })
+
+    const eventIds = [random.eventId(), random.eventId()]
+
+    const change = (id: string) => ({
+      field: 'comments',
+      value: { id, from: { id: random.contactId() }, media: { id: random.id() }, text: env.getKeyword() },
+    })
+    const changes = [
+      change(eventIds[0]),
+      { field: 'comments', value: { id: random.eventId() } },
+      { field: 'likes' },
+      change(eventIds[1]),
+    ]
+    await env.requestWebhook({
+      request: post({ object: 'instagram', entry: [{ id: env.getWebhookAccountId(), changes }] }),
+    })
+    expect(env.getStatus()).toBe(200)
+    expect(env.getWakeCount()).toBe(1)
+    for (const processed of [true, true, false]) {
+      await env.processInbox()
+      expect(env.getProcessed()).toBe(processed)
+    }
+    expect(await env.getInteractionIds()).toEqual([...eventIds].sort())
+    expect(await env.getActions()).toHaveLength(2)
+  })
+})
+
+describe('comment → public reply', () => {
+  const { steps, stepNames } = publicReply
+  test('an aborted transition leaves the original inbox message available and rolls back the outbox', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+    await env.enqueueComments({ count: 1 })
+    expect(await env.getStepIndex()).toBeUndefined()
+    await env.interruptTransition()
+
+    expect(env.getInterruption()).toMatchObject({ message: expect.stringContaining('interrupted') })
+    expect(env.getStagedJob()).toEqual([expect.anything()])
+    await env.readOutbox()
+    expect(env.getOutbox()).toBeUndefined()
+    expect(await env.getStepIndex()).toBeUndefined()
+    await env.processInbox()
+    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
+    expect(await env.getFinalStatus()).toBe('running')
+  })
+
+  test('LIM-02 a competing comment stays denied when its original conversation ends before dequeue', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+    const eventId = random.eventId()
+    await env.receiveComment()
+    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
+    await env.postComment({ eventId, text: env.getKeyword() })
+    expect(env.getNotificationStatuses()).toEqual([200])
+    await env.processOutbox({ request: async () => Response.json({ error: { code: 10 } }, { status: 400 }) })
+    expect(await env.getFinalStatus()).toBe('failed')
+    await env.processInbox()
+    await env.readOutbox()
+    expect(env.getOutbox()).toBeUndefined()
+    expect(await env.getInteractions()).toContainEqual({
+      event_id: eventId,
+      denied_reason: 'conversation_active',
+    })
+  })
+
+  test('ROB-09 competing workers cannot exceed the last available conversation slot', async () => {
+    const env = new TestEnv()
+
+    await env.setupAutomation({ automation: keywordAutomation({ steps }), maxConversationsPerPerson: 1 })
+
+    const eventId = random.eventId()
+    await env.enqueueComment({ eventId: random.eventId() })
+    await env.enqueueComment({ eventId: random.eventId() })
+    await env.processInbox({ workers: 2 })
+    expect(await env.getConversations()).toHaveLength(1)
+    expect(await env.getActions()).toHaveLength(1)
+    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
+    await env.processOutbox()
+    expect(await env.getStepIndex()).toBe(stepNames.completed)
+    expect(await env.getFinalStatus()).toBe('completed')
+    await env.enqueueComment({ eventId })
+    await env.processInbox()
+    expect(await env.getInteractions()).toContainEqual({
+      event_id: eventId,
+      denied_reason: 'conversation_limit',
+    })
+    expect(await env.getPendingJobs()).toBe(0)
+  })
+
+  test('ROB-10 disabling while a retry is delayed cancels delivery and drains the stale job', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+    await env.receiveComment()
+    await env.processOutbox({ request: async () => new Response(null, { status: 429 }) })
+    expect(await env.getDelays()).toHaveLength(1)
+    await env.disable()
+    await env.releaseOutbox()
+    await env.processOutbox()
+    expect(env.getProcessed()).toBe(true)
+    expect(await env.getActions()).toMatchObject([{ status: 'cancelled', attempts: 1 }])
+    expect(await env.getDeliveries()).toHaveLength(0)
+    expect(await env.getPendingJobs()).toBe(0)
+  })
+
+  test('DEL-16 transient failures schedule three delayed retries before a single dead letter', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+    await env.receiveComment()
+    const request = async () => Response.json({ error: { code: 4 } }, { status: 429 })
+    for (const [min, max] of [
+      [1.5, 4.5],
+      [3.5, 8.5],
+      [7.5, 16.5],
+    ]) {
+      await env.processOutbox({ request })
+      expect(env.getProcessed()).toBe(true)
+      await env.processOutbox({ request })
+      expect(env.getProcessed()).toBe(false)
+      expect(await env.getDelays()).toHaveLength(1)
+      expect(await env.getNextDelay()).toBeGreaterThanOrEqual(min)
+      expect(await env.getNextDelay()).toBeLessThan(max)
+      await env.releaseOutbox()
+    }
+    await env.processOutbox({ request })
+    expect(env.getProcessed()).toBe(true)
+    await env.processOutbox({ request })
+    expect(env.getProcessed()).toBe(false)
+    expect(env.getSendCount()).toBe(4)
+    expect(await env.getFinalStatus()).toBe('failed')
+    expect(await env.getDeadLetters()).toMatchObject([
+      { step_index: stepNames.replyToComment, attempts: 4, reason: 'transient_retries_exhausted' },
+    ])
+  })
+
+  test('DEL-08 losing a receipt or an outbox lease cannot authorize a second send', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+    await env.receiveComment()
+    const request = async () => {
+      await env.releaseOutbox()
+      await env.processOutbox({ request })
+      throw new Error('connection closed after acceptance')
+    }
+    await env.processOutbox({ request })
+    await env.processOutbox({ request })
+    expect(env.getSendCount()).toBe(1)
+    expect(env.getProcessed()).toBe(false)
+    expect(await env.getActions()).toMatchObject([{ status: 'unknown', attempts: 1 }])
+    expect(await env.getDeadLetters()).toEqual([])
+  })
+})
+
+describe('comment → private DM', () => {
+  const { steps, stepNames } = privateReply
+  test('a private reply receipt for someone other than the commenter leaves delivery unconfirmed', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+    await env.receiveComment()
+
+    await env.processOutbox({
+      request: async () => Response.json({ message_id: random.id(), recipient_id: random.contactId() }),
+    })
+
+    expect(await env.getDelivery({ step: stepNames.sendDm })).toMatchObject({ status: 'unknown', result_id: null })
+    expect(await env.getStepIndex()).toBe(stepNames.sendDm)
+    expect(await env.getPendingJobs()).toBe(0)
+  })
+})
+
+describe('incoming DM → send guide by DM', () => {
+  function directGuide() {
+    const text = `https://example.org/${random.id()}`
+    return { text, ...defineSteps({ receiveDm: incoming, sendGuideDm: { ...dm, text } }) }
   }
-  expect(reject).toHaveBeenCalledTimes(4)
-  expect((await shop.run()).status).toBe('failed')
-  expect(await deadLetters(db, shop.tenant_id)).toMatchObject([
-    { step_index: 1, attempts: 4, reason: 'transient_retries_exhausted' },
-  ])
-})
 
-test('DEL-07 a permanently rejected question closes the run without repeating the public reply', async ({ shop }) => {
-  await receiveEvent(db, shop.comment)
-  await shop.outgoing()
-  const reject = vi.fn(async () => Response.json({ error: { code: 10 } }, { status: 403 }))
-  await shop.outgoing(reject)
-  expect(reject).toHaveBeenCalledTimes(1)
-  expect(await shop.run()).toMatchObject({ status: 'failed', expires_at: null })
-  expect(await shop.actions()).toMatchObject([
-    { status: 'accepted', step_index: 1, attempts: 1 },
-    { status: 'failed', step_index: 2, attempts: 1, result_id: null },
-  ])
-  expect(await receiveEvent(db, shop.comment)).toEqual([])
-  expect(await shop.outgoing()).toBe(false)
-  expect(await shop.graph.deliveries()).toMatchObject([{ body: { message: reply } }])
-})
+  test('DEL-06 only the scheduled attempt can retry a confirmed rejection', async () => {
+    const env = new TestEnv()
+    const { steps, stepNames } = directGuide()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-test('DEL-08 losing a receipt or an outbox lease cannot authorize a second send', async ({ shop }) => {
-  await receiveEvent(db, shop.comment)
-  const lost = vi.fn(async () => {
-    await visible(shop.tenant_id, 'outbox')
-    await shop.outgoing(lost)
-    throw new Error('connection closed after acceptance')
+    await env.receiveDm({ text: env.getKeyword() })
+    await env.processOutbox({ request: async () => Response.json({ error: { code: 4 } }, { status: 429 }) })
+    expect(env.getSendCount()).toBe(1)
+    await env.enqueueDelivery({ step: stepNames.sendGuideDm })
+    await env.processOutbox()
+    expect(env.getProcessed()).toBe(true)
+    expect(env.getSendCount()).toBe(1)
+    await env.releaseOutbox()
+    await env.processOutbox()
+    expect(env.getSendCount()).toBe(2)
+    expect(await env.getFinalStatus()).toBe('completed')
   })
-  await shop.outgoing(lost)
-  expect(lost).toHaveBeenCalledTimes(1)
-  expect(await shop.outgoing(lost)).toBe(false)
-  expect(await shop.actions()).toMatchObject([{ status: 'unknown', attempts: 1 }])
-  expect(await deadLetters(db, shop.tenant_id)).toEqual([])
-})
 
-test('DEL-01 competing workers consume duplicate notifications and duplicate jobs with one public reply', async ({
-  shop,
-}) => {
-  const { tenant_id, comment, incoming, outgoing, graph } = shop
-  await Promise.all([
-    publish(db, 'inbox', { tenant_id, event: comment }),
-    publish(db, 'inbox', { tenant_id, event: comment }),
-  ])
-  expect(await Promise.all([incoming(), incoming()])).toEqual([true, true])
-  const runs = await executions(db, tenant_id)
-  expect(runs).toHaveLength(1)
-  await publish(db, 'outbox', { tenant_id, execution_id: runs[0].id, step_index: 1, attempts: 0 })
-  const send = vi.fn(graph.request)
-  expect(await Promise.all([outgoing(send), outgoing(send)])).toEqual([true, true])
-  expect(send).toHaveBeenCalledTimes(1)
-  expect(await graph.deliveries()).toMatchObject([{ body: { message: reply } }])
-  expect(await shop.actions()).toMatchObject([
-    { status: 'accepted', step_index: 1, attempts: 1 },
-    { status: 'pending', step_index: 2, attempts: 0 },
-  ])
-})
+  test('ROB-40 a successful DM receipt for the wrong recipient cannot complete the conversation', async () => {
+    const env = new TestEnv()
+    const { steps, stepNames } = directGuide()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-test('DEL-11 and DEL-12 a lost prompt receipt survives unavailable and delayed history without resending', async ({
-  shop,
-}) => {
-  const { tenant_id, graph, sentAt } = shop
-  await receiveEvent(db, shop.comment)
-  await shop.outgoing()
-  await shop.outgoing(async (...args) => {
-    await graph.request(...args)
-    throw new Error('connection reset after acceptance')
-  })
-  const deliveries = await graph.deliveries()
-  expect(deliveries).toMatchObject([{ body: { message: reply } }, { body: { message: { text: question } } }])
-  const promptId = String(deliveries[1].id)
-  const { expires_at } = await shop.run()
-  expect(expires_at).toBeInstanceOf(Date)
-  await setAttempt(db, tenant_id, sentAt, 2)
-  const history = vi
-    .fn(graph.request)
-    .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(Response.json({ data: [] }))
-  for (const status of ['unavailable', 'not_found']) {
-    expect(await shop.recover(history)).toMatchObject([{ status }])
-    expect((await shop.actions())[1]).toMatchObject({
+    await env.receiveDm({ text: env.getKeyword() })
+    await env.processOutbox({
+      request: async () => Response.json({ message_id: random.id(), recipient_id: random.contactId() }),
+    })
+
+    expect(await env.getDelivery({ step: stepNames.sendGuideDm })).toMatchObject({
       status: 'unknown',
       result_id: null,
       attempts: 1,
-      history_status: status,
     })
-    expect(await shop.run()).toMatchObject({ status: 'running', step_index: 2, expires_at })
-    expect(await shop.outgoing()).toBe(false)
-    expect(await shop.recover(history)).toEqual([])
-    await ageHistoryCheck(db, tenant_id, 2)
+    expect(await env.getFinalStatus()).not.toBe('completed')
+    await env.processOutbox()
+    expect(env.getProcessed()).toBe(false)
+  })
+
+  const matched = {
+    historyStatus: 'matched',
+    actionStatus: 'accepted',
+    conversationStatus: 'completed',
+    deliveryCount: 1,
   }
-  const results = await Promise.all([shop.recover(history), shop.recover(history)])
-  expect(results.flat()).toMatchObject([{ status: 'matched', step_index: 2 }])
-  expect(new Set(history.mock.calls.map(([, init]) => init?.method))).toEqual(new Set(['GET']))
-  expect((await shop.actions())[1]).toMatchObject({ status: 'accepted', result_id: promptId, attempts: 1 })
-  expect(await shop.run()).toMatchObject({ status: 'waiting', step_index: 3, expires_at })
-  await shop.answer(promptId)
-  expect(await shop.outgoing()).toBe(true)
-  expect(await shop.outgoing()).toBe(false)
-  expect(await graph.deliveries()).toMatchObject([
-    ...deliveries,
-    { body: { recipient: { id: 'mia' }, message: { text: guide } } },
-  ])
-  expect((await shop.run()).status).toBe('completed')
-})
 
-function attemptTimes(sentAt: Date, attempts: number) {
-  // Keep any rejected attempt outside the delivery window.
-  if (attempts === 2) return { attemptedAt: new Date(sentAt.getTime() - 120_000), retriedAt: sentAt }
-  return { attemptedAt: sentAt }
-}
-
-for (const { name, attempts, ambiguous } of [
-  { name: 'DEL-08 recover a guide accepted before a 503', attempts: 1, ambiguous: false },
-  { name: 'DEL-06 recover a guide accepted on retry after throttling', attempts: 2, ambiguous: false },
-  { name: 'DEL-12 leave two identical guide DMs unresolved', attempts: 1, ambiguous: true },
-]) {
-  test(name, async ({ shop }) => {
-    const { tenant_id, accountId, graph, sentAt } = shop
-    await receiveEvent(db, shop.comment)
-    await shop.outgoing()
-    await shop.outgoing()
-    await shop.answer()
-    if (attempts === 2) {
-      await shop.outgoing(async () => new Response(null, { status: 429 }))
-      expect(await shop.outgoing()).toBe(false)
-      await visible(tenant_id, 'outbox')
+  for (const {
+    name,
+    attempts,
+    ambiguous,
+    historyStatus,
+    actionStatus,
+    conversationStatus,
+    deliveryCount,
+    retriedAt,
+  } of [
+    {
+      name: 'DEL-08 recover a guide accepted before a 503',
+      attempts: 1,
+      ambiguous: false,
+      ...matched,
+      retriedAt: null,
+    },
+    {
+      name: 'DEL-06 recover a guide accepted on retry after throttling',
+      attempts: 2,
+      ambiguous: false,
+      ...matched,
+      retriedAt: expect.any(Date),
+    },
+    {
+      name: 'DEL-12 leave two identical guide DMs unresolved',
+      attempts: 1,
+      ambiguous: true,
+      historyStatus: 'ambiguous',
+      actionStatus: 'unknown',
+      conversationStatus: 'running',
+      deliveryCount: 2,
+      retriedAt: null,
+    },
+  ]) {
+    function receipt(id: unknown) {
+      if (ambiguous) return null
+      return String(id)
     }
-    await shop.outgoing(async (...args) => {
-      await graph.request(...args)
-      return new Response(null, { status: 503 })
+    test(name, async () => {
+      const env = new TestEnv()
+      const contactId = random.contactId()
+      const { steps, stepNames, text } = directGuide()
+      await env.setupAutomation({ automation: keywordAutomation({ steps }), contactId })
+
+      await env.receiveDm({ text: env.getKeyword() })
+      if (attempts === 2) {
+        await env.processOutbox({ request: async () => new Response(null, { status: 429 }) })
+        await env.processOutbox()
+        expect(env.getProcessed()).toBe(false)
+        await env.releaseOutbox()
+      }
+      await env.processOutbox({
+        request: async (...args) => {
+          await env.acceptDelivery({ args })
+          return new Response(null, { status: 503 })
+        },
+      })
+      expect(await env.getDelivery({ step: stepNames.sendGuideDm })).toMatchObject({
+        status: 'unknown',
+        attempts,
+        retried_at: retriedAt,
+      })
+      expect(await env.getMessages()).toEqual([{ recipient: { id: contactId }, message: { text } }])
+      const [delivery] = await env.getDeliveries()
+      if (ambiguous) await env.sendExtraDm({ text })
+      await env.ageAttempt({ step: stepNames.sendGuideDm, attempts })
+      env.setupHistory()
+      await env.reconcile()
+      await env.processOutbox()
+      expect(env.getProcessed()).toBe(false)
+      expect(env.getRecovery()).toMatchObject([{ status: historyStatus, step_index: stepNames.sendGuideDm }])
+      expect(await env.getDelivery({ step: stepNames.sendGuideDm })).toMatchObject({
+        status: actionStatus,
+        history_status: historyStatus,
+        result_id: receipt(delivery.id),
+        attempts,
+      })
+      expect(await env.getFinalStatus()).toBe(conversationStatus)
+      expect(await env.getDeliveries()).toHaveLength(deliveryCount)
     })
-    const pending = (await shop.actions())[2]
-    expect(pending).toMatchObject({ status: 'unknown', attempts })
-    if (attempts === 1) expect(pending.retried_at).toBeNull()
-    if (attempts === 2) expect(pending.retried_at).toBeInstanceOf(Date)
-    const delivered = await graph.deliveries()
-    expect(delivered).toHaveLength(3)
-    expect(delivered[2].body).toEqual({ recipient: { id: 'mia' }, message: { text: guide } })
-    if (ambiguous) await instagramGraph(accountId, 'test-token', graph.request).sendMessage('mia', guide)
-    const { attemptedAt, retriedAt } = attemptTimes(sentAt, attempts)
-    await setAttempt(db, tenant_id, attemptedAt, 4, retriedAt)
-    const recovery = await shop.recover()
-    const action = (await shop.actions())[2]
-    const run = await shop.run()
-    expect(await shop.outgoing()).toBe(false)
-    if (ambiguous) {
-      expect(recovery).toMatchObject([{ status: 'ambiguous', step_index: 4 }])
-      expect(action).toMatchObject({ status: 'unknown', history_status: 'ambiguous', result_id: null, attempts })
-      expect(run.status).toBe('running')
-      expect(await graph.deliveries()).toHaveLength(4)
-      return
-    }
-    expect(recovery).toMatchObject([{ status: 'matched', step_index: 4 }])
-    expect(action).toMatchObject({
-      status: 'accepted',
-      history_status: 'matched',
-      result_id: String(delivered[2].id),
-      attempts,
-    })
-    expect(run.status).toBe('completed')
-    expect(await graph.deliveries()).toHaveLength(3)
-  })
-}
-
-test('DEL-15 disabling during a send prevents the late receipt from scheduling a prompt', async ({ shop }) => {
-  await receiveEvent(db, shop.comment)
-  await shop.outgoing(async (...args) => {
-    const receipt = await shop.graph.request(...args)
-    await commit(db, { type: 'toggle', ...shop.key, enabled: false })
-    return receipt
-  })
-  expect(await shop.run()).toMatchObject({ status: 'cancelled', step_index: 1 })
-  expect(await shop.outgoing()).toBe(false)
-  expect(await shop.graph.deliveries()).toMatchObject([{ body: { message: reply } }])
-  expect(await shop.actions()).toMatchObject([{ step_index: 1, attempts: 1, result_id: null }])
+  }
 })
 
-test('an aborted transition leaves the original inbox message available and rolls back the outbox', async ({
-  shop,
-}) => {
-  await publish(db, 'inbox', { tenant_id: shop.tenant_id, event: shop.comment })
-  await expect(
-    atomic(db, async (trx) => {
-      const row = await read(db, 'inbox', shop.tenant_id, trx)
-      await receiveEvent(db, row.message.event, undefined, trx)
-      expect(await read(db, 'outbox', shop.tenant_id, trx)).toBeDefined()
-      throw new Error('interrupted')
-    }),
-  ).rejects.toThrow('interrupted')
-  expect(await read(db, 'outbox', shop.tenant_id)).toBeUndefined()
-  expect(await shop.incoming()).toBe(true)
-  expect((await shop.run()).status).toBe('running')
-})
+describe('comment → public reply → private DM', () => {
+  const { steps, stepNames } = publicAndPrivateReply
+  test('DEL-01 competing workers consume duplicate notifications and duplicate jobs with one public reply', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
 
-for (const { name, cancel, status, step_index, sends } of [
-  {
-    name: 'DEL-14 a DM arriving before the prompt receipt can advance only its original prompt',
-    cancel: false,
-    status: 'running',
-    step_index: 4,
-    sends: 1,
-  },
-  {
-    name: 'DEL-15 a DM arriving before the prompt receipt cannot escape a cancelled run',
-    cancel: true,
-    status: 'cancelled',
-    step_index: 2,
-    sends: 0,
-  },
-]) {
-  test(name, async ({ shop }) => {
-    const { tenant_id } = shop
-    const [run] = await receiveEvent(db, shop.comment)
-    await shop.outgoing(async () => Response.json({ id: 'posted' }))
-    const key = { tenant_id, execution_id: run.id, step_index: 2 }
-    const claim = (await claimAction(db, key))!
-    const event: InstagramEvent = {
-      type: 'dm.received',
-      contactId: 'mia',
-      accountId: shop.accountId,
-      eventId: 'early',
-      replyTo: 'question',
-      text: 'mia@example.org',
-      occurredAt: Date.now(),
-    }
-    await publish(db, 'inbox', { tenant_id, event })
-    expect(await shop.incoming()).toBe(true)
-    expect((await shop.run()).step_index).toBe(2)
-    if (cancel) await commit(db, { type: 'toggle', ...shop.key, enabled: false })
-    await finishAction(db, claim, { resultId: 'question' })
-    await visible(tenant_id, 'inbox')
-    expect(await shop.incoming()).toBe(true)
-    expect(await shop.run()).toMatchObject({ status, step_index })
-    expect(await interactions(db, tenant_id)).toHaveLength(2)
-    const send = vi.fn(async () => Response.json({ message_id: 'guide', recipient_id: 'mia' }))
-    // The manually confirmed question still has its original queue entry.
-    expect(await shop.outgoing(send)).toBe(true)
-    expect(await shop.outgoing(send)).toBe(!cancel)
-    expect(send).toHaveBeenCalledTimes(sends)
+    await env.enqueueComments({ count: 2 })
+    await env.processInbox({ workers: 2 })
+    expect(env.getJobs()).toEqual([true, true])
+    expect(await env.getConversations()).toHaveLength(1)
+    await env.enqueueDelivery({ step: stepNames.replyToComment })
+    await env.processOutbox({ workers: 2 })
+    expect(env.getJobs()).toEqual([true, true])
+    expect(env.getSendCount()).toBe(1)
+    expect(await env.getDeliveries()).toMatchObject([{ body: { message: reply } }])
+    expect(await env.getActions()).toMatchObject([
+      { status: 'accepted', step_index: stepNames.replyToComment, attempts: 1 },
+      { status: 'pending', step_index: stepNames.askForEmailDm, attempts: 0 },
+    ])
   })
-}
 
-base.concurrent(
-  'DEL-05 restart after a committed webhook and an unconfirmed send without replaying either',
-  { timeout: 15000 },
-  async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'bloatato-restart-'))
-    let disk = await openConsole(directory)
-    try {
-      const { tenant_id, accountId, graph, sentAt } = await createShop(disk)
-      const env = { ...secrets, INSTAGRAM_TOKENS: JSON.stringify({ [accountId]: 'test-token' }) }
-      const receive = () =>
-        webhook(
-          post(delivery(accountId, 'c', 'pricing')),
-          env,
-          (run) => run(disk),
-          () => {},
-        )
-      expect((await receive()).status).toBe(200)
-      await disk.destroy()
-      disk = await openConsole(directory)
-      // Lose the worker's database connection after publication but before receipt + ack.
-      const interrupt: typeof fetch = async (...args) => {
-        const receipt = await graph.request(...args)
-        await disk.destroy()
+  test('DEL-15 disabling during a send prevents the late receipt from scheduling a prompt', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+    await env.receiveComment()
+    await env.processOutbox({
+      request: async (...args) => {
+        const receipt = await env.acceptDelivery({ args })
+        await env.disable()
         return receipt
-      }
-      await expect(runJobs(disk, env, false, interrupt)).rejects.toThrow('driver has already been destroyed')
-      disk = await openConsole(directory)
-      const [published] = await graph.deliveries()
-      expect(published).toMatchObject({ path: '/v27.0/c/replies', body: { message: reply } })
-      const stranded = await setAttempt(disk, tenant_id, sentAt)
-      expect(stranded).toEqual([{ status: 'sending', attempts: 1, result_id: null }])
-      await visible(tenant_id, 'outbox', disk)
-      const calls: string[] = []
-      const request: typeof fetch = async (input, init) => {
-        const req = new Request(input, init)
-        calls.push(`${req.method} ${new URL(req.url).pathname}`)
-        return graph.request(req)
-      }
-      await runJobs(disk, env, false, request)
-      expect(calls).toEqual([])
-      await runJobs(disk, env, true, request)
-      await receive()
-      await runJobs(disk, env, true, request)
-      expect(calls).toEqual(['GET /v27.0/c/replies', `POST /v27.0/${accountId}/messages`])
-      const delivered = await graph.deliveries()
-      expect(delivered).toMatchObject([
-        published,
-        { body: { recipient: { comment_id: 'c' }, message: { text: question } } },
-      ])
-      expect(await tenantActions(disk, tenant_id)).toMatchObject([
-        { status: 'accepted', result_id: String(published.id), attempts: 1, history_status: 'matched' },
-        { status: 'accepted', result_id: String(delivered[1].id), attempts: 1 },
-      ])
-      expect(await executions(disk, tenant_id)).toMatchObject([{ status: 'waiting', step_index: 3 }])
-    } finally {
-      await disk.destroy()
-      await rm(directory, { recursive: true, force: true })
-    }
-  },
-)
+      },
+    })
 
-test('E2E-05 and E2E-06 an expired reply stays closed when an independent DM rule also matches', async ({ shop }) => {
-  const { tenant_id, accountId } = shop
-  await receiveEvent(db, shop.comment)
-  await shop.outgoing(async () => Response.json({ id: 'sent' }))
-  await shop.outgoing(async () => Response.json({ message_id: 'prompt', recipient_id: 'mia' }))
-  const { automationId } = await commit(db, {
-    type: 'automation',
-    tenant_id,
-    draft_config: {
-      ...config,
-      steps: [
-        { kind: 'trigger', type: 'dm.received' },
-        { kind: 'action', type: 'dm.send', text: 'Hello' },
-      ],
-    },
+    expect(await env.getCurrentConversation()).toMatchObject({
+      status: 'cancelled',
+      step_index: stepNames.replyToComment,
+    })
+    await env.processOutbox()
+    expect(env.getProcessed()).toBe(false)
+    expect(await env.getDeliveries()).toMatchObject([{ body: { message: reply } }])
+    expect(await env.getActions()).toMatchObject([
+      { step_index: stepNames.replyToComment, attempts: 1, result_id: null },
+    ])
   })
-  const key = { tenant_id, id: automationId, revision: 1 }
-  await commit(db, { ...key, type: 'approve', runs: [{ input: 'Hi', replies: [] }] })
-  await commit(db, { ...key, type: 'toggle', enabled: true })
-  await expireExecutions(db, tenant_id)
-  await publish(db, 'inbox', {
-    tenant_id,
-    event: {
-      type: 'dm.received',
-      accountId,
-      eventId: 'late',
-      contactId: 'mia',
-      replyTo: 'prompt',
-      occurredAt: Date.now(),
-      text: 'mia@example.org',
-    },
+
+  test('DEL-07 a permanently rejected question closes the run without repeating the public reply', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+    const eventId = random.eventId()
+    await env.receiveComment({ eventId })
+    await env.processOutbox()
+    expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
+    await env.processOutbox({ request: async () => Response.json({ error: { code: 10 } }, { status: 403 }) })
+    expect(env.getSendCount()).toBe(2)
+    expect(await env.getCurrentConversation()).toMatchObject({ status: 'failed', expires_at: null })
+    expect(await env.getActions()).toMatchObject([
+      { status: 'accepted', step_index: stepNames.replyToComment, attempts: 1 },
+      { status: 'failed', step_index: stepNames.askForEmailDm, attempts: 1, result_id: null },
+    ])
+    await env.receiveComment({ eventId })
+    expect(env.getReceivedConversations()).toEqual([])
+    await env.processOutbox()
+    expect(env.getProcessed()).toBe(false)
+    expect(await env.getDeliveries()).toMatchObject([{ body: { message: reply } }])
   })
-  expect(await shop.incoming()).toBe(true)
-  expect((await shop.run()).status).toBe('expired')
-  expect(await read(db, 'outbox', tenant_id)).toBeUndefined()
+
+  test('ROB-13 a competing post never redirects the original public or private reply', async () => {
+    const env = new TestEnv()
+    const commentId = random.eventId()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }), commentId })
+
+    const eventId = random.eventId()
+    await env.receiveComment({ eventId: commentId })
+    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
+    await env.enqueueComment({ eventId, mediaId: random.id() })
+    await env.processInbox()
+    await env.processOutbox()
+    await env.processOutbox()
+    expect(await env.getStepIndex()).toBe(stepNames.completed)
+
+    expect(await env.getDeliveries()).toMatchObject([
+      { path: `/v27.0/${commentId}/replies` },
+      { body: { recipient: { comment_id: commentId } } },
+    ])
+    expect(await env.getInteractions()).toContainEqual({
+      event_id: eventId,
+      denied_reason: 'conversation_active',
+    })
+  })
+
+  test('ROB-06 competing recovery transactions cannot assign a receipt to two contacts', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+    const resultId = random.id()
+    for (const contactId of [random.contactId(), random.contactId()]) {
+      const run = await env.receiveComment({ contactId })
+      expect(env.getReceivedConversations()).toMatchObject([{ step_index: stepNames.replyToComment }])
+      await env.claimDelivery({ step: stepNames.replyToComment, conversationId: run.id })
+    }
+    await env.reconcileWithReceipt({ resultId })
+
+    expect(env.getCandidates()).toHaveLength(2)
+    expect(env.getOutcomes()).toEqual(['ambiguous', 'matched'])
+    expect(await env.getReceiptOwners({ id: resultId })).toHaveLength(1)
+    expect(await env.getActionsAtStep({ step: stepNames.askForEmailDm })).toHaveLength(1)
+  })
+})
+
+describe('comment → request email by DM → send guide', () => {
+  const { steps, stepNames } = privateGuide
+  describe('Incoming DMs and reply deadlines', () => {
+    test('E2E-05 and E2E-06 an expired reply stays closed when an independent DM rule also matches', async () => {
+      const env = new TestEnv()
+      await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+      await env.performInteractions({ interactions: throughPrompt() })
+      expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
+      await env.setupAdditionalAutomation({
+        steps: [incoming, { ...dm, text: random.text() }],
+        approval: { input: random.text(), replies: [] },
+      })
+      const replyTo = (await env.getDelivery({ step: stepNames.askForEmailDm })).result_id!
+      await env.expireConversations()
+      await env.receiveDm({ text: random.email(), replyTo })
+      expect(env.getProcessed()).toBe(true)
+      expect(await env.getFinalStatus()).toBe('expired')
+      await env.readOutbox()
+      expect(env.getOutbox()).toBeUndefined()
+    })
+
+    test('ROB-01 two distinct simultaneous DMs authorize one guide', async () => {
+      const env = new TestEnv()
+      await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+      await env.performInteractions({ interactions: throughPrompt() })
+      expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
+      const { id } = await env.getCurrentConversation()
+      await env.enqueueDms({
+        messages: Array.from({ length: 2 }, () => ({ eventId: random.eventId(), text: random.email() })),
+      })
+      await env.processInbox({ workers: 2 })
+      expect(env.getJobs()).toEqual([true, true])
+      expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
+      await env.processOutbox()
+      await env.processOutbox()
+      expect(env.getProcessed()).toBe(false)
+      expect(await env.getInteractions()).toHaveLength(3)
+      expect(await env.getConversations()).toMatchObject([{ id, status: 'completed', step_index: stepNames.completed }])
+      expect(await env.getDeliveries()).toMatchObject([{}, { body: { message: { text: guide } } }])
+    })
+
+    test('ROB-02 an unthreaded DM queued before expiry cannot start a competing automation', async () => {
+      const env = new TestEnv()
+      await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+      const eventId = random.eventId()
+      await env.performInteractions({ interactions: throughPrompt() })
+      expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
+      await env.setupAdditionalAutomation({
+        steps: [incoming, { ...dm, text: random.text() }],
+        approval: { input: random.text(), replies: [] },
+      })
+      const original = await env.getCurrentConversation()
+      await env.enqueueDms({ messages: [{ eventId, text: random.email() }] })
+      await env.expireConversations()
+      await env.processInbox()
+
+      expect(await env.getConversations()).toMatchObject([{ id: original.id, status: 'expired' }])
+      expect(await env.getInteractions()).toContainEqual({
+        event_id: eventId,
+        denied_reason: 'conversation_active',
+      })
+      expect(await env.getPendingJobs()).toBe(0)
+    })
+
+    test('ROB-03 a queued DM cannot transfer to a replacement conversation for the same contact', async () => {
+      const env = new TestEnv()
+      await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+      const eventId = random.eventId()
+      await env.performInteractions({ interactions: throughPrompt() })
+      expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
+      const first = await env.getCurrentConversation()
+      await env.enqueueDms({ messages: [{ eventId, text: random.email() }] })
+      await env.expireConversations()
+      const next = await env.receiveComment({ eventId: random.eventId() })
+      expect(env.getReceivedConversations()[0].id).not.toBe(first.id)
+      await env.processOutbox()
+      await env.processInbox()
+      expect(await env.getConversations()).toContainEqual(
+        expect.objectContaining({ id: next.id, status: 'waiting', step_index: stepNames.waitForEmailDm }),
+      )
+      expect(await env.getInteractions()).toContainEqual({
+        event_id: eventId,
+        denied_reason: 'conversation_active',
+      })
+      expect(await env.getPendingJobs()).toBe(0)
+    })
+
+    test('ROB-15 a DM containing an email during prompt backoff cannot answer an undelivered question', async () => {
+      const env = new TestEnv()
+      await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+      const eventId = random.eventId()
+      await env.receiveComment()
+      expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
+      await env.processOutbox({ request: async () => new Response(null, { status: 429 }) })
+      expect(await env.getActions()).toMatchObject([{ status: 'pending', attempts: 1 }])
+      await env.receiveDm({ eventId, text: random.email() })
+      expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
+      await env.releaseOutbox()
+      await env.processOutbox()
+
+      expect(await env.getInteractions()).toContainEqual({
+        event_id: eventId,
+        denied_reason: 'conversation_active',
+      })
+      expect(await env.getFinalStatus()).toBe('waiting')
+      expect(await env.getPendingJobs()).toBe(0)
+      expect(await env.getDeliveries()).toHaveLength(1)
+    })
+
+    test('ROB-16 a delayed DM between prompt attempts predates the successful retry', async () => {
+      const env = new TestEnv()
+      await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+      await env.receiveComment()
+      await env.processOutbox({ request: async () => new Response(null, { status: 429 }) })
+      expect(await env.getActions()).toMatchObject([{ status: 'pending', attempts: 1 }])
+      await env.releaseOutbox()
+      await env.processOutbox()
+      const retry = new Date(Date.now() - 10000)
+      await env.setRetryTime({ step: stepNames.askForEmailDm, at: retry })
+      await env.enqueueDms({
+        messages: [{ eventId: random.eventId(), text: random.email(), occurredAt: retry.getTime() - 1 }],
+      })
+      await env.processInbox()
+      expect(await env.getFinalStatus()).toBe('waiting')
+      expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
+      await env.processOutbox()
+      expect(env.getProcessed()).toBe(false)
+      await env.receiveDm({ text: random.email() })
+      await env.processOutbox()
+      expect(await env.getFinalStatus()).toBe('completed')
+    })
+
+    for (const { name, cancel, status, step_index, sends } of [
+      {
+        name: 'DEL-14 a DM arriving before the prompt receipt can advance only its original prompt',
+        cancel: false,
+        status: 'running',
+        step_index: stepNames.sendGuideDm,
+        sends: 1,
+      },
+      {
+        name: 'DEL-15 a DM arriving before the prompt receipt cannot escape a cancelled run',
+        cancel: true,
+        status: 'cancelled',
+        step_index: stepNames.askForEmailDm,
+        sends: 0,
+      },
+    ]) {
+      test(name, async () => {
+        const env = new TestEnv()
+        await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+        await env.receiveComment()
+        expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
+        const claim = await env.claimDelivery({ step: stepNames.askForEmailDm })
+        const replyTo = random.id()
+        await env.receiveDm({ text: random.email(), replyTo })
+        expect(env.getProcessed()).toBe(true)
+        expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
+        if (cancel) await env.disable()
+        await env.confirmDelivery({ claim, resultId: replyTo })
+        await env.releaseInbox()
+        await env.processInbox()
+        expect(env.getProcessed()).toBe(true)
+        expect(await env.getCurrentConversation()).toMatchObject({ status, step_index })
+        expect(await env.getInteractions()).toHaveLength(2)
+        const before = env.getSendCount()
+        await env.processOutbox()
+        expect(env.getProcessed()).toBe(true)
+        await env.processOutbox()
+        expect(env.getProcessed()).toBe(!cancel)
+        expect(env.getSendCount()).toBe(before + sends)
+      })
+    }
+
+    test('ROB-20 identical comment and DM identifiers on two accounts remain independent', async () => {
+      const env = new TestEnv()
+      const contactId = random.contactId()
+      const commentId = random.eventId()
+      const automation = keywordAutomation({ steps })
+      const first = await env.setupAutomation({ automation, contactId, commentId })
+      const second = await env.setupAutomation({ automation, contactId, commentId })
+      const sharedDm = { eventId: random.eventId(), text: random.email() }
+      for (const account of [first, second]) {
+        env.selectAccount({ account })
+        expect(await env.getStepIndex()).toBeUndefined()
+        await env.performInteractions({ interactions: throughPrompt({ commentId }) })
+        await env.enqueueDms({ messages: [sharedDm] })
+      }
+      for (const account of [first, second]) {
+        env.selectAccount({ account })
+        expect(await env.getFinalStatus()).toBe('waiting')
+        expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
+        await env.processInbox()
+        expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
+        await env.processOutbox()
+        expect(await env.getStepIndex()).toBe(stepNames.completed)
+        expect(await env.getFinalStatus()).toBe('completed')
+        expect(await env.getInteractions()).toHaveLength(2)
+        expect(await env.getDeliveries()).toMatchObject([{}, { path: `/v27.0/${account.accountId}/messages` }])
+      }
+    })
+  })
+
+  describe('Prompt receipts and Instagram history', () => {
+    test('ROB-38 a direct delivery receipt already used by a different DM cannot complete the guide', async () => {
+      const env = new TestEnv()
+      await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+
+      await env.performInteractions({ interactions: throughEmailDm() })
+      expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
+      const id = (await env.getDelivery({ step: stepNames.askForEmailDm })).result_id
+      expect(await env.getDelivery({ step: stepNames.askForEmailDm })).toHaveProperty('result_id', expect.any(String))
+      await env.processOutbox({
+        request: async () => Response.json({ message_id: id, recipient_id: env.getContactId() }),
+      })
+      expect(await env.getReceiptOwners({ id })).toHaveLength(1)
+      expect(await env.getDelivery({ step: stepNames.sendGuideDm })).toMatchObject({
+        status: 'unknown',
+        result_id: null,
+      })
+      expect(await env.getFinalStatus()).not.toBe('completed')
+      await env.processOutbox()
+      expect(env.getProcessed()).toBe(false)
+    })
+
+    test('DEL-11 and DEL-12 a lost prompt receipt survives unavailable and delayed history without resending', async () => {
+      const env = new TestEnv()
+      const contactId = random.contactId()
+      await env.setupAutomation({ automation: keywordAutomation({ steps }), contactId })
+
+      await env.receiveComment()
+      expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
+      await env.processOutbox({
+        request: async (...args) => {
+          await env.acceptDelivery({ args })
+          throw new Error('connection reset after acceptance')
+        },
+      })
+      const deliveries = await env.getDeliveries()
+      const promptId = String(deliveries[0].id)
+      const { expires_at } = await env.getCurrentConversation()
+      expect(await env.getDeliveries()).toMatchObject([{ body: { message: { text: question } } }])
+      expect(await env.getCurrentConversation()).toMatchObject({ expires_at: expect.any(Date) })
+      await env.ageAttempt({ step: stepNames.askForEmailDm })
+      env.setupHistory({ responses: [new Response(null, { status: 503 }), Response.json({ data: [] })] })
+      for (const history_status of ['unavailable', 'not_found']) {
+        await env.reconcile()
+        expect(env.getRecovery()).toMatchObject([{ status: history_status }])
+        expect(await env.getDelivery({ step: stepNames.askForEmailDm })).toMatchObject({
+          status: 'unknown',
+          result_id: null,
+          attempts: 1,
+          history_status,
+        })
+        expect(await env.getCurrentConversation()).toMatchObject({
+          status: 'running',
+          step_index: stepNames.askForEmailDm,
+          expires_at,
+        })
+        await env.processOutbox()
+        expect(env.getProcessed()).toBe(false)
+        await env.reconcile()
+        expect(env.getRecovery()).toEqual([])
+        await env.allowHistoryCheck({ step: stepNames.askForEmailDm })
+      }
+      await env.reconcile({ workers: 2 })
+      expect(env.getRecovery()).toMatchObject([{ status: 'matched', step_index: stepNames.askForEmailDm }])
+      expect(env.getHistoryMethods()).toEqual(new Set(['GET']))
+      expect(await env.getDelivery({ step: stepNames.askForEmailDm })).toMatchObject({
+        status: 'accepted',
+        result_id: promptId,
+        attempts: 1,
+      })
+      expect(await env.getCurrentConversation()).toMatchObject({
+        status: 'waiting',
+        step_index: stepNames.waitForEmailDm,
+        expires_at,
+      })
+      await env.receiveDm({ text: random.email(), replyTo: promptId })
+      expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
+      await env.processOutbox()
+      await env.processOutbox()
+      expect(env.getProcessed()).toBe(false)
+      expect(await env.getDeliveries()).toMatchObject([
+        ...deliveries,
+        { body: { recipient: { id: contactId }, message: { text: guide } } },
+      ])
+      expect(await env.getFinalStatus()).toBe('completed')
+    })
+  })
+
+  test.each([
+    {
+      name: 'private prompt',
+      interactions: openingComment,
+      next: stepNames.waitForEmailDm,
+      step: stepNames.askForEmailDm,
+      status: 'waiting',
+      sends: 1,
+    },
+    {
+      name: 'final guide',
+      interactions: throughEmailDm,
+      next: stepNames.completed,
+      step: stepNames.sendGuideDm,
+      status: 'completed',
+      sends: 2,
+    },
+  ])(
+    'ROB-08 recover the $name after restarting between Graph acceptance and receipt commit',
+    { timeout: 30000 },
+    async ({ step, next, status, sends, interactions }) => {
+      const env = new TestEnv()
+
+      await env.restartAfterAcceptance({ step, automation: keywordAutomation({ steps }), interactions: interactions() })
+
+      expect(env.getLostReceiptError()).toMatchObject({
+        message: expect.stringContaining('driver has already been destroyed'),
+      })
+      expect(env.getBeforeRestart()).toHaveLength(sends)
+      expect(env.getUnconfirmedAction()).toEqual([{ status: 'sending', attempts: 1, result_id: null }])
+      expect(env.getRequestCount()).toBeGreaterThan(0)
+      expect(env.getMethods()).toEqual(Array(env.getRequestCount()).fill('GET'))
+      expect(env.getRestoredDeliveries()).toEqual(env.getBeforeRestart())
+      expect(env.getRestoredAction()).toMatchObject({
+        status: 'accepted',
+        history_status: 'matched',
+        attempts: 1,
+        result_id: String(env.getBeforeRestart().at(-1)!.id),
+      })
+      expect(env.getRestoredConversations()).toMatchObject([{ status, step_index: next }])
+      expect(env.getRestoredJobs()).toBe(0)
+    },
+  )
+})
+
+describe('comment → public reply → request email by DM → send guide', () => {
+  const { steps, stepNames } = guideFlow
+  test('E2E-01 to E2E-04 signed events deliver one ordered guide across redeliveries and a corrected email', async () => {
+    const env = new TestEnv()
+    const contactId = random.contactId()
+    const commentId = random.eventId()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }), contactId, commentId })
+
+    await env.notify({ channel: 'comment', text: random.text() })
+    expect(await env.getStepIndex()).toBeUndefined()
+    await env.processOutbox()
+    expect(env.getProcessed()).toBe(false)
+    const comment = { eventId: commentId, text: `Can I get ${env.getKeyword().toUpperCase()} please?` }
+    for (let i = 0; i < 2; i++) {
+      await env.notify({ channel: 'comment', ...comment })
+      expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
+    }
+    await env.processOutbox({ workers: 2 })
+    expect(env.getJobs().filter(Boolean)).toHaveLength(1)
+    expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
+    await env.processOutbox()
+    expect(env.getProcessed()).toBe(true)
+    expect(await env.getMessages()).toEqual([
+      { message: reply },
+      { recipient: { comment_id: commentId }, message: { text: question } },
+    ])
+    expect(await env.getFinalStatus()).toBe('waiting')
+    const before = await env.getCurrentConversation()
+    expect(await env.getStepIndex()).toBe(stepNames.waitForEmailDm)
+    await env.notify({ channel: 'dm', text: random.invalidEmail() })
+    expect(await env.getCurrentConversation()).toEqual(before)
+    const answer = { eventId: random.eventId(), text: `My email is ${random.email()}` }
+    for (let i = 0; i < 2; i++) {
+      await env.notify({ channel: 'dm', ...answer })
+      expect(await env.getStepIndex()).toBe(stepNames.sendGuideDm)
+    }
+    await env.processOutbox()
+    expect(env.getProcessed()).toBe(true)
+    await env.processOutbox()
+    expect(env.getProcessed()).toBe(false)
+    expect(env.getNotificationStatuses()).toEqual(Array(6).fill(200))
+    expect(env.getConsumedNotifications()).toEqual(Array(6).fill(true))
+    expect(await env.getMessages()).toHaveLength(3)
+    expect(await env.getMessages()).toContainEqual({ recipient: { id: contactId }, message: { text: guide } })
+    expect(await env.getStepIndex()).toBe(stepNames.completed)
+    expect(await env.getFinalStatus()).toBe('completed')
+    expect(env.getNotifications()).toBe(6)
+    expect(await env.getPendingJobs()).toBe(0)
+  })
+
+  test('DEL-05 restart after a committed webhook and an unconfirmed send without replaying either', {
+    timeout: 15000,
+  }, async () => {
+    const env = new TestEnv()
+
+    const eventId = random.eventId()
+    await env.restartWorker({ eventId, automation: keywordAutomation({ steps }) })
+
+    expect(env.getWebhookStatus()).toBe(200)
+    expect(env.getRestartError()).toMatchObject({
+      message: expect.stringContaining('driver has already been destroyed'),
+    })
+    expect(env.getPublished()).toMatchObject({ path: `/v27.0/${eventId}/replies`, body: { message: reply } })
+    expect(env.getStranded()).toEqual([{ status: 'sending', attempts: 1, result_id: null }])
+    expect(env.getCallsBeforeRecovery()).toEqual([])
+    expect(env.getRecoveryCalls()).toEqual([
+      `GET /v27.0/${eventId}/replies`,
+      `POST /v27.0/${env.getAccountId()}/messages`,
+    ])
+    expect(env.getRestartedDeliveries()).toMatchObject([
+      env.getPublished(),
+      { body: { recipient: { comment_id: eventId }, message: { text: question } } },
+    ])
+    expect(env.getRestartedActions()).toMatchObject([
+      { status: 'accepted', result_id: String(env.getPublished().id), attempts: 1, history_status: 'matched' },
+      { status: 'accepted', result_id: String(env.getRestartedDeliveries()[1].id), attempts: 1 },
+    ])
+    expect(env.getRestartedConversations()).toMatchObject([{ status: 'waiting', step_index: stepNames.waitForEmailDm }])
+  })
 })

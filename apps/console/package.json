@@ -6,7 +6,7 @@
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
-    "design-system": "node design-system.mjs",
+    "design-system": "node design-system.ts",
     "build:edge": "pnpm --dir ../../packages/infra build:edge console",
     "check:edge": "pnpm --dir ../../packages/infra check:edge console",
     "deploy:edge": "pnpm --dir ../../packages/infra deploy:edge console",
@@ -30,6 +30,7 @@
     "@types/react": "19.2.7",
     "@types/react-dom": "19.1.9",
     "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
   }

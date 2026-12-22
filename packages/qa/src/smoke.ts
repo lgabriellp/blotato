@@ -1,6 +1,13 @@
 import { setTimeout as wait } from 'node:timers/promises'
 
-function responseData(response, type) {
+type SmokeData = {
+  status?: string
+  tenants?: { test?: boolean; tenant_id?: string }[]
+  tenant_id?: string
+  pending?: number
+}
+
+async function responseData(response: Response, type?: string): Promise<SmokeData | string | null> {
   if (type === 'application/json') return response.json()
   if (type === 'text/html') return response.text()
   return null
@@ -12,8 +19,13 @@ export async function runSmoke() {
   const tenantId = '9dc68b8c-44e6-4a47-84c1-4fac02345e3a'
   const deadline = AbortSignal.timeout(100_000)
 
-  async function check(name, path, validate, init = {}) {
-    let status
+  async function check(
+    name: string,
+    path: string,
+    validate: (data: SmokeData | string | null, status: number) => boolean,
+    init: RequestInit = {},
+  ) {
+    let status: number | undefined
     try {
       while (!deadline.aborted) {
         const response = await fetch(`https://${host}${path}`, {
@@ -21,24 +33,28 @@ export async function runSmoke() {
           redirect: 'manual',
           cache: 'no-store',
           signal: AbortSignal.any([deadline, AbortSignal.timeout(15_000)]),
-        }).catch(() => null)
+        }).catch((error) => {
+          if (error instanceof TypeError || error.name === 'TimeoutError') return null
+          throw error
+        })
         status = response?.status
         if (response?.ok) {
           const type = response.headers.get('content-type')?.split(';')[0]
           const data = await responseData(response, type)
-          if (validate(data, status)) {
+          if (validate(data, response.status)) {
             console.log(`${name} passed`)
             return
           }
         }
         if (response && !response.ok) {
           await response.body?.cancel()
-          if (status < 500 && ![401, 403, 404, 429].includes(status)) break
+          if (response.status < 500 && ![401, 403, 404, 429].includes(response.status)) break
         }
         await wait(3000, undefined, { signal: deadline })
       }
     } catch {
-      // A response or parse error can include private console data.
+      // Never print the response or parse error. It may contain private console data.
+      console.error(`${name} could not complete before the deadline or returned an invalid response.`)
     }
     if (status) throw new Error(`${name} failed (HTTP ${status})`)
     throw new Error(`${name} failed (unreachable)`)
@@ -54,12 +70,17 @@ export async function runSmoke() {
     (html, status) =>
       status === 200 && typeof html === 'string' && html.includes('<title>Bloatato') && html.includes('/_next/static/'),
   )
-  await check('API health', '/api/health', (data, status) => status === 200 && data?.status === 'ok')
+  await check(
+    'API health',
+    '/api/health',
+    (data, status) => status === 200 && typeof data === 'object' && data?.status === 'ok',
+  )
   await check(
     'Test tenant',
     '/api/console',
     (data, status) =>
       status === 200 &&
+      typeof data === 'object' &&
       Array.isArray(data?.tenants) &&
       data.tenants.some((t) => t?.test === true && t.tenant_id === tenantId),
   )
@@ -67,7 +88,12 @@ export async function runSmoke() {
     'Test tenant drain',
     `/api/test-tenants/${tenantId}/drain`,
     (data, status) => {
-      if (data?.tenant_id === tenantId && Number.isSafeInteger(data.pending)) {
+      if (
+        typeof data === 'object' &&
+        data?.tenant_id === tenantId &&
+        typeof data.pending === 'number' &&
+        Number.isSafeInteger(data.pending)
+      ) {
         if (status === 200 && data.pending === 0) return true
         if (status === 202 && data.pending > 0) return false
       }

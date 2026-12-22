@@ -3,531 +3,606 @@ import {
   type Automation,
   handlePattern,
   type Sample,
+  type SandboxMessage,
+  type Step,
   type Tenant,
+  type TestConversation,
   type Trigger,
 } from '@bloatato/contracts'
-import { hasEmail } from '@bloatato/domain/execution'
+import { hasEmail } from '@bloatato/domain/conversation'
 import { simulate } from '@bloatato/domain/simulation'
-import { Fragment, type Ref, useEffect, useRef, useState } from 'react'
+import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
 import { Icon, triggerSummary, WorkflowPreview } from './art'
-import { Avatar, ConflictNotice } from './forms'
+import { Avatar, ConflictNotice, FieldError } from './forms'
+import { ConversationProgress, CurrentTest } from './test-history'
 
-function replyPrompt(post: boolean, containsEmail: boolean) {
+type Run = {
+  index: number
+  inputs: string[]
+  messages: (Action | { type: Trigger['type']; text: string })[]
+  unread: boolean
+}
+
+export const emptyRun: Run = { index: 0, inputs: [], messages: [], unread: false }
+
+function onPost({ type }: { type: Trigger['type'] | Action['type'] }) {
+  return type === 'comment.received' || type === 'comment.send'
+}
+
+function exampleIndex(item: Automation, run: Run, text: string) {
+  const [input, ...replies] = [...run.inputs, text.trim()]
+  const result = simulate(item, item.draft_config.steps, input, replies)
+  if (result.stage === 'unmatched') return 0
+  return result.stepIndex ?? item.draft_config.steps.length
+}
+
+export function sendMessage(item: Automation, run: Run, text: string, index = exampleIndex(item, run, text)): Run {
+  const { steps } = item.draft_config
+  const pending = steps[run.index]
+  if (pending?.kind !== 'trigger' || !text.trim()) return run
+  const messages = [...run.messages, { type: pending.type, text }]
+  if (index === run.index) return { ...run, messages }
+  const inputs = [...run.inputs, text.trim()]
+  const responses = steps.slice(run.index + 1, index).filter((step) => step.kind === 'action')
+  const unread = run.unread || responses.some((action) => onPost(action) !== onPost(pending))
+  return { index, inputs, messages: [...messages, ...responses], unread }
+}
+
+function suggestion({ keyword = '', containsEmail }: Trigger) {
+  return [keyword, containsEmail && !hasEmail(keyword) && 'mia@example.com'].filter(Boolean).join(' ') || 'Hello!'
+}
+
+function threadNames(unread: boolean) {
+  if (unread) return { dm: 'New direct message', post: 'New public reply' }
+  return { dm: 'Direct messages', post: 'Post' }
+}
+
+function thread(post: boolean, unread: boolean) {
+  const names = threadNames(unread)
   if (post)
     return {
-      waiting: 'a new comment',
       field: 'Instagram comment',
-      placeholder: 'Write a comment…',
-      button: 'Use sample comment',
-      sample: 'Yes, please!',
-      noun: 'comment',
-    }
-  if (containsEmail)
-    return {
-      waiting: 'a DM containing an email address',
-      field: 'DM reply',
-      placeholder: 'Include an email address',
-      button: 'Use sample email',
-      sample: 'mia@example.com',
-      noun: 'reply',
+      placeholder: 'Add a comment…',
+      submit: 'Post',
+      other: names.dm,
     }
   return {
-    waiting: 'your DM',
-    field: 'DM reply',
-    placeholder: 'Write a reply…',
-    button: 'Use sample reply',
-    sample: 'Yes, please!',
-    noun: 'reply',
+    field: 'Instagram DM',
+    placeholder: 'Message…',
+    submit: 'Send',
+    other: names.post,
+  }
+}
+
+async function submit(message: SandboxMessage): Promise<{ index: number | null; test: TestConversation }> {
+  const response = await fetch('/api/sandbox', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(message),
+  })
+  if (!response.ok)
+    throw new Error((await response.json().catch(() => null))?.error ?? 'Couldn’t finish this test. Try sending again.')
+  return response.json()
+}
+
+function exampleTest(
+  item: Automation,
+  request: SandboxMessage,
+  index: number,
+  previous?: TestConversation,
+): TestConversation {
+  const { steps, name } = item.draft_config
+  const events = [...(previous?.events ?? [])]
+  const at = new Date().toISOString()
+  const matched = index > request.step_index
+  function status() {
+    if (index === steps.length) return 'completed'
+    if (index) return 'waiting'
+    return 'new'
+  }
+  const rule = steps[request.step_index]
+  if (rule.kind !== 'trigger') throw new Error('Start a new test.')
+  function outcome() {
+    if (matched) return 'matched'
+    return 'unmatched'
+  }
+  events.push({ at, step: request.step_index, type: request.type, status: outcome(), rule })
+  for (let step = request.step_index + 1; step < index; step++) {
+    const action = steps[step]
+    if (action.kind === 'action') events.push({ at, step, type: action.type, status: 'accepted', reply: action.text })
+  }
+  function nextTrigger() {
+    const step = steps[index]
+    if (step?.kind === 'trigger') return step
+    return null
+  }
+  let conversation_id = previous?.conversation_id ?? null
+  if (matched && !conversation_id) conversation_id = crypto.randomUUID()
+  return {
+    automation_id: request.automation_id,
+    session_id: request.session_id,
+    conversation_id,
+    name,
+    revision: item.revision,
+    username: request.username,
+    status: status(),
+    events,
+    next: nextTrigger(),
   }
 }
 
 export function Conversation({
+  example,
   tenant,
   items,
   item,
   approve,
   busy,
 }: {
+  example?: (test: TestConversation) => void
   tenant: Tenant
   items: Automation[]
   item: Automation
   busy: boolean
   approve: (item: Automation, runs: Sample[]) => void
 }) {
-  const { draft_config: config } = item
-  const [trigger] = config.steps
+  const { steps, cover } = item.draft_config
+  const [trigger] = steps
   if (trigger.kind !== 'trigger') throw new Error('Missing entry trigger.')
-  const { keyword = '', type: event, containsEmail: needsEmail } = trigger
-  const initial = {
-    input: [keyword, needsEmail && !hasEmail(keyword) && 'mia@example.com'].filter(Boolean).join(' ') || 'Hello!',
-    replies: [],
-  }
+  const startsOnPost = onPost(trigger)
+  const [post, setPost] = useState(startsOnPost)
   const [user, setUser] = useState('mia.chen')
-  const [sample, setSample] = useState<Sample>(initial)
-  const [step, setStep] = useState(0)
-  const [furthest, setFurthest] = useState(0)
+  const [editing, setEditing] = useState(false)
+  const [run, setRun] = useState(emptyRun)
+  const [draft, setDraft] = useState('')
+  const [test, setTest] = useState<TestConversation>()
+  const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  let replyCount = 0
-  const screens = config.steps.map((s, i) => {
-    if (s.kind === 'action') return { type: s.type, action: s }
-    if (i) return { type: s.type, replyIndex: replyCount++ }
-    return { type: s.type }
-  })
-  const { action, replyIndex } = screens[step]
-  const current = config.steps[step]
-  const containsEmail = current.kind === 'trigger' && current.containsEmail
-  const replyKeyword = current.kind === 'trigger' && current.keyword
-  const comment = event === 'comment.received'
-  const { input, replies } = sample
-  const last = step === screens.length - 1
-  const post = current.type === 'comment.received' || current.type === 'comment.send'
-  const prompt = replyPrompt(post, !!containsEmail)
-  function replyText(index: number | undefined, fallback: string) {
-    if (index === undefined) return fallback
-    return replies[index] ?? ''
-  }
-  const response = replyText(replyIndex, '')
-  function dmLabel(index: number) {
-    if (index === 0) return 'Message'
-    return 'DM reply'
-  }
-  function currentStep(index: number) {
-    if (index === step) return 'step' as const
-  }
+  const [retry, setRetry] = useState<SandboxMessage>()
   const feed = useRef<HTMLDivElement>(null)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Recenter when the active step or message height changes.
+  const [input, ...replies] = run.inputs
+  const complete = run.index === steps.length
+  function pendingTrigger() {
+    if (test?.status === 'expired') return
+    const step = steps[run.index]
+    if (step?.kind === 'trigger' && post === onPost(step)) return step
+  }
+  const pending = pendingTrigger()
+  const missed = !!pending && run.messages.at(-1)?.type === pending.type
+  const labels = thread(post, run.unread)
+  const comments = run.messages.filter(onPost)
+  const dms = run.messages.filter((message) => !onPost(message))
+  const waiting = !complete && !pending
+  const disabled = busy || editing
+  function canSwitch() {
+    if (sending) return false
+    if (waiting) return true
+    if (post) return dms.length > 0
+    return comments.length > 0
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Follow new messages and the selected thread.
   useEffect(() => {
     const container = feed.current
-    const current = container?.querySelector<HTMLElement>('[aria-current="step"]')
-    if (container && current) {
-      container.scrollTop = current.offsetTop - Math.max(12, (container.clientHeight - current.offsetHeight) / 2)
-    }
-  }, [step, response, input])
-  function dmTitle() {
-    if (config.steps[step - 1]?.type === 'dm.send') return 'Reply to the DM'
-    return 'Send a DM'
-  }
-  const title = {
-    'comment.received': 'Leave a comment',
-    'dm.received': dmTitle(),
-    'comment.send': 'See the public reply',
-    'dm.send': 'See the DM',
-  }[current.type]
-  const history = screens.slice(0, step + 1)
-  function reply(value: string) {
-    if (replyIndex === undefined) return
-    const next = [...replies]
-    next[replyIndex] = value
-    revise({ input, replies: next })
-  }
-  function go(index: number) {
+    if (container) container.scrollTop = container.scrollHeight
+  }, [run.messages, post])
+
+  async function send() {
+    if (!pending || !draft.trim()) return
+    if (sending || disabled) return
+    setSending(true)
     setError('')
-    setStep(index)
+    const message = retry ?? {
+      tenant_id: item.tenant_id,
+      automation_id: item.id,
+      revision: item.revision,
+      session_id: test?.session_id ?? crypto.randomUUID(),
+      event_id: crypto.randomUUID(),
+      username: user,
+      step_index: run.index,
+      type: pending.type,
+      text: draft,
+    }
+    try {
+      if (example) {
+        const next = sendMessage(item, run, draft)
+        const current = exampleTest(item, message, next.index, test)
+        setRun(next)
+        setTest(current)
+        example(current)
+      }
+      if (!example) {
+        setRetry(message)
+        const result = await submit(message)
+        setRun(sendMessage(item, run, message.text, result.index ?? run.index))
+        setTest(result.test)
+        setRetry(undefined)
+      }
+      setDraft('')
+    } catch (e) {
+      if (e instanceof TypeError) return setError('Couldn’t connect. Send again to retry, or start a new test.')
+      if (e instanceof Error) setError(e.message)
+    } finally {
+      setSending(false)
+    }
   }
-  function revise(sample?: Sample) {
-    if (sample) setSample(sample)
-    setFurthest(step)
+
+  function restart() {
+    setRetry(undefined)
+    setTest(undefined)
     setError('')
-  }
-  function next() {
-    const output = simulate(tenant, config.steps.slice(0, step + 1), input, replies)
-    if (step === 0 && output.stage === 'unmatched') {
-      if (needsEmail && !hasEmail(input)) return setError('No trigger. Include a valid email address.')
-      if (keyword) return setError(`No trigger. Include “${keyword}” and try again.`)
-      return setError('Enter a message.')
-    }
-    if (output.stage === 'waiting' && output.replyIndex === replyIndex) {
-      if (replyKeyword && !response.toLowerCase().includes(replyKeyword.toLowerCase()))
-        return setError(`Include “${replyKeyword}” in the ${prompt.noun}.`)
-      if (containsEmail) return setError('Still waiting. Enter a valid email address to continue.')
-      return setError('Enter a DM to continue.')
-    }
-    if (!last) {
-      setFurthest(Math.max(furthest, step + 1))
-      go(step + 1)
-    }
-  }
-  function reset() {
-    setFurthest(0)
-    setUser('mia.chen')
-    setStep(0)
-    setSample(initial)
-    setError('')
+    setPost(startsOnPost)
+    setRun(emptyRun)
+    setDraft('')
+    setEditing(false)
   }
 
   return (
-    <div className="conversation">
-      <form
-        className="panel stack"
-        onSubmit={(e) => {
-          e.preventDefault()
-          next()
-        }}
-      >
-        <div className="card-heading">
-          <span className="eyebrow">
-            Step {step + 1} of {screens.length}
-          </span>
-          <button type="button" className="test" onClick={reset}>
+    <div className="preview conversation">
+      <div className="phone">
+        <header>
+          <Avatar tenant={tenant} />
+          <b>{tenant.handle}</b>
+          <button type="button" className="test" disabled={busy || sending} onClick={restart}>
             <Icon name="reset" size={15} />
             Start over
           </button>
-        </div>
-        <ol className="steps" aria-label="Simulation progress">
-          {screens.map(({ type }, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: The saved workflow fixes the position of each simulation step.
-            <li key={i}>
-              <button type="button" aria-current={currentStep(i)} disabled={busy || i > furthest} onClick={() => go(i)}>
-                {
-                  {
-                    'comment.received': 'Comment',
-                    'dm.received': dmLabel(i),
-                    'comment.send': 'Reply',
-                    'dm.send': 'DM',
-                  }[type]
-                }
-              </button>
-            </li>
-          ))}
-        </ol>
-        <h2>{title}</h2>
-        <EntryFields step={step} user={user} setUser={setUser} sample={sample} trigger={trigger} revise={revise} />
-        <ActionNotice action={action} handle={tenant.handle} />
-        <ReplyFields
-          replyIndex={replyIndex}
+          <Icon name="instagram" size={22} />
+        </header>
+        <PostThread
+          post={post}
           tenant={tenant}
-          prompt={prompt}
-          replyKeyword={replyKeyword}
-          response={response}
-          reply={reply}
+          user={user}
+          cover={cover}
+          steps={steps}
+          comments={comments}
+          feed={feed}
         />
-        <ConflictNotice items={items} tenant={tenant} id={item.id} trigger={trigger} input={input} />
-        <SimulationError error={error} />
-        <footer>
-          <button type="button" className="button" disabled={busy || step === 0} onClick={() => go(step - 1)}>
-            <Icon name="back" size={16} />
-            Back
-          </button>
-          <NextButton last={last} />
-          <ApproveButton last={last} busy={busy} approve={() => approve(item, [sample])} />
-        </footer>
-      </form>
-      <div className="preview">
-        <div className="phone" aria-live="polite">
-          <header>
-            <Avatar tenant={tenant} />
-            <b>{tenant.handle}</b>
-            <Icon name="instagram" size={22} />
-          </header>
-          <PostPreview
+        <DirectMessages post={post} tenant={tenant} dms={dms} feed={feed} />
+        <div className="phone-controls">
+          <ThreadLink
+            canSwitch={canSwitch()}
             post={post}
-            config={config}
-            feed={feed}
-            comment={comment}
-            tenant={tenant}
-            keyword={keyword}
-            history={history}
-            user={user}
-            input={input}
-            replyText={replyText}
-            currentStep={currentStep}
+            unread={run.unread}
+            label={labels.other}
+            open={() => {
+              setPost(!post)
+              setRun({ ...run, unread: false })
+            }}
           />
-          <ChatPreview
-            post={post}
-            feed={feed}
-            comment={comment}
-            input={input}
-            replies={replies}
-            history={history}
-            currentStep={currentStep}
+          <ConversationProgress test={test} />
+          <MessageComposer
+            pending={pending}
+            labels={labels}
+            missed={missed}
+            draft={draft}
+            setDraft={setDraft}
+            disabled={disabled || sending}
+            locked={!!retry || sending}
+            send={send}
           />
+          <TestStatus visible={sending}>Testing your automation…</TestStatus>
+          <FieldError invalid={!!error} role="alert">
+            {error}
+          </FieldError>
+          <Approval
+            complete={complete}
+            approved={!!item.approved_at}
+            disabled={disabled}
+            approve={() => approve(item, [{ input, replies }])}
+          />
+          <ConflictNotice items={items} tenant={tenant} id={item.id} trigger={trigger} input={input ?? draft} />
         </div>
+        <footer>
+          <TestUser editing={editing} user={user} busy={busy || sending} edit={() => setEditing(true)} />
+          <EditTestUser
+            editing={editing}
+            user={user}
+            cancel={() => setEditing(false)}
+            save={(name) => {
+              setUser(name)
+              restart()
+            }}
+          />
+        </footer>
+        <CurrentTest test={test} />
       </div>
     </div>
   )
 }
 
-const entryLabels = { 'comment.received': 'Instagram comment', 'dm.received': 'Instagram DM' }
-function EntryFields({
-  step,
-  user,
-  setUser,
-  sample,
-  trigger,
-  revise,
-}: {
-  step: number
-  user: string
-  setUser: (user: string) => void
-  sample: Sample
-  trigger: Trigger
-  revise: (sample?: Sample) => void
-}) {
-  if (step !== 0) return null
-  const { input, replies } = sample
-  return (
-    <>
-      <label>
-        Follower username
-        <input
-          value={user}
-          required
-          maxLength={30}
-          pattern={handlePattern}
-          title="Use letters, numbers, underscores and single dots between words."
-          onChange={(e) => {
-            setUser(e.target.value.replace(/^@/, ''))
-            revise()
-          }}
-        />
-      </label>
-      <label>
-        {entryLabels[trigger.type]}
-        <textarea
-          required
-          rows={3}
-          maxLength={500}
-          value={input}
-          onChange={(e) => revise({ input: e.target.value, replies })}
-        />
-      </label>
-      <small>{triggerSummary(trigger)}</small>
-    </>
-  )
-}
+function PostCaption({ tenant, postTrigger }: { tenant: Tenant; postTrigger?: Step }) {
+  if (postTrigger?.kind !== 'trigger') return null
 
-function ReplyFields({
-  replyIndex,
-  tenant,
-  prompt,
-  replyKeyword,
-  response,
-  reply,
-}: {
-  replyIndex?: number
-  tenant: Tenant
-  prompt: ReturnType<typeof replyPrompt>
-  replyKeyword?: string | false
-  response: string
-  reply: (text: string) => void
-}) {
-  if (replyIndex === undefined) return null
-  return (
-    <>
-      <p>
-        @{tenant.handle} is waiting for {prompt.waiting}.
-      </p>
-      <KeywordHint replyKeyword={replyKeyword} noun={prompt.noun} />
-      <label>
-        {prompt.field}
-        <input
-          required
-          autoComplete="off"
-          type="text"
-          value={response}
-          placeholder={prompt.placeholder}
-          maxLength={500}
-          onChange={(e) => reply(e.target.value)}
-        />
-      </label>
-      <button
-        className="text-link"
-        type="button"
-        onClick={() => reply([replyKeyword, prompt.sample].filter(Boolean).join(' '))}
-      >
-        {prompt.button}
-      </button>
-    </>
-  )
-}
-
-function NextButton({ last }: { last: boolean }) {
-  if (last) return null
-  return (
-    <button type="submit" className="button primary">
-      Next
-      <Icon name="right" size={16} />
-    </button>
-  )
-}
-
-function PostCaption({ comment, tenant, keyword }: { comment: boolean; tenant: Tenant; keyword: string }) {
-  if (!comment) return null
   return (
     <p>
-      <b>{tenant.handle}</b> Comment “{keyword}” for more details!
+      <b>{tenant.handle}</b> Comment “{postTrigger.keyword}” for more details!
     </p>
   )
 }
 
-type Screen = { type: Trigger['type'] | Action['type']; action?: Action; replyIndex?: number }
-
-function PostMessage({
-  type,
-  action,
-  text,
-  user,
-  tenant,
-  current,
-}: Screen & { text: string; user: string; tenant: Tenant; current?: 'step' }) {
-  if (type === 'comment.received') {
-    if (!text) return null
-    return (
-      <p className="comment" aria-current={current}>
-        <b>{user || 'follower'}</b> {text}
-      </p>
-    )
-  }
-  if (action?.type !== 'comment.send') return null
-  return (
-    <p className="replied" aria-current={current}>
-      <b>{tenant.handle}</b> {action.text}
-    </p>
-  )
-}
-
-function DirectMessage({ action, current }: { action?: Action; current?: 'step' }) {
-  if (action?.type !== 'dm.send') return null
-  return (
-    <div className="bubble" aria-current={current}>
-      {action.text.split(/(https?:\/\/[^\s]+)/gi).map((part, i) => {
-        // biome-ignore lint/suspicious/noArrayIndexKey: A single message may repeat the same link.
-        if (i % 2) return <span key={i}>{part}</span>
-        return part
-      })}
-    </div>
-  )
-}
-
-function PostPreview({
+function PostThread({
   post,
-  config,
-  feed,
-  comment,
   tenant,
-  keyword,
-  history,
   user,
-  input,
-  replyText,
-  currentStep,
+  cover,
+  steps,
+  comments,
+  feed,
 }: {
   post: boolean
-  config: Automation['draft_config']
-  feed: Ref<HTMLDivElement>
-  comment: boolean
   tenant: Tenant
-  keyword: string
-  history: Screen[]
   user: string
-  input: string
-  replyText: (index: number | undefined, fallback: string) => string
-  currentStep: (index: number) => 'step' | undefined
+  cover: number
+  steps: Step[]
+  comments: Run['messages']
+  feed: Ref<HTMLDivElement>
 }) {
   if (!post) return null
+
+  const postTrigger = steps.find((step) => step.type === 'comment.received')
+  function commentDetails(type: Trigger['type'] | Action['type']) {
+    if (type === 'comment.received') return { className: 'comment', author: user || tenant.handle }
+    return { className: 'replied', author: tenant.handle }
+  }
+
   return (
     <>
-      <WorkflowPreview index={config.cover} sequence={config.steps} />
-      <div className="post-body" ref={feed}>
+      <WorkflowPreview index={cover} sequence={steps} />
+      <div className="post-body" ref={feed} role="log" aria-label="Post comments">
         <div className="actions">
           <Icon name="heart" size={22} />
           <Icon name="comment" size={22} />
           <Icon name="send" size={22} />
           <Icon name="bookmark" size={22} />
         </div>
-        <PostCaption comment={comment} tenant={tenant} keyword={keyword} />
-        {history.map(({ type, action, replyIndex }, i) => (
-          <PostMessage
-            // biome-ignore lint/suspicious/noArrayIndexKey: The workflow fixes each step's position.
-            key={i}
-            type={type}
-            action={action}
-            text={replyText(replyIndex, input)}
-            user={user}
-            tenant={tenant}
-            current={currentStep(i)}
-          />
-        ))}
+        <PostCaption tenant={tenant} postTrigger={postTrigger} />
+        {comments.map(({ type, text }, i) => {
+          const { className, author } = commentDetails(type)
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: Messages are append-only until restart.
+            <p className={className} key={i}>
+              <b>{author}</b> {text}
+            </p>
+          )
+        })}
       </div>
     </>
   )
 }
 
-function ChatPreview({
+function ChatProfile({ count, tenant }: { count: number; tenant: Tenant }) {
+  if (count > 0) return null
+
+  return (
+    <div className="chat-profile">
+      <Avatar tenant={tenant} />
+      <b>{tenant.name}</b>
+      <small>@{tenant.handle}</small>
+    </div>
+  )
+}
+
+function DirectMessages({
   post,
+  tenant,
+  dms,
   feed,
-  comment,
-  input,
-  replies,
-  history,
-  currentStep,
 }: {
   post: boolean
+  tenant: Tenant
+  dms: Run['messages']
   feed: Ref<HTMLDivElement>
-  comment: boolean
-  input: string
-  replies: string[]
-  history: Screen[]
-  currentStep: (index: number) => 'step' | undefined
 }) {
   if (post) return null
-  function replyText(index?: number) {
-    if (index === undefined) return
-    return replies[index] || undefined
+
+  return (
+    <div className="chat" ref={feed} role="log" aria-label="Direct messages">
+      <small>Today · Direct messages</small>
+      <ChatProfile count={dms.length} tenant={tenant} />
+      {dms.map(({ type, text }, i) => {
+        if (type === 'dm.received')
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: Messages are append-only until restart.
+            <div className="bubble sent" key={i}>
+              {text}
+            </div>
+          )
+        return (
+          // biome-ignore lint/suspicious/noArrayIndexKey: Messages are append-only until restart.
+          <div className="bubble" key={i}>
+            {text.split(/(https?:\/\/[^\s]+)/gi).map((part, i) => {
+              // biome-ignore lint/suspicious/noArrayIndexKey: A single message may repeat the same link.
+              if (i % 2) return <span key={i}>{part}</span>
+              return part
+            })}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function ThreadLink({
+  canSwitch,
+  post,
+  unread,
+  label,
+  open,
+}: {
+  canSwitch: boolean
+  post: boolean
+  unread: boolean
+  label: string
+  open: () => void
+}) {
+  if (!canSwitch) return null
+
+  function icon() {
+    if (post) return 'send'
+    return 'comment'
   }
   return (
-    <div className="chat" ref={feed}>
-      <small>Today · Direct messages</small>
-      <SentBubble visible={!comment} text={input} current={currentStep(0)} />
-      {history.map(({ type, action, replyIndex }, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: The saved workflow fixes the position of each simulation step.
-        <Fragment key={i}>
-          <DirectMessage action={action} current={currentStep(i)} />
-          <SentBubble visible={type === 'dm.received'} text={replyText(replyIndex)} current={currentStep(i)} />
-        </Fragment>
-      ))}
-    </div>
-  )
-}
-
-function ActionNotice({ action, handle }: { action?: Action; handle: string }) {
-  if (!action) return null
-  if (action.type === 'comment.send') return <p>@{handle} replied to your comment.</p>
-  return <p>@{handle} sent you a private message.</p>
-}
-
-function SimulationError({ error }: { error: string }) {
-  if (!error) return null
-  return (
-    <div role="alert" className="error">
-      {error}
-    </div>
-  )
-}
-
-function ApproveButton({ last, busy, approve }: { last: boolean; busy: boolean; approve: () => void }) {
-  if (!last) return null
-  return (
-    <button type="button" className="button primary" disabled={busy} onClick={approve}>
-      Approve
+    <button type="button" className="thread-link" data-unread={unread || undefined} onClick={open}>
+      <Icon name={icon()} />
+      <b aria-live="polite">{label}</b>
+      <span>
+        Open <Icon name="right" size={15} />
+      </span>
     </button>
   )
 }
 
-function KeywordHint({ replyKeyword, noun }: { replyKeyword?: string | false; noun: string }) {
-  if (!replyKeyword) return null
+function MessageComposer({
+  locked,
+  pending,
+  labels,
+  missed,
+  draft,
+  setDraft,
+  disabled,
+  send,
+}: {
+  locked: boolean
+  pending?: Trigger
+  labels: ReturnType<typeof thread>
+  missed: boolean
+  draft: string
+  setDraft: (draft: string) => void
+  disabled: boolean
+  send: () => void
+}) {
+  const composer = useRef<HTMLInputElement>(null)
+  if (!pending) return null
+
   return (
-    <small>
-      Include “{replyKeyword}” in the {noun}.
-    </small>
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        send()
+        composer.current?.focus()
+      }}
+    >
+      <div className="composer">
+        <input
+          ref={composer}
+          readOnly={locked}
+          required
+          maxLength={500}
+          autoComplete="off"
+          value={draft}
+          aria-label={labels.field}
+          placeholder={labels.placeholder}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button type="submit" disabled={disabled || !draft.trim()}>
+          {labels.submit}
+        </button>
+      </div>
+      <div className="composer-hint">
+        <small role="status">
+          {missed && 'Message didn’t match. '}
+          {triggerSummary(pending)}
+        </small>
+        <button
+          type="button"
+          className="text-link"
+          disabled={locked}
+          onClick={() => {
+            setDraft(suggestion(pending))
+            composer.current?.focus()
+          }}
+        >
+          Use sample
+        </button>
+      </div>
+    </form>
   )
 }
 
-function SentBubble({ visible, text, current }: { visible: boolean; text?: string; current?: 'step' }) {
-  if (!visible || text === undefined) return null
-  return (
-    <div className="bubble sent" aria-current={current}>
-      {text}
-    </div>
+function Approval({
+  complete,
+  approved,
+  disabled,
+  approve,
+}: {
+  complete: boolean
+  approved: boolean
+  disabled: boolean
+  approve: () => void
+}) {
+  if (!complete) return null
+
+  const status = (
+    <strong role="status">
+      <Icon name="check" size={16} /> Conversation completed
+    </strong>
   )
+  if (approved) return status
+  return (
+    <>
+      {status}
+      <small>Approve this version when you’re happy with the replies. You can enable it separately.</small>
+      <button type="button" className="button primary" disabled={disabled} onClick={approve}>
+        Approve this version
+      </button>
+    </>
+  )
+}
+
+function TestUser({ editing, user, busy, edit }: { editing: boolean; user: string; busy: boolean; edit: () => void }) {
+  if (editing) return null
+
+  return (
+    <>
+      <span>
+        Testing as <b>@{user}</b>
+      </span>
+      <button className="text-link" type="button" disabled={busy} onClick={edit}>
+        Change
+      </button>
+    </>
+  )
+}
+
+function EditTestUser({
+  editing,
+  user,
+  cancel,
+  save,
+}: {
+  editing: boolean
+  user: string
+  cancel: () => void
+  save: (name: string) => void
+}) {
+  if (!editing) return null
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        save(String(new FormData(e.currentTarget).get('user')).replace(/^@/, ''))
+      }}
+    >
+      <input
+        name="user"
+        aria-label="Test username"
+        defaultValue={user}
+        required
+        maxLength={31}
+        pattern={`@?(?=.{1,30}$)${handlePattern}`}
+        title="Use up to 30 letters, numbers, underscores and single dots between words."
+      />
+      <button type="submit">Start as this user</button>
+      <button type="button" aria-label="Cancel" onClick={cancel}>
+        <Icon name="close" />
+      </button>
+    </form>
+  )
+}
+
+function TestStatus({ visible, children }: { visible: boolean; children: ReactNode }) {
+  if (!visible) return null
+  return <small role="status">{children}</small>
 }

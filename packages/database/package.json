@@ -2,6 +2,9 @@
   "name": "@bloatato/database",
   "private": true,
   "type": "module",
+  "imports": {
+    "#base-migration": "./src/migrate.ts"
+  },
   "exports": {
     ".": "./src/database.ts",
     "./admin": "./src/admin.ts",
@@ -14,10 +17,12 @@
     "./postgres": "./src/postgres.ts",
     "./queue": "./src/queue.ts",
     "./runtime": "./src/runtime.ts",
+    "./sandbox": "./src/sandbox.ts",
     "./schema": "./src/schema.ts"
   },
   "scripts": {
     "test": "vitest run",
+    "test:upgrade": "node test/upgrade.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

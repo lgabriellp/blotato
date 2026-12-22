@@ -25,8 +25,8 @@ export class InstagramApiError extends Error {
   readonly status: number
   readonly code?: number
 
-  constructor(status: number, code?: number) {
-    super(`Instagram request failed (HTTP ${status})`)
+  constructor(status: number, code?: number, options?: ErrorOptions) {
+    super(`Instagram request failed (HTTP ${status})`, options)
     this.status = status
     this.code = code
   }
@@ -51,7 +51,9 @@ export function instagramGraph(accountId: string, accessToken: string, request: 
       body: JSON.stringify(body),
     })
     if (!response.ok) {
-      const error = await response.json().catch(() => null)
+      const error = await response.json().catch((cause) => {
+        throw new InstagramApiError(response.status, undefined, { cause })
+      })
       throw new InstagramApiError(response.status, z.number().safeParse(error?.error?.code).data)
     }
     return response.json()

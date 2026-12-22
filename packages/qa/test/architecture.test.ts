@@ -1,287 +1,232 @@
-import { execFileSync } from 'node:child_process'
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join, relative, resolve, sep } from 'node:path'
-import ts from 'typescript'
+import { join } from 'node:path'
 import { expect, test } from 'vitest'
+import { manifests, src, TestEnv } from './architecture.test-env.ts'
 
-const root = resolve(import.meta.dirname, '../../..')
-const src = join(root, 'packages/database/src')
+test('repository scripts use TypeScript and workflows keep script bodies in source files', () => {
+  const env = new TestEnv()
 
-type Dependency = { id: string; scope: string; source: string }
-type Project = {
-  id: string
-  source: string
-  config: { dependsOn?: (string | Dependency)[] }
-  dependencies?: Dependency[]
-}
-const { projects }: { projects: Project[] } = JSON.parse(
-  execFileSync('node_modules/.bin/moon', ['--cache', 'read', 'query', 'projects'], { cwd: root, encoding: 'utf8' }),
-)
-const manifests = globSync('{apps,packages}/*/package.json', { cwd: root })
+  env.inspectScripts()
+
+  expect(env.getNonTypeScriptScripts()).toEqual([])
+})
 
 test('Moon resolves every workspace into an acyclic graph matching the dependsOn allowlist', () => {
-  expect(projects.map((p) => join(p.source, 'package.json')).sort()).toEqual([...manifests].sort())
-  const graph = new Map<string, Dependency[]>()
-  for (const { id, config, dependencies = [] } of projects) {
-    const expected = (config.dependsOn ?? []).map((dep) => {
-      if (typeof dep === 'string') return `${dep}:production`
-      return `${dep.id}:${dep.scope}`
-    })
-    const actual = dependencies.map((dep) => `${dep.id}:${dep.scope}`)
-    expect(actual.sort(), `${id} dependencies`).toEqual(expected.sort())
-    graph.set(id, dependencies)
-  }
+  const env = new TestEnv()
 
-  const visited = new Set<string>()
-  function visit(id: string, path: string[]) {
-    if (visited.has(id)) return
-    const chain = [...path, id]
-    if (path.includes(id)) throw new Error(`Dependency cycle: ${chain.join(' -> ')}`)
-    const targets = graph.get(id)
-    if (!targets) throw new Error(`Unknown workspace: ${chain.join(' -> ')}`)
-    for (const target of targets) visit(target.id, chain)
-    visited.add(id)
-  }
-  for (const id of graph.keys()) visit(id, [])
+  env.resolveDependencies()
+
+  expect(env.getManifests()).toEqual([...manifests].sort())
+  expect(env.getMismatches()).toEqual([])
 })
-
-function allowed(workspace: string, name: string, development: boolean) {
-  if (!name.startsWith('@bloatato/')) return true
-  const id = name.split('/')[1]
-  const project = projects.find((p) => p.source === workspace)
-  return (
-    project?.dependencies?.some(
-      (dep) =>
-        dep.source === 'explicit' &&
-        dep.id === id &&
-        (dep.scope === 'production' || (development && dep.scope === 'development')),
-    ) ?? false
-  )
-}
 
 test.each(manifests)('%s respects Moon dependsOn', (file) => {
-  const { dependencies, devDependencies, peerDependencies, optionalDependencies } = JSON.parse(
-    readFileSync(join(root, file), 'utf8'),
-  )
-  const workspace = dirname(file).split(sep).join('/')
-  const runtime = Object.keys({ ...dependencies, ...peerDependencies, ...optionalDependencies })
-  expect(runtime.filter((name) => !allowed(workspace, name, false))).toEqual([])
-  expect(Object.keys(devDependencies ?? {}).filter((name) => !allowed(workspace, name, true))).toEqual([])
+  const env = new TestEnv()
+
+  env.checkManifest({ file })
+
+  expect(env.getForbiddenRuntime()).toEqual([])
+  expect(env.getForbiddenDevelopment()).toEqual([])
 })
 
-function checkArchitecture(files: string[]) {
-  const program = ts.createProgram([join(src, 'database.ts'), ...files], {
-    module: ts.ModuleKind.NodeNext,
-    target: ts.ScriptTarget.ES2023,
-    strict: true,
-    allowJs: true,
-    noEmit: true,
-    skipLibCheck: true,
-  })
-  const checker = program.getTypeChecker()
-  const errors: string[] = []
-  const model = program.getSourceFile(join(src, 'database.ts'))
-  if (!model) throw new Error('Missing database module')
-  function sharedType(name: string) {
-    const alias = model?.statements.find((s) => ts.isTypeAliasDeclaration(s) && s.name.text === name)
-    if (!alias) throw new Error(`Missing database type ${name}`)
-    return checker.getTypeAtLocation(alias)
-  }
-  const transaction = sharedType('Transaction')
-  const database = sharedType('Database')
-
-  function report(node: ts.Node, message: string) {
-    const file = node.getSourceFile()
-    const { line, character } = file.getLineAndCharacterOfPosition(node.getStart())
-    errors.push(`${relative(root, file.fileName)}:${line + 1}:${character + 1} ${message}`)
-  }
-
-  function isTransaction(node: ts.Node) {
-    const type = checker.getNonNullableType(checker.getTypeAtLocation(node))
-    return type.symbol === transaction.symbol && checker.isTypeAssignableTo(type, transaction)
-  }
-
-  function usesTransaction(source: ts.Expression, active: ts.ParameterDeclaration) {
-    while (ts.isParenthesizedExpression(source)) source = source.expression
-    const declaration = checker.getSymbolAtLocation(source)?.valueDeclaration
-    let value: ts.Expression | undefined = source
-    if (declaration && ts.isVariableDeclaration(declaration)) value = declaration.initializer
-    return (
-      value &&
-      ts.isBinaryExpression(value) &&
-      value.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken &&
-      checker.getSymbolAtLocation(value.left) === checker.getSymbolAtLocation(active.name)
-    )
-  }
-
-  function checkImport(node: ts.StringLiteralLike) {
-    const file = node.getSourceFile().fileName
-    const workspace = relative(root, file).split(sep)
-    const project = workspace.slice(0, 2).join('/')
-    const isTest = workspace[2] === 'test' || /\.(test|spec)\.[cm]?[jt]sx?$/.test(file)
-    if (!allowed(project, node.text, isTest))
-      report(node, `workspace-import: ${project}/moon.yml does not allow ${node.text} here`)
-    if (!node.text.startsWith('.')) return
-    const target = relative(root, resolve(dirname(file), node.text)).split(sep)
-    if (target[0] !== 'apps' && target[0] !== 'packages') return
-    if (target[0] !== workspace[0] || target[1] !== workspace[1])
-      report(node, 'workspace-import: use the public package export')
-  }
-
-  function visit(node: ts.Node, active?: ts.ParameterDeclaration) {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      if (node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) checkImport(node.moduleSpecifier)
-    }
-    if (ts.isExternalModuleReference(node) && ts.isStringLiteralLike(node.expression)) checkImport(node.expression)
-    if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
-    ) {
-      const [source] = node.arguments
-      if (source && ts.isStringLiteralLike(source)) checkImport(source)
-    }
-    if (
-      ts.isImportTypeNode(node) &&
-      ts.isLiteralTypeNode(node.argument) &&
-      ts.isStringLiteralLike(node.argument.literal)
-    )
-      checkImport(node.argument.literal)
-    if (ts.isFunctionLike(node) && !ts.isFunctionTypeNode(node)) {
-      // Transaction callbacks receive a required handle from Kysely or atomic.
-      const callback = ts.isCallExpression(node.parent) && (ts.isArrowFunction(node) || ts.isFunctionExpression(node))
-      for (const param of node.parameters) {
-        const typed = isTransaction(param)
-        if (!typed && !/^(trx|tx|transaction)$/.test(param.name.getText())) continue
-        if (!typed) report(param, 'transaction-type: use the shared Transaction type')
-        if (!callback) {
-          if (param !== node.parameters.at(-1)) report(param, 'transaction-last: move the transaction to the end')
-          if (!param.questionToken) report(param, 'transaction-optional: declare the parameter as trx?: Transaction')
-        }
-        active = param
-      }
-    }
-    if (active && ts.isCallExpression(node)) {
-      const args = node.arguments
-      const target = checker.getResolvedSignature(node)?.declaration
-      const last = target?.parameters.at(-1)
-      const first = target?.parameters[0]
-      if (first && checker.getTypeAtLocation(first) === database && args[0] && isTransaction(args[0])) {
-        report(args[0], 'transaction-last: pass the database first and the optional transaction last')
-      }
-      if (target && last && ts.isParameter(last) && last.questionToken && isTransaction(last)) {
-        const passed = args[target.parameters.length - 1]
-        if (!passed || checker.getSymbolAtLocation(passed) !== checker.getSymbolAtLocation(active.name)) {
-          report(node, `transaction-forwarding: pass ${active.name.getText()} to ${node.expression.getText()}`)
-        }
-      }
-      const call = node.expression
-      if (ts.isPropertyAccessExpression(call)) {
-        let source: ts.Expression = call.expression
-        if (call.name.text === 'execute') source = args[0]
-        if (source && checker.getTypeAtLocation(source) === database && !usesTransaction(source, active)) {
-          report(source, `transaction-bypass: use ${active.name.getText()} ?? ${source.getText()}`)
-        }
-      }
-    }
-    ts.forEachChild(node, (child) => visit(child, active))
-  }
-
-  for (const file of files) {
-    const source = program.getSourceFile(file)
-    if (!source) throw new Error(`Unable to check ${file}`)
-    if (file.startsWith(src + sep) && dirname(file) !== src)
-      report(source, 'repository-location: keep database modules directly in packages/database/src')
-    visit(source)
-  }
-  return errors
-}
-
 test('workspace repositories follow the transaction and module conventions', { timeout: 30000 }, () => {
-  const files = ts.sys.readDirectory(root, ['.ts', '.tsx', '.mjs', '.js'], undefined, [
-    'packages/*/src/**/*',
-    'packages/*/test/**/*',
-    'apps/*/src/**/*',
-    'apps/*/test/**/*',
-    'apps/*/app/**/*',
-    'apps/*/ui/**/*',
-    'apps/*/*.*',
-  ])
-  expect(files).toContain(join(src, 'database.ts'))
-  expect(checkArchitecture(files)).toEqual([])
+  const env = new TestEnv()
+
+  env.checkRepositories()
+
+  expect(env.getFiles()).toContain(join(src, 'database.ts'))
+  expect(env.getErrors()).toEqual([])
 })
 
 test('only direct Moon dependencies are allowed, with development dependencies limited to tests', () => {
-  const dir = mkdtempSync(join(root, 'apps/console/boundary-'))
-  try {
-    const prod = join(dir, 'imports.ts')
-    const spec = join(dir, 'imports.test.ts')
-    writeFileSync(prod, "import '@bloatato/contracts'; export * from '@bloatato/database/queue'")
-    writeFileSync(spec, "import('@bloatato/database/queue'); require('@bloatato/instagram')")
-    const errors = checkArchitecture([prod, spec])
-    expect(errors).toHaveLength(2)
-    expect(errors[0]).toContain('imports.ts:1:')
-    expect(errors[0]).toContain('@bloatato/database/queue')
-    expect(errors[1]).toContain('@bloatato/instagram')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+  const env = new TestEnv()
+
+  env.inspectImports()
+
+  expect(env.getImportErrors()).toHaveLength(2)
+  expect(env.getProductionError()).toContain('imports.ts:1:')
+  expect(env.getProductionError()).toContain('@bloatato/database/queue')
+  expect(env.getTestError()).toContain('@bloatato/instagram')
 })
 
 test('relative module paths cannot cross workspace boundaries', () => {
-  const dir = mkdtempSync(join(root, 'packages', 'domain', 'boundary-'))
-  try {
-    const file = join(dir, 'imports.ts')
-    writeFileSync(
-      file,
-      `
-      import '../src/review.ts'
-      export * from '../../database/src/queue.ts'
-      import('../../../apps/console/edge.ts')
-      require('../../contracts/src/model.ts')
-      type T = import('../../contracts/src/model.ts').Tenant
-    `,
-    )
-    const errors = checkArchitecture([file])
-    expect(errors).toHaveLength(4)
-    for (const error of errors) expect(error).toContain('workspace-import:')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+  const env = new TestEnv()
+
+  env.inspectPaths()
+
+  expect(env.getPathErrors()).toHaveLength(4)
+  expect(env.getPathErrors()).toEqual(Array(4).fill(expect.stringContaining('workspace-import:')))
+})
+
+test('repository queries are named, execute once per function and cannot hide in loop helpers', () => {
+  const env = new TestEnv()
+  env.inspectQueries()
+
+  expect(env.getQueryErrors()).toEqual([
+    'one-query-per-function:',
+    'named-query:',
+    'no-queries-in-loops:',
+    'no-queries-in-loops:',
+    'no-queries-in-loops:',
+    'no-queries-in-loops:',
+  ])
 })
 
 test('repository transaction parameters and forwarding are checked by type', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'repository-check-'))
-  try {
-    const file = join(dir, 'repo.ts')
-    const model = join(src, 'database.ts')
-    writeFileSync(
-      file,
-      `
-      import type { Database, Transaction as Session } from ${JSON.stringify(model)}
-      declare const db: Database
-      function find(id: string, trx?: Session) { return (trx ?? db).selectFrom('tenants') }
-      declare function read(db: Database): void
-      class Profiles {
-        required(session: Session, id: string) { return find(id, session) }
-        wrong(trx?: Database) {}
-        skipped(trx?: Session) { return find('a') }
-        bypass(trx?: Session) { return db.selectFrom('tenants') }
-        first(session?: Session) { if (session) read(session) }
-        valid(session?: Session) { return find('a', session) }
-      }
-    `,
-    )
-    expect(checkArchitecture([file]).map((error) => error.match(/transaction-[a-z]+:/)?.[0])).toEqual([
-      'transaction-last:',
-      'transaction-optional:',
-      'transaction-type:',
-      'transaction-forwarding:',
-      'transaction-bypass:',
-      'transaction-last:',
-    ])
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+  const env = new TestEnv()
+
+  env.inspectTransactions()
+
+  expect(env.getViolations()).toEqual([
+    'transaction-last:',
+    'transaction-optional:',
+    'transaction-type:',
+    'transaction-forwarding:',
+    'transaction-bypass:',
+    'transaction-last:',
+  ])
+})
+
+test('an environment is exported from its own file and methods use named inputs and read-only observations', () => {
+  const env = new TestEnv()
+  env.inspectEnvironments({
+    files: {
+      'inline.test.ts': 'class TestEnv {}',
+      'pair.test-env.ts': 'export class TestEnv {} class Extra {}',
+      'valid.test-env.tsx':
+        'export class TestEnv { sendDm({text}:{text:string}){return text} getStatus(){return 200} }',
+      'valid.test.ts':
+        "import {TestEnv} from './valid.test-env.tsx'; test('works',()=>{const env=new TestEnv(); env.sendDm({text: random.text()}); expect(env.getStatus()).toBe(200)})",
+      'invalid.test-env.ts': `export class TestEnv {
+   constructor(first:string, second:string){}
+   private sendDm(value:string){}
+   sendComment = (id:string, body:string) => body
+   getStatus() { this.status++; return this.status }
+   sendReply() {}
+  }`,
+    },
+  })
+  expect(env.getEnvironmentErrors()).toEqual([
+    'test-env-file',
+    'test-env-file',
+    'test-env-parameters',
+    'test-env-parameters',
+    'test-env-parameters',
+    'test-env-getter',
+    'test-env-channel',
+  ])
+})
+
+test('shared values are explicit and fixture defaults remain fresh across helpers', () => {
+  const env = new TestEnv()
+  env.inspectEnvironments({
+    files: {
+      'helper.ts': "export function user(){ return 'always-the-same' }",
+      'example.test-env.ts': `import {user} from './helper.ts'
+    import {expect as verify} from 'vitest'
+    export class TestEnv {
+      private contactId=random.contactId()
+      setup({username=user()}:{username?:string}={}){ return username }
+      sendDm({text=this.lastText}:{text?:string}={}){verify(text)}
+      sendComment({eventId=random.eventId()}:{eventId?:string}={}){ return eventId }
+      getStatus(){return 200}
+    }`,
+      'example.test.ts': `import {TestEnv} from './example.test-env.ts'
+    test('invalid',()=>{const env=new TestEnv(); env.sendDm({text:'fixed'}); expect(200).toBe(200)})`,
+    },
+  })
+  expect(env.getEnvironmentErrors()).toEqual([
+    'test-env-cache',
+    'test-env-type',
+    'test-env-type',
+    'test-env-input',
+    'test-env-cache',
+    'test-env-assert',
+    'test-env-observation',
+    'test-env-input',
+  ])
+})
+
+test('conversation behavior checks the index before and after each interaction and keeps delivery details separate', () => {
+  const env = new TestEnv()
+  env.inspectEnvironments({
+    files: {
+      'sample.test-env.ts':
+        'export class TestEnv {getStepIndex(){return 2} receiveDm(){} getPendingJobs(){return 0} getLatestDmDelivery(){return {}}}',
+      'sample.conversation.test.ts': `import {TestEnv} from './sample.test-env.ts'
+      const {stepNames} = defineSteps({receiveComment:trigger, askForEmailDm:dm, waitForEmailDm:wait, sendLinkDm:link})
+      test('missing precondition',()=>{const env=new TestEnv(); env.receiveDm(); expect(env.getStepIndex()).toBe(stepNames.completed)})
+      test('missing postcondition',()=>{const env=new TestEnv(); expect(env.getStepIndex()).toBe(stepNames.waitForEmailDm); env.receiveDm()})
+      test('missing intermediate check',()=>{const env=new TestEnv();expect(env.getStepIndex()).toBe(stepNames.waitForEmailDm);env.receiveDm();env.receiveDm();expect(env.getStepIndex()).toBe(stepNames.completed)})
+      test('delivery detail',()=>{const env=new TestEnv();expect(env.getStepIndex()).toBe(stepNames.waitForEmailDm);env.receiveDm();expect(env.getStepIndex()).toBe(stepNames.completed);expect(env.getPendingJobs()).toBe(0)})
+      test('DM delivery',()=>{const env=new TestEnv();expect(env.getStepIndex()).toBe(stepNames.waitForEmailDm);env.receiveDm();expect(env.getStepIndex()).toBe(stepNames.completed);expect(env.getLatestDmDelivery()).toMatchObject({status:'accepted'})})
+      test('shared checkpoint',()=>{const env=new TestEnv();expect(env.getStepIndex()).toBe(stepNames.waitForEmailDm);env.receiveDm();expect(env.getStepIndex()).toBe(stepNames.waitForEmailDm);env.receiveDm();expect(env.getStepIndex()).toBe(stepNames.completed)})
+      test('literal index',()=>{const env=new TestEnv();expect(env.getStepIndex()).toBeUndefined();env.receiveDm();expect(env.getStepIndex()).toBe(2)})`,
+      'sample-processing.test.ts': `import {TestEnv} from './sample.test-env.ts'
+      test('queue',()=>{const env=new TestEnv();env.receiveDm();expect(env.getPendingJobs()).toBe(1)})`,
+    },
+  })
+  expect(env.getEnvironmentErrors()).toEqual([
+    'test-env-index',
+    'test-env-index',
+    'test-env-index',
+    'test-env-layer',
+    'test-env-layer',
+    'test-env-index',
+  ])
+})
+
+test('conversation setup leaves interactions to the test and a sequence checks every resulting index', () => {
+  const env = new TestEnv()
+  env.inspectEnvironments({
+    files: {
+      'sample.conversation.test-env.ts': `export class TestEnv {
+        setupAutomation() {}
+        setupWaitingForEmailDm() { this.receiveComment() }
+        receiveComment() {}
+        performInteractions() {}
+        getStepIndex() {}
+        getStepIndexes() { return [] }
+      }`,
+      'sample.conversation.test.ts': `import {TestEnv} from './sample.conversation.test-env.ts'
+        test('named results', () => {
+          const env = new TestEnv()
+          env.setupAutomation()
+          expect(env.getStepIndex()).toBeUndefined()
+          env.performInteractions()
+          expect(env.getStepIndexes()).toEqual([stepNames.waitForEmailDm, stepNames.completed])
+        })
+        test('only the last index', () => {
+          const env = new TestEnv()
+          expect(env.getStepIndex()).toBeUndefined()
+          env.performInteractions()
+          expect(env.getStepIndex()).toBe(stepNames.completed)
+        })
+        test('numeric indexes', () => {
+          const env = new TestEnv()
+          expect(env.getStepIndex()).toBeUndefined()
+          env.performInteractions()
+          expect(env.getStepIndexes()).toEqual([2, 4])
+        })`,
+    },
+  })
+  expect(env.getEnvironmentErrors()).toEqual(['test-env-setup', 'test-env-index', 'test-env-index'])
+})
+
+test('processing and UI tests keep interactions visible and derive step indexes from the automation', () => {
+  const env = new TestEnv()
+  env.inspectEnvironments({
+    files: {
+      'sample.test-env.ts': `export class TestEnv {
+ setupAutomation(){this.sendDm()}
+ sendDm(){}
+ getResponseStepIndex(){return 1}
+ getDelivery(){return {}}
+ }`,
+      'sample.test.ts': `import {TestEnv} from './sample.test-env.ts'
+ test('literal',()=>{const env=new TestEnv();env.sendDm();expect(env.getResponseStepIndex()).toBe(1)})
+ test('arithmetic',()=>{const env=new TestEnv();env.sendDm();expect(env.getDelivery()).toMatchObject({step_index: step + 1})})
+ test('named',()=>{const env=new TestEnv();env.sendDm();expect(env.getResponseStepIndex()).toBe(flow.stepNames.waitForEmailDm)})`,
+    },
+  })
+  expect(env.getEnvironmentErrors()).toEqual(['test-env-setup', 'test-env-index', 'test-env-index'])
 })

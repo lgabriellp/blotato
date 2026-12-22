@@ -1,0 +1,13 @@
+language js
+
+JsCallExpression(callee=or {
+  JsStaticMemberExpression(member=$method),
+  JsComputedMemberExpression(member=$method)
+}) as $query where {
+  $method <: r"^['\x22`]?(?:execute|executeTakeFirst|executeTakeFirstOrThrow|executeQuery)['\x22`]?$",
+  $query <: within JsCallExpression(callee=or {
+    `atomic`,
+    JsStaticMemberExpression(member=`atomic`)
+  }) ,
+  register_diagnostic(span=$query, message="Extract the query into a named repository function and pass the current transaction last.", severity="error")
+}

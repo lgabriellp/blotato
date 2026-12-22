@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "admin": "node src/admin.mjs",
+    "admin": "node src/admin.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -13,6 +13,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@bloatato/testing": "workspace:*",
     "@types/node": "24.10.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

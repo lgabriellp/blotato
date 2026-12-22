@@ -1,24 +1,18 @@
 import { z } from 'zod'
 
-export type InstagramEvent = {
-  accountId: string
-  contactId: string
-  eventId: string
-  text: string
-} & (
-  | { type: 'comment.received'; mediaId: string; occurredAt: number | null }
-  | { type: 'dm.received'; replyTo?: string; occurredAt: number }
-)
-
 const id = z.string().min(1).regex(/^\S+$/)
-const timestamp = z
-  .int()
-  .positive()
-  .max(8640000000000000)
-  .transform((value) => {
-    if (value < 1e11) return value * 1000
-    return value
-  })
+const milliseconds = z.int().positive().max(8640000000000000)
+const fields = { accountId: id, contactId: id, eventId: id, text: z.string() }
+export const instagramEvent = z.discriminatedUnion('type', [
+  z.object({ ...fields, type: z.literal('comment.received'), mediaId: id, occurredAt: milliseconds.nullable() }),
+  z.object({ ...fields, type: z.literal('dm.received'), replyTo: id.optional(), occurredAt: milliseconds }),
+])
+export type InstagramEvent = z.infer<typeof instagramEvent>
+
+const timestamp = milliseconds.transform((value) => {
+  if (value < 1e11) return value * 1000
+  return value
+})
 const actor = z.object({ id })
 const batch = z.array(z.unknown(), 'Invalid Instagram webhook batch').nullish()
 const webhook = z.object({
@@ -49,10 +43,12 @@ const dm = z.object({
   }),
 })
 
+export class InvalidWebhook extends Error {}
+
 /** Normalize supported text events after the HTTP layer verifies the signature. */
 export function instagramEvents(payload: unknown): InstagramEvent[] {
   const result = webhook.safeParse(payload, { error: () => 'Invalid Instagram webhook' })
-  if (!result.success) throw new Error(result.error.issues[0].message)
+  if (!result.success) throw new InvalidWebhook(result.error.issues[0].message, { cause: result.error })
   const events: InstagramEvent[] = []
   for (const { id: accountId, time, changes, messaging } of result.data.entry) {
     for (const change of changes ?? []) {

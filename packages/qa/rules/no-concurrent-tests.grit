@@ -1,0 +1,10 @@
+language js
+
+or {
+  JsStaticMemberExpression(object=$runner, member=$modifier),
+  JsComputedMemberExpression(object=$runner, member=$modifier)
+} as $access where {
+  $runner <: r"^(?:test|it|base|describe|suite)(?:\.(?:only|skip|each|for|todo|fails))*$",
+  $modifier <: r"^['\x22]?concurrent['\x22]?$",
+  register_diagnostic(span=$access, message="Run tests sequentially within each file. Exercise competing operations inside one scenario.", severity="error")
+}

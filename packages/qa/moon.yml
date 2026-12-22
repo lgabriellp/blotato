@@ -1,3 +1,7 @@
+dependsOn:
+  - id: testing
+    scope: development
+
 tasks:
   test:
     command: 'node --run test'
@@ -5,6 +9,8 @@ tasks:
       - 'rules/**/*.grit'
       - '/biome.json'
       - '/.moon/workspace.yml'
+      - '/.github/workflows/**/*'
+      - '/**/*.{js,jsx,mjs,cjs,sh,bash,zsh,ps1,py,rb}'
       - '/pnpm-lock.yaml'
       - '/packages/*/moon.yml'
       - '/packages/*/package.json'

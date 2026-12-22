@@ -1,0 +1,10 @@
+language js
+
+or {
+  JsMethodClassMember(name=$name),
+  JsPropertyClassMember(name=$name),
+  JsStaticMemberExpression(object=`env`, member=$name)
+} where {
+  $name <: r"^(?:send|post|receive|redeliver|retry)(?:Reply|Message|Event)$",
+  register_diagnostic(span=$name, message="Name the channel in the action, for example sendDm or sendComment.", severity="error")
+}

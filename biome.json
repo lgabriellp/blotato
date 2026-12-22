@@ -23,7 +23,9 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "complexity": { "noUselessCatch": "error" },
       "style": {
+        "useErrorCause": "error",
         "noCommonJs": "error",
         "noTernary": "error",
         "useConst": "error"
@@ -47,19 +49,81 @@
   ],
   "overrides": [
     {
+      "includes": ["packages/database/src/**"],
+      "plugins": [
+        "./packages/qa/rules/no-queries-in-loops.grit",
+        "./packages/qa/rules/no-inline-queries-in-transactions.grit"
+      ]
+    },
+    {
+      "includes": ["apps/api/src/**", "apps/worker/src/**", "packages/*/src/**"],
+      "plugins": ["./packages/qa/rules/no-silent-catch.grit"],
+      "linter": { "rules": { "suspicious": { "noEmptyBlockStatements": "error" } } }
+    },
+    {
+      "includes": [
+        "apps/api/src/**",
+        "apps/worker/src/edge.ts",
+        "!apps/api/src/server.ts",
+        "!apps/api/src/edge.ts",
+        "!apps/api/src/request.ts"
+      ],
+      "plugins": ["./packages/qa/rules/no-route-catch.grit", "./packages/qa/rules/no-route-cleanup.grit"]
+    },
+    {
+      "includes": ["packages/domain/src/**"],
+      "plugins": ["./packages/qa/rules/no-domain-catch.grit"]
+    },
+    {
+      "includes": [
+        "**",
+        "!**/test/**",
+        "!**/*.test.*",
+        "!packages/database/src/connection.ts",
+        "!packages/database/src/local.ts",
+        "!packages/database/src/postgres.ts",
+        "!packages/database/src/admin.ts",
+        "!packages/database/src/fixtures.ts",
+        "!packages/database/src/graph-fixture.ts"
+      ],
+      "plugins": ["./packages/qa/rules/no-manual-database-lifecycle.grit"]
+    },
+    {
+      "includes": [
+        "**",
+        "!packages/database/src/transaction.ts",
+        "!packages/database/src/local.ts",
+        "!packages/database/src/migrate.ts",
+        "!packages/database/test/**"
+      ],
+      "plugins": ["./packages/qa/rules/no-manual-transactions.grit"]
+    },
+    {
+      "includes": ["**", "!apps/worker/src/recovery.ts"],
+      "plugins": ["./packages/qa/rules/no-unmanaged-timers.grit"]
+    },
+    {
+      "includes": ["apps/api/src/**"],
+      "plugins": ["./packages/qa/rules/no-route-method-dispatch.grit"]
+    },
+    {
+      "includes": ["apps/api/src/**", "apps/worker/src/**"],
+      "plugins": ["./packages/qa/rules/no-route-schemas.grit", "./packages/qa/rules/no-catch-all-routes.grit"]
+    },
+    {
       "includes": [
         "**",
         "!apps/api/src/server.ts",
-        "!packages/admin/src/admin.mjs",
-        "!apps/console/next.config.mjs",
-        "!packages/infra/src/edge.mjs",
-        "!packages/qa/src/smoke.mjs",
-        "!apps/api/test/queues.test.ts"
+        "!packages/admin/src/admin.ts",
+        "!apps/console/next.config.ts",
+        "!packages/infra/src/edge.ts",
+        "!packages/infra/src/release.ts",
+        "!packages/qa/src/smoke.ts"
       ],
       "plugins": ["./packages/qa/rules/environment.grit"]
     },
     {
-      "includes": ["**", "!apps/*/edge.ts", "!apps/*/src/edge.ts", "!apps/*/test/**", "!packages/infra/src/edge.mjs"],
+      "includes": ["**", "!apps/*/edge.ts", "!apps/*/src/edge.ts", "!apps/*/test/**", "!packages/infra/src/edge.ts"],
       "plugins": ["./packages/qa/rules/cloudflare-boundary.grit"]
     },
     {
@@ -67,7 +131,7 @@
       "plugins": ["./packages/qa/rules/instagram-boundary.grit"]
     },
     {
-      "includes": ["**", "!packages/instagram/**", "!packages/qa/src/smoke.mjs", "!packages/infra/src/edge.mjs"],
+      "includes": ["**", "!packages/instagram/**", "!packages/qa/src/smoke.ts", "!packages/infra/src/edge.ts"],
       "plugins": ["./packages/qa/rules/no-network.grit"]
     },
     {
@@ -101,7 +165,26 @@
       }
     },
     {
-      "includes": ["**/*.test.ts"],
+      "includes": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
+      "plugins": ["./packages/qa/rules/require-test-env.grit", "./packages/qa/rules/no-concurrent-tests.grit"]
+    },
+    {
+      "includes": ["**/*.test-env.ts", "**/*.test-env.tsx"],
+      "plugins": ["./packages/qa/rules/no-test-env-assertions.grit"]
+    },
+    {
+      "includes": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.test-env.ts",
+        "**/*.test-env.tsx",
+        "**/*.spec.ts",
+        "**/*.spec.tsx"
+      ],
+      "plugins": [
+        "./packages/qa/rules/no-direct-randomness.grit",
+        "./packages/qa/rules/no-ambiguous-test-actions.grit"
+      ],
       "linter": {
         "rules": {
           "style": {

@@ -1,0 +1,18 @@
+language js
+
+pattern http_method() {
+  and { r"^['\x22`][a-zA-Z][a-zA-Z0-9-]*['\x22`]$",
+  not r"(?i)^['\x22`]all['\x22`]$" }
+}
+
+JsCallExpression(callee=or {
+  JsStaticMemberExpression(object=$router, member=$method),
+  JsComputedMemberExpression(object=$router, member=$method)
+}, arguments=JsCallArguments(args=$args)) as $route where {
+  $router <: not r"^(?:globalThis\.)?Promise$",
+  or {
+    $method <: r"^['\x22`]?all['\x22`]?$",
+    and { $method <: r"^['\x22`]?on['\x22`]?$", $args <: [$methods, $_, $_, ...], $methods <: not http_method() }
+  },
+  register_diagnostic(span=$route, message="Declare one explicit HTTP method per route. Use .use() for shared middleware.", severity="error")
+}

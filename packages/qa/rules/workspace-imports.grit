@@ -16,6 +16,11 @@ or {
 } as $module where {
   or {
     and {
+      $filename <: r".*apps/(?:api|worker)/.*",
+      $module <: r"^['\x22](?:zod|@zod/mini)(?:/|['\x22]).*",
+      register_diagnostic(span=$module, message="Define Zod schemas in packages/contracts. Import the finished schema and call parse or safeParse.", severity="error")
+    },
+    and {
       $module <: r"^['\x22`](?:\.\./)+(?:apps/|packages/)?(?:api|console|worker|admin|contracts|database|domain|infra|instagram|qa|testing)/(?:src|test|ui|app)/.*",
       register_diagnostic(span=$module, message="Use a workspace package export instead of reaching into a sibling package.", severity="error")
     },
@@ -40,7 +45,7 @@ or {
       register_diagnostic(span=$module, message="Keep database dependencies out of domain.", severity="error")
     },
     and {
-      $filename <: not r".*(?:packages/instagram/.*|packages/(?:qa/src/smoke|infra/src/edge)\.mjs)$",
+      $filename <: not r".*(?:packages/instagram/.*|packages/(?:qa/src/smoke|infra/src/edge)\.ts)$",
       $module <: r"^['\x22`](?:(?:node:)?(?:http|https|http2|net|tls|dgram)|axios|undici|node-fetch|cross-fetch|got|ky|superagent|ws)(?:/|['\x22`]).*",
       register_diagnostic(span=$module, message="Keep HTTP and socket clients in integration packages.", severity="error")
     },
@@ -55,9 +60,9 @@ or {
       register_diagnostic(span=$module, message="Import Cloudflare runtime APIs only in app edge entry points.", severity="error")
     },
     and {
-      $filename <: not r".*packages/infra/src/edge\.mjs$",
+      $filename <: not r".*packages/infra/src/edge\.ts$",
       $module <: r"^['\x22`](?:cf|wrangler|cloudflare|@cloudflare/(?:workers-sdk|wrangler))(?:/|['\x22`]).*",
-      register_diagnostic(span=$module, message="Keep Cloudflare management and deployment tools in packages/infra/src/edge.mjs.", severity="error")
+      register_diagnostic(span=$module, message="Keep Cloudflare management and deployment tools in packages/infra/src/edge.ts.", severity="error")
     }
   }
 }

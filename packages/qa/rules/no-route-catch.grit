@@ -1,0 +1,11 @@
+language js
+
+or {
+  JsCatchClause(),
+  or {
+    JsStaticMemberExpression(member=$method),
+    JsComputedMemberExpression(member=$method)
+  } where { $method <: r"^['\x22]?catch['\x22]?$" }
+} as $handler where {
+  register_diagnostic(span=$handler, message="Let Hono handle route errors in api.onError.", severity="error")
+}

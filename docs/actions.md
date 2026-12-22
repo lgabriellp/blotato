@@ -28,7 +28,7 @@ As an administrator, I want to control who receives each reply and when.
 
 **Act** She tries to send the guide immediately in a second DM.
 
-**Assert** The second DM requires a reply from the follower first.
+**Assert** The second DM requires a reply from the person first.
 
 ## ACT-04 Continue on any reply
 

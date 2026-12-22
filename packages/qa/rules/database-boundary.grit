@@ -13,7 +13,7 @@ or {
     JsTemplateExpression(tag=$method)
   } as $access where {
     or {
-      $method <: r"^['\x22]?(?:selectFrom|insertInto|replaceInto|mergeInto|updateTable|deleteFrom|selectNoFrom|transaction|startTransaction|executeQuery|createTable|alterTable|dropTable|createIndex|dropIndex|sql)['\x22]?$",
+      $method <: r"^['\x22]?(?:selectFrom|insertInto|replaceInto|mergeInto|updateTable|deleteFrom|selectNoFrom|executeQuery|createTable|alterTable|dropTable|createIndex|dropIndex|sql)['\x22]?$",
       $method <: r"(?i)^(?:db|database|pg|pglite|postgres|pool|client|trx|connection)\??\.(?:query|exec|execute)$",
       and {
         $method <: r"(?i)^(?:.*\.)?(?:query|exec|execute)$",

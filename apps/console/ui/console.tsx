@@ -5,6 +5,7 @@ import {
   type Change,
   type ConsoleData,
   type Tenant,
+  type TestConversation,
   validate,
   workflowIssue,
 } from '@bloatato/contracts'
@@ -12,8 +13,9 @@ import { useRef, useState } from 'react'
 import { Icon, Logo, stepSummary, WorkflowPreview } from './art'
 import { Editor } from './editor'
 import { Avatar, ConflictNotice, Modal, PreviousVersion, ProfileForm, previousConfig, Toggle } from './forms'
+import { TestHistory } from './test-history'
 
-type Page = 'Automations' | 'Editor' | 'Profiles'
+type Page = 'Automations' | 'Editor' | 'Profiles' | 'History'
 type Navigate = (page: Page, item?: Automation, edit?: boolean) => void
 type OpenDialog = (dialog?: Dialog) => void
 type Dialog =
@@ -41,8 +43,9 @@ export function saveError(error: unknown) {
 }
 
 function enablePrompt(item: Automation) {
-  if (item.active_config) return 'Enable this version to replace the currently enabled workflow.'
-  return 'Ready to enable this automation?'
+  if (item.active_config)
+    return 'New conversations will use this version. Active conversations will continue with their original version.'
+  return 'A matching comment or DM will start a conversation. Each person can have one active conversation at a time on this profile.'
 }
 
 function removalLabel(item: Automation | Tenant) {
@@ -94,6 +97,10 @@ function Workspace({ initial, preview }: { initial: ConsoleData; preview?: Previ
   const shell = useRef<HTMLDivElement>(null)
   const Content = contentTag(preview)
   const [data, setData] = useState(initial)
+  const [examples, setExamples] = useState<TestConversation[]>([])
+  function recordExample(test: TestConversation) {
+    setExamples((previous) => [test, ...previous.filter((t) => t.session_id !== test.session_id)])
+  }
   const [active, setActive] = useState(initial.tenants[0]?.tenant_id)
   const tenant = data.tenants.find((t) => t.tenant_id === active) ?? data.tenants[0]
   const [page, setPage] = useState<Page>(function initialPage() {
@@ -121,6 +128,7 @@ function Workspace({ initial, preview }: { initial: ConsoleData; preview?: Previ
   }
 
   function switchProfile(id: string) {
+    setExamples([])
     setActive(id)
     go('Automations')
   }
@@ -176,7 +184,9 @@ function Workspace({ initial, preview }: { initial: ConsoleData; preview?: Previ
           <BackToAutomations page={page} back={back} />
           <SaveAlert error={error} hidden={!!dialog} />
           <ProfilesPage page={page} data={data} switchProfile={switchProfile} open={open} newProfile={newProfile} />
+          <TestHistory visible={page === 'History'} tenant={tenant} examples={preview && examples} />
           <Editor
+            example={preview && recordExample}
             visible={page === 'Editor'}
             tenant={tenant}
             items={automations}
@@ -355,7 +365,9 @@ function Library({
                   </PreviousVersion>
                 </div>
                 <footer>
-                  <ReviewButton canEnable={canEnable} issue={invalid} open={() => go('Editor', a)} />
+                  <button type="button" className="test" title={invalid} onClick={() => go('Editor', a)}>
+                    {reviewLabel(a, invalid)}
+                  </button>
                   <Toggle
                     visible={!!a.enabled_at || canEnable}
                     name={a.draft_config.name}
@@ -384,18 +396,10 @@ function Library({
   )
 }
 
-function reviewLabel(issue?: string) {
+function reviewLabel(item: Automation, issue?: string) {
   if (issue) return 'Fix workflow'
-  return 'Review'
-}
-
-function ReviewButton({ canEnable, issue, open }: { canEnable: boolean; issue?: string; open: () => void }) {
-  if (canEnable) return null
-  return (
-    <button type="button" className="test" title={issue} onClick={open}>
-      {reviewLabel(issue)}
-    </button>
-  )
+  if (item.approved_at) return 'Preview'
+  return 'Test automation'
 }
 
 function EnableEdits({
@@ -487,11 +491,20 @@ function Sidebar({
         <button
           type="button"
           disabled={!tenant}
-          aria-current={currentPage(page !== 'Profiles')}
+          aria-current={currentPage(page === 'Automations' || page === 'Editor')}
           onClick={() => go('Automations')}
         >
           <Icon name="flow" />
           Automations
+        </button>
+        <button
+          type="button"
+          disabled={!tenant}
+          aria-current={currentPage(page === 'History')}
+          onClick={() => go('History')}
+        >
+          <Icon name="list" />
+          Test history
         </button>
         <button type="button" aria-current={currentPage(page === 'Profiles')} onClick={() => go('Profiles')}>
           <Icon name="profiles" />
@@ -501,8 +514,8 @@ function Sidebar({
       <div className="sandbox">
         <Icon name="flask" />
         <div>
-          <b>Sandbox mode</b>
-          <small>Instagram activity is simulated.</small>
+          <b>Instagram sandbox</b>
+          <small>Test messages stay here. Nothing is sent to Instagram.</small>
         </div>
       </div>
     </aside>
@@ -644,7 +657,8 @@ function AutomationsPage({
         <div>
           <h1>Automations</h1>
           <p>
-            Manage Instagram automations for <b>@{tenant.handle}</b>.
+            A conversation starts when a comment or DM matches an automation for <b>@{tenant.handle}</b>. Follow-up
+            replies stay in that conversation.
             {tenant.test && ' This test profile simulates deliveries without contacting Meta.'}
           </p>
         </div>
@@ -663,7 +677,7 @@ function AutomationsPage({
       <Empty
         count={automations.length}
         title="No automations yet"
-        text="Choose a trigger, add actions, then save to simulate the conversation."
+        text="Choose what starts a conversation, add replies, then save to test it."
         action="New automation"
         click={() => go('Editor')}
       />
@@ -737,8 +751,8 @@ function DisablePrompt({ dialog, busy, close, save }: PromptProps) {
   return (
     <div className="stack">
       <p>
-        Disabling <strong>{disabling.draft_config.name}</strong> stops all running conversations. Enabling it again only
-        starts new ones.
+        Disabling <strong>{disabling.draft_config.name}</strong> ends its active conversations. Enabling it again won’t
+        reopen them.
       </p>
       <footer>
         <button type="button" className="button" onClick={close}>
@@ -761,7 +775,7 @@ function RemovalWarning({ item }: { item: Automation | Tenant }) {
   if ('draft_config' in item)
     return (
       <p>
-        Archiving <strong>{item.draft_config.name}</strong> stops all running conversations. The automation stays in
+        Archiving <strong>{item.draft_config.name}</strong> ends its active conversations. The automation stays in
         Archived as a read-only record.
       </p>
     )

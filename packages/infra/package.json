@@ -3,12 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:edge": "node src/edge.mjs build",
-    "check:edge": "node src/edge.mjs check",
-    "deploy:edge": "node src/edge.mjs deploy"
+    "typecheck": "tsc --noEmit",
+    "build:edge": "node src/edge.ts build",
+    "check:edge": "node src/edge.ts check",
+    "deploy:edge": "node src/edge.ts deploy"
   },
   "devDependencies": {
+    "@types/node": "24.10.1",
     "cf": "1.2.0",
+    "typescript": "5.9.3",
     "wrangler": "4.173.1"
   }
 }

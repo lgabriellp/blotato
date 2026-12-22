@@ -1,0 +1,17 @@
+language js
+
+or {
+  JsIdentifierExpression() as $name,
+  JsNamedImportSpecifier() as $name,
+  JsStaticMemberExpression(member=$name),
+  JsComputedMemberExpression(member=$name)
+} as $timer where {
+  or {
+    $name <: r"^['\x22]?setInterval(?:['\x22]|\s+as\s+\w+)?$",
+    and {
+      $filename <: r".*(?:apps/(?:api|worker)|packages/(?:domain|database|instagram|contracts|admin))/src/.*",
+      $name <: r"^['\x22]?setTimeout(?:['\x22]|\s+as\s+\w+)?$"
+    }
+  },
+  register_diagnostic(span=$timer, message="Keep recurring timers in the worker recovery scheduler. Use AbortSignal.timeout for request deadlines.", severity="error")
+}

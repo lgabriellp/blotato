@@ -19,7 +19,7 @@ export function createFakeGraph(
     return recipient.id
   }
 
-  // One follower and a fixed delivery time per scenario. Read only accepted POSTs.
+  // One person and a fixed delivery time per scenario. Read only accepted POSTs.
   async function history({ pathname, searchParams }: URL) {
     const rows = await deliveries()
     const from = { id: accountId }
