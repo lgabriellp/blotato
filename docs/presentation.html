@@ -434,23 +434,6 @@ pre i { font-style: normal; color: var(--honey) }
   <p class="note">If Leo misses the deadline, the conversation expires and the worker sends no link.</p>
 </section>
 
-<section class="green">
-  <header>03 / Execution model <span>Interactive demo</span></header>
-  <h2>Inside the console’s design system</h2>
-  <p class="lead">Try both sides of the pricing workflow with sample data. The demo uses real console components and sends nothing to Instagram.</p>
-  <div class="split">
-    <div>
-      <h3>Workflow editor</h3>
-      <p>As @mia, change the keyword or rewrite the DM that asks for an email address. Reset to restore the original workflow.</p>
-    </div>
-    <div>
-      <h3>Conversation simulator</h3>
-      <p>As @leo, comment with the keyword. Reply to the DM with your handle first, then send your email to receive the guide.</p>
-    </div>
-  </div>
-  <a class="catalog-link" href="/design-system.html">Open design system <span aria-hidden="true">→</span></a>
-</section>
-
 <section>
   <header>04 / Reliability and concurrency</header>
   <h2>What happens when events race?</h2>
@@ -543,7 +526,7 @@ pre i { font-style: normal; color: var(--honey) }
   </dl>
 </section>
 
-<section class="green">
+<section>
   <header>Project scope</header>
   <h2>Out of scope</h2>
   <dl>
@@ -556,6 +539,23 @@ pre i { font-style: normal; color: var(--honey) }
     <dt>End-to-end testing against Meta APIs</dt>
     <dd>The automation preview tests comments and DMs with simulated delivery receipts. Live delivery through Meta still needs verification.</dd>
   </dl>
+</section>
+
+<section class="green">
+  <header>UI architecture <span>Interactive demo</span></header>
+  <h2>A live design system</h2>
+  <p class="lead">The design system uses the same React components as the console. We can try each one in isolation and iterate faster without rebuilding a whole workflow.</p>
+  <div class="split">
+    <div>
+      <h3>Workflow editor</h3>
+      <p>As @mia, change the keyword or rewrite a DM. Watch the workflow preview update, then reset the example and try another version.</p>
+    </div>
+    <div>
+      <h3>Conversation simulator</h3>
+      <p>As @leo, comment “pricing” and reply with an email. You can explore the conversation without sending anything to Instagram.</p>
+    </div>
+  </div>
+  <a class="catalog-link" href="/design-system.html">Open design system <span aria-hidden="true">→</span></a>
 </section>
 
 <section>
