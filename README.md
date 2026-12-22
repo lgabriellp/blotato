@@ -100,6 +100,7 @@ Instagram → /api/instagram → PGMQ inbox → conversation → PGMQ outbox →
 ```
 
 See [deployment](docs/deployment.md) for the Cloudflare and Neon setup,
+[usage analytics](docs/deployment.md#usage-analytics) for page views and action counts,
 [operations](docs/operations.md) for migrations, account linking and recovery,
 and [queues](docs/queues.md) for the transaction boundaries.
 

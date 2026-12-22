@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
+    "build:usage": "esbuild ui/track-pages.ts --bundle --minify --outfile=.edge/assets/usage.js",
     "start": "next start --hostname 127.0.0.1",
     "design-system": "node design-system.ts",
     "build:edge": "pnpm --dir ../../packages/infra build:edge console",

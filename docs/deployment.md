@@ -2,7 +2,7 @@
 
 | Project | Worker | Responsibility |
 | --- | --- | --- |
-| `apps/console` | `bloatato-web` | Serve the Next.js build and forward `/api/*` through the `API` service binding. |
+| `apps/console` | `bloatato-web` | Serve the Next.js build, record `/api/usage/*` in Analytics Engine and forward other `/api/*` requests through the `API` service binding. |
 | `apps/api` | `bloatato-api` | Handle console data, health checks and signed Instagram webhooks. Wake the jobs Worker through `JOBS` once the inbox transaction commits. |
 | `apps/worker` | `bloatato-jobs` | Drain PGMQ on demand and run recovery every 15 minutes. |
 
@@ -24,6 +24,35 @@ The jobs schedule processes overdue work, reconciles interrupted sends and
 expires waits. A failed wake-up or delayed retry can wait until the next sweep.
 The 30-second queue visibility timeout controls redelivery eligibility. Frequent
 health probes query Neon and can prevent the database from suspending.
+
+## Usage analytics
+
+In [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/),
+filter by host `blotato.lgabriellp.com` and group page views by path. Check
+`/presentation`, `/full_presentation` and `/design-system` separately. The root
+path includes first visits that redirect to the presentation. Use `console.opened`
+to count successful console loads.
+
+With the Cloudflare CLI signed in to the deployment account, run `pnpm analytics`
+from the repository root for the last seven days of events. Set
+`CLOUDFLARE_ACCOUNT_ID` if you have multiple accounts. The console Worker writes
+only the event name to the `blotato_usage` dataset through its `USAGE` binding.
+[Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/get-started/)
+creates the dataset on the first event after deployment.
+
+| Event | When it counts |
+| --- | --- |
+| `presentation.opened`, `presentation.full.opened` | The short or full deck loads. |
+| `presentation.completed`, `presentation.full.completed` | The last slide appears for the first time per page load, including direct links. |
+| `presentation.skipped`, `presentation.full.skipped` | The viewer clicks **Skip to console** on the first slide. |
+| `console.opened`, `design_system.opened` | The console loads its data or the design system opens. |
+| `automation.created` | A new automation saves successfully. Edits are excluded. |
+| `sandbox.started` | The first comment or DM succeeds in a sandbox test. Later replies and design examples are excluded. |
+| `github.clicked` | A viewer clicks the presentation’s GitHub link. |
+
+These are estimates of activity. Repeat visits count, browsers can block or
+imitate requests, and the query weights sampled events by `_sample_interval`.
+Use the database for authoritative business records. Local HTTP previews skip tracking.
 
 ## Build
 
