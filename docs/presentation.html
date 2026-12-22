@@ -50,38 +50,22 @@ header, footer {
   letter-spacing: .04em;
 }
 header { top: 3.4cqw; color: var(--accent); text-transform: uppercase }
-footer { bottom: 2.2cqw }
+footer { bottom: max(1.5cqw, env(safe-area-inset-bottom)); justify-content: center }
+footer > span { position: absolute; left: 0 }
 nav { display: flex; gap: .5cqw; align-items: center }
 .console-return {
-  position: fixed;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 11px 18px;
+  padding: .55em 1.3em;
   background: var(--ink);
   color: white;
   border: 1px solid #ffffff70;
   border-radius: 10px;
   box-shadow: 0 2px 12px #17252033;
-  font: 600 14px/1.5 Arial, sans-serif;
-  white-space: nowrap;
+  font: 600 max(14px, 1.25cqw)/1.3 Arial, sans-serif;
+  letter-spacing: normal;
   text-decoration: none;
 }
 .console-return:hover, .console-return:focus-visible { background: #374337 }
-.console-return .launch, section .console-return .back { display: none }
-section .console-return .launch { display: inline }
-section .console-return {
-  position: static;
-  transform: none;
-  align-self: center;
-  padding: .65em 1.6em;
-  font-size: max(18px, 2.3cqw);
-  text-transform: none;
-}
-@media screen and (max-width: 380px) {
-  .console-return .prefix { display: none }
-  .console-return { padding-inline: 10px; text-transform: capitalize }
-}
+section:last-child .console-return { font-size: max(18px, 2cqw) }
 button {
   border: 0;
   background: transparent;
@@ -222,7 +206,8 @@ pre i { font-style: normal; color: var(--honey) }
   section, .sand { min-height: 100dvh; padding-block: 19cqw 22cqw; font-size: 4.35cqw; gap: 6cqw }
   header, footer { font-size: 3cqw }
   header { top: 7cqw }
-  footer { bottom: 4cqw }
+  footer { bottom: max(4cqw, env(safe-area-inset-bottom)) }
+  .console-return { padding-inline: 3cqw; min-height: 44px; display: grid; place-items: center }
   button { min-height: 44px; min-width: 44px; font-size: 7cqw }
   h1 { font-size: 12cqw }
   h2 { font-size: 8.6cqw }
@@ -686,10 +671,7 @@ pre i { font-style: normal; color: var(--honey) }
   </div>
 </section>
 </main>
-<a class="console-return" href="/#console">
-  <span class="back"><span aria-hidden="true">← </span><span class="prefix">Back to </span>console</span>
-  <span class="launch">Try it in the console <span aria-hidden="true">→</span></span>
-</a>
+<a class="console-return" href="/#console" aria-label="Back to console">Console</a>
 <script>
 const consoleLink = document.querySelector('.console-return')
 if (location.protocol === 'file:') {
@@ -726,9 +708,7 @@ function show() {
   current = 0
   if (slides[index]) current = index
   slides.forEach((slide, i) => { slide.hidden = i !== current })
-  const lastSlide = slides.at(-1)
-  if (slides[current] === lastSlide) lastSlide.querySelector('footer').before(consoleLink)
-  if (lastSlide.hidden && lastSlide.contains(consoleLink)) document.body.append(consoleLink)
+  slides[current].querySelector('nav button:last-child').before(consoleLink)
   const heading = slides[current].querySelector('h1,h2')
   document.title = `${current + 1} / ${slides.length} · ${heading.innerText.replaceAll('\n', ' ')}`
   heading.tabIndex = -1

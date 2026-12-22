@@ -151,7 +151,7 @@ To run one project, use `pnpm --dir apps/console dev` or
 background processing offline.
 
 Open [the local console](http://127.0.0.1:3000). The first visit in each browser opens
-the presentation. Select **Back to console** at the bottom to enter the workspace.
+the presentation. Select **Console** between the slide arrows to enter the workspace.
 The sidebar links to **Presentation** and **Design system** at any time.
 On the [hosted console](https://blotato.lgabriellp.com/), the
 [presentation](https://blotato.lgabriellp.com/presentation) includes an **Open design system**
