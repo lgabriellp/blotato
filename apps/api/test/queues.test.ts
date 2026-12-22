@@ -6,6 +6,7 @@ import {
   incoming,
   keywordAutomation,
   privateGuide,
+  privateReply,
   publicAndPrivateReply,
   publicReply,
   question,
@@ -243,6 +244,25 @@ describe('comment → public reply', () => {
     expect(env.getProcessed()).toBe(false)
     expect(await env.getActions()).toMatchObject([{ status: 'unknown', attempts: 1 }])
     expect(await env.getDeadLetters()).toEqual([])
+  })
+})
+
+describe('comment → private DM', () => {
+  const { steps, stepNames } = privateReply
+  test('a private reply receipt for someone other than the commenter leaves delivery unconfirmed', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ automation: keywordAutomation({ steps }) })
+    expect(await env.getStepIndex()).toBeUndefined()
+    await env.receiveComment()
+    expect(await env.getStepIndex()).toBe(stepNames.sendDm)
+
+    await env.processOutbox({
+      request: async () => Response.json({ message_id: random.id(), recipient_id: random.contactId() }),
+    })
+
+    expect(await env.getDelivery({ step: stepNames.sendDm })).toMatchObject({ status: 'unknown', result_id: null })
+    expect(await env.getStepIndex()).toBe(stepNames.sendDm)
+    expect(await env.getPendingJobs()).toBe(0)
   })
 })
 
@@ -739,6 +759,10 @@ describe('comment → request email by DM → send guide', () => {
         request: async () => Response.json({ message_id: id, recipient_id: env.getContactId() }),
       })
       expect(await env.getReceiptOwners({ id })).toHaveLength(1)
+      expect(await env.getDelivery({ step: stepNames.sendGuideDm })).toMatchObject({
+        status: 'unknown',
+        result_id: null,
+      })
       expect(await env.getFinalStatus()).not.toBe('completed')
       await env.processOutbox()
       expect(env.getProcessed()).toBe(false)

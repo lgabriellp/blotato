@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { InputError, type SandboxMessage, type TestConversation, validateConfig } from '@bloatato/contracts'
 import type { InstagramEvent } from '@bloatato/instagram'
 import { type Generated, sql } from 'kysely'
@@ -11,7 +12,10 @@ export const sandboxAccount = 'test:sandbox'
 export type SandboxSession = Audit &
   Pick<SandboxMessage, 'tenant_id' | 'automation_id' | 'revision' | 'username'> & { id: string }
 export type SandboxEvent = Audit &
-  Pick<SandboxMessage, 'session_id' | 'step_index' | 'event_id' | 'type'> & { queued: Generated<boolean> }
+  Pick<SandboxMessage, 'session_id' | 'step_index' | 'event_id' | 'type'> & {
+    queued: Generated<boolean>
+    message_hash: string | null
+  }
 
 function lockSession(db: Database, session_id: string, trx?: Transaction) {
   return sql`select pg_advisory_xact_lock(hashtextextended(${session_id},0))`.execute(trx ?? db)
@@ -30,12 +34,14 @@ function findSourceDraft(db: Database, message: SandboxMessage, trx?: Transactio
     .executeTakeFirst()
 }
 
-function latestAttempt(db: Database, session_id: string, trx?: Transaction) {
+// A retry can refer to any earlier attempt. Only a new message depends on the latest outcome.
+function previousAttempt(db: Database, { session_id, event_id }: SandboxMessage, trx?: Transaction) {
   return (trx ?? db)
     .selectFrom('sandbox_results as e')
     .innerJoin('sandbox_sessions as s', 's.id', 'e.session_id')
-    .select(['s.tenant_id', 's.automation_id', 's.revision', 's.username', 'e.event_id', 'e.step_index', 'e.outcome'])
+    .select(['s.tenant_id', 's.automation_id', 's.revision', 's.username', 'e.event_id', 'e.message_hash', 'e.outcome'])
     .where('e.session_id', '=', session_id)
+    .orderBy(sql`e.event_id = ${event_id}::uuid`, 'desc')
     .orderBy('e.created_at', 'desc')
     .executeTakeFirst()
 }
@@ -80,9 +86,14 @@ function insertSessionAutomation(
     .execute()
 }
 
-function insertAttempt(db: Database, message: SandboxMessage, trx?: Transaction) {
+function insertAttempt(db: Database, message: SandboxMessage, message_hash: string, trx?: Transaction) {
   const { session_id, step_index, event_id, type } = message
-  return (trx ?? db).insertInto('sandbox_events').values({ session_id, step_index, event_id, type }).execute()
+  return (trx ?? db)
+    .insertInto('sandbox_events')
+    .values({ session_id, step_index, event_id, type, message_hash })
+    .onConflict((c) => c.column('event_id').doNothing())
+    .returning('event_id')
+    .executeTakeFirst()
 }
 
 // Each test has a private copy of the saved revision. Its ID also identifies the synthetic contact.
@@ -95,7 +106,10 @@ export function prepareTest(db: Database, message: SandboxMessage) {
     if (!source) throw new InputError('This version has changed. Reopen the automation to test it.')
     const config = validateConfig(readConfig(source.draft_config))
     if (config.steps[step_index]?.type !== type) throw new InputError('Check the next step and try again.')
-    const last = await latestAttempt(db, session_id, trx)
+    const hash = createHash('sha256')
+      .update(JSON.stringify([event_id, step_index, type, message.text]))
+      .digest('hex')
+    const last = await previousAttempt(db, message, trx)
     if (last) {
       if (
         last.tenant_id !== tenant_id ||
@@ -104,7 +118,10 @@ export function prepareTest(db: Database, message: SandboxMessage) {
         last.username !== username
       )
         throw new InputError('Start a new test for this automation.')
-      if (last.event_id === event_id && last.step_index === step_index) return
+      if (last.event_id === event_id) {
+        if (last.message_hash !== hash) throw new InputError('Send a new message to change your reply.')
+        return
+      }
       const run = await sessionConversation(db, session_id, trx)
       if (
         !last.outcome ||
@@ -119,7 +136,7 @@ export function prepareTest(db: Database, message: SandboxMessage) {
       await insertSession(db, message, trx)
       await insertSessionAutomation(db, session_id, revision, config, trx)
     }
-    await insertAttempt(db, message, trx)
+    if (!(await insertAttempt(db, message, hash, trx))) throw new InputError('This message belongs to another test.')
   })
 }
 
@@ -164,9 +181,12 @@ export async function testResult(db: Database, message: SandboxMessage) {
     .where('session_id', '=', message.session_id)
     .executeTakeFirstOrThrow()
   if (!event.outcome || event.outcome === 'deferred') return
-  if (event.outcome !== 'matched') return { index: message.step_index }
   const run = await sessionConversation(db, message.session_id)
-  if (!run) throw new Error('Missing sandbox conversation')
+  if (!run) {
+    if (event.outcome === 'matched') throw new Error('Missing sandbox conversation')
+    return { index: message.step_index }
+  }
+  if (run.status === 'expired') return { index: null }
   if (run.status === 'running') return
   if (run.status !== 'completed' && run.status !== 'waiting')
     throw new InputError('This conversation ended. Start a new test to try again.')

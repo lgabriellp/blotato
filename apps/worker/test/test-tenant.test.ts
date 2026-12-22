@@ -28,10 +28,11 @@ describe('Inbox processing without an automation', () => {
     const text = random.text()
     await env.enqueueDm({ tenantId: env.getTenantId(), accountId: env.getAccountId(), text, occurredAt: 0 })
     await env.enqueueDm({ eventId, text, tenantId: healthy, accountId: healthy })
-    for (let attempt = 0; attempt < 2; attempt++) await Promise.allSettled([env.runJobs()])
+    await env.runJobs()
     expect(await env.getInteractions({ tenantId: healthy })).toMatchObject([{ event_id: eventId }])
     expect(await env.getPendingJobs({ tenantId: healthy })).toBe(0)
     expect(await env.getInteractions({ tenantId: env.getTenantId() })).toEqual([])
+    expect(await env.getPendingJobs({ tenantId: env.getTenantId() })).toBe(0)
   })
 })
 

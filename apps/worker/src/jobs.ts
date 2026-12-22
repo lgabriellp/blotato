@@ -1,7 +1,7 @@
 import { entityId } from '@bloatato/contracts'
 import { instagramTokens, log, type Settings } from '@bloatato/contracts/settings'
 import type { Database } from '@bloatato/database'
-import { ack, pendingJobs, read } from '@bloatato/database/queue'
+import { ack, archiveInbox, inboxMessage, pendingJobs, read } from '@bloatato/database/queue'
 import {
   atomic,
   claimAction,
@@ -13,7 +13,13 @@ import {
   receiveEvent,
   recordDeliveryHistory,
 } from '@bloatato/database/runtime'
-import { type HistoryResult, InstagramApiError, type InstagramClient, instagramGraph } from '@bloatato/instagram'
+import {
+  type HistoryResult,
+  InstagramApiError,
+  type InstagramClient,
+  instagramGraph,
+  type MessageReceipt,
+} from '@bloatato/instagram'
 
 type ClientFor = (account: string) => InstagramClient | undefined
 
@@ -21,7 +27,12 @@ export async function processInbox(db: Database, tenant?: string) {
   const outcome = await atomic(db, async (trx) => {
     const row = await read(db, 'inbox', tenant, trx)
     if (!row) return
-    const [run] = await receiveEvent(db, row.message.event, row.message, trx)
+    const message = inboxMessage.safeParse(row.message)
+    if (!message.success) {
+      await archiveInbox(db, row.id, trx)
+      return { queue_id: row.id, status: 'invalid' }
+    }
+    const [run] = await receiveEvent(db, message.data.event, message.data, trx)
     await ack(db, 'inbox', row.id, trx)
     return {
       tenant_id: row.message.tenant_id,
@@ -36,6 +47,11 @@ export async function processInbox(db: Database, tenant?: string) {
 }
 
 type Claim = NonNullable<Awaited<ReturnType<typeof claimAction>>>
+function dmResult(receipt: MessageReceipt, contactId: string): Result {
+  if (receipt.recipientId !== contactId) return { error: 'unknown' }
+  return { resultId: receipt.messageId }
+}
+
 async function send(client: InstagramClient, claim: Claim): Promise<Result> {
   const { step, recipient } = claim
   try {
@@ -43,12 +59,8 @@ async function send(client: InstagramClient, claim: Claim): Promise<Result> {
       if (!recipient.comment_id) return { error: 'permanent' }
       return { resultId: await client.replyToComment(recipient.comment_id, step.text) }
     }
-    if (recipient.id !== undefined) {
-      const receipt = await client.sendMessage(recipient.id, step.text)
-      return { resultId: receipt.messageId }
-    }
-    const receipt = await client.sendPrivateReply(recipient.comment_id, step.text)
-    return { resultId: receipt.messageId }
+    if (recipient.id !== undefined) return dmResult(await client.sendMessage(recipient.id, step.text), claim.contactId)
+    return dmResult(await client.sendPrivateReply(recipient.comment_id, step.text), claim.contactId)
   } catch (error) {
     // A timeout or server failure may have happened after acceptance.
     if (error instanceof InstagramApiError) {
@@ -97,7 +109,10 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
   const { tenant_id, conversation_id, step_index, attempts } = claim
   function deliveryStatus() {
     if (!completed) return 'stale'
-    if ('resultId' in result) return 'accepted'
+    if ('resultId' in result) {
+      if (completed.step_index === step_index) return 'unknown'
+      return 'accepted'
+    }
     if (completed.status === 'failed') return 'failed'
     return result.error
   }

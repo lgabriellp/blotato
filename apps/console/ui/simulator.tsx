@@ -74,7 +74,7 @@ function thread(post: boolean, unread: boolean) {
   }
 }
 
-async function submit(message: SandboxMessage): Promise<{ index: number; test: TestConversation }> {
+async function submit(message: SandboxMessage): Promise<{ index: number | null; test: TestConversation }> {
   const response = await fetch('/api/sandbox', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -163,6 +163,7 @@ export function Conversation({
   const [input, ...replies] = run.inputs
   const complete = run.index === steps.length
   function pendingTrigger() {
+    if (test?.status === 'expired') return
     const step = steps[run.index]
     if (step?.kind === 'trigger' && post === onPost(step)) return step
   }
@@ -213,7 +214,7 @@ export function Conversation({
       if (!example) {
         setRetry(message)
         const result = await submit(message)
-        setRun(sendMessage(item, run, message.text, result.index))
+        setRun(sendMessage(item, run, message.text, result.index ?? run.index))
         setTest(result.test)
         setRetry(undefined)
       }

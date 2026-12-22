@@ -1,24 +1,18 @@
 import { z } from 'zod'
 
-export type InstagramEvent = {
-  accountId: string
-  contactId: string
-  eventId: string
-  text: string
-} & (
-  | { type: 'comment.received'; mediaId: string; occurredAt: number | null }
-  | { type: 'dm.received'; replyTo?: string; occurredAt: number }
-)
-
 const id = z.string().min(1).regex(/^\S+$/)
-const timestamp = z
-  .int()
-  .positive()
-  .max(8640000000000000)
-  .transform((value) => {
-    if (value < 1e11) return value * 1000
-    return value
-  })
+const milliseconds = z.int().positive().max(8640000000000000)
+const fields = { accountId: id, contactId: id, eventId: id, text: z.string() }
+export const instagramEvent = z.discriminatedUnion('type', [
+  z.object({ ...fields, type: z.literal('comment.received'), mediaId: id, occurredAt: milliseconds.nullable() }),
+  z.object({ ...fields, type: z.literal('dm.received'), replyTo: id.optional(), occurredAt: milliseconds }),
+])
+export type InstagramEvent = z.infer<typeof instagramEvent>
+
+const timestamp = milliseconds.transform((value) => {
+  if (value < 1e11) return value * 1000
+  return value
+})
 const actor = z.object({ id })
 const batch = z.array(z.unknown(), 'Invalid Instagram webhook batch').nullish()
 const webhook = z.object({

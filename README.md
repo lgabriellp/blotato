@@ -306,6 +306,9 @@ are recorded and denied. A matching DM or comment can advance the open conversat
 Email validation happens in memory. The inbox holds the normalized event,
 including its text, until it is acknowledged. Interaction records and logs
 omit message text and extracted addresses.
+If a malformed job reaches the inbox, the worker moves it to the PGMQ
+archive so other profiles can continue. The archive retains the original
+job payload, including any message text.
 DMs with a missing timestamp or malformed reply reference are rejected.
 Events timestamped before the latest prompt attempt cannot advance the conversation.
 Comments without a timestamp use processing order. An invalid reply leaves
@@ -317,7 +320,8 @@ Each send has one record per conversation and step. Attempts use the original
 message and recipient from the conversation snapshot. A confirmed transient
 failure allows three retries after the first attempt. A permanent rejection
 or exhausted retry budget fails the conversation. A lost or ambiguous receipt blocks
-automatic resending. Completed, failed, expired and cancelled conversations stay
+automatic resending. A DM receipt must identify the intended contact. Each
+profile can use a receipt ID for only one action. Completed, failed, expired and cancelled conversations stay
 closed. Restarting a sandbox simulation never replays a stored conversation.
 
 ### Recovering interrupted sends
@@ -422,7 +426,10 @@ The inbox holds incoming messages until processing. Test history retains workflo
 snapshots, test handles, times and outcomes without storing the incoming message
 body. Approval rechecks matching inputs against the original saved revision.
 Each POST uses a stable `session_id` and a fresh `event_id` per message. Reuse
-the event ID to retry that message. The returned `conversation_id` is null
+the event ID to retry that exact message, even after later inputs. A hash
+of the event ID, step, type and text lets the server reject changed retries.
+An expired conversation has a null next index and requires a new session.
+The returned `conversation_id` is null
 until the first match. Filter `GET /api/sandbox?tenant_id=…` by
 `conversation_id` or `session_id` to retrieve one timeline.
 The standalone design system uses in-memory examples.

@@ -1,15 +1,19 @@
-import type { InstagramEvent } from '@bloatato/instagram'
+import { entityId } from '@bloatato/contracts'
+import { type InstagramEvent, instagramEvent } from '@bloatato/instagram/webhooks'
 import { sql } from 'kysely'
+import { z } from 'zod'
 import type { Database, Transaction } from './database.ts'
 
-export type InboxContext = {
-  tenant_id: string
-  active_conversation_id?: string
-  prompt?: { conversation_id: string; step_index: number }
-}
+export const inboxMessage = z.object({
+  tenant_id: entityId,
+  active_conversation_id: entityId.optional(),
+  prompt: z.object({ conversation_id: entityId, step_index: z.int().nonnegative() }).optional(),
+  event: instagramEvent,
+})
+export type InboxContext = Omit<z.infer<typeof inboxMessage>, 'event'>
 
 type Entry = {
-  inbox: InboxContext & { event: InstagramEvent }
+  inbox: z.infer<typeof inboxMessage>
   outbox: { tenant_id: string; conversation_id: string; step_index: number; attempts: number }
 }
 type Queue = keyof Entry
@@ -38,6 +42,10 @@ export async function read<Q extends Queue>(db: Database, queue: Q, tenant_id?: 
 
 export async function ack(db: Database, queue: Queue, id: string, trx?: Transaction) {
   await sql`select pgmq.delete(${queue}::text,${id}::bigint)`.execute(trx ?? db)
+}
+
+export async function archiveInbox(db: Database, id: string, trx?: Transaction) {
+  await sql`select pgmq.archive('inbox', ${id}::bigint)`.execute(trx ?? db)
 }
 
 // Include delayed and leased messages. An empty read only means nothing is visible yet.

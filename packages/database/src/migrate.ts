@@ -40,6 +40,7 @@ export async function migratePostgres(query: MigrationSession['query'], runtimeR
       grant select on automations to worker;
       grant select, insert, update on conversations, interactions, actions, dead_letters to worker;
       grant select, insert, update, delete on pgmq.q_inbox, pgmq.q_outbox to worker;
+      grant insert, select (msg_id) on pgmq.a_inbox to worker;
       grant usage on sequence pgmq.q_inbox_msg_id_seq, pgmq.q_outbox_msg_id_seq to worker;
     `)
     await query('commit')
@@ -120,10 +121,13 @@ export async function migrate(session: MigrationSession) {
       created_at timestamptz not null default statement_timestamp(),
       updated_at timestamptz not null default statement_timestamp()
     );
+    alter table sandbox_events add column if not exists message_hash text;
     create index if not exists sandbox_attempts on sandbox_events (session_id, created_at);
+    create index if not exists action_receipts on actions (tenant_id, result_id) where result_id is not null;
     create or replace trigger stamp_update before update on sandbox_events for each row execute function stamp_update();
     create or replace view sandbox_results as
-      select e.*, i.outcome from sandbox_events e left join interactions i
+      select e.event_id, e.session_id, e.step_index, e.type, e.queued, e.created_at, e.updated_at, i.outcome, e.message_hash
+      from sandbox_events e left join interactions i
       on i.tenant_id='${sandboxTenant}' and i.event_type=e.type and i.event_id=e.event_id::text
         and i.contact_id=e.session_id::text;
   `)

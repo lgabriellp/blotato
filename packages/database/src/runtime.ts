@@ -155,13 +155,17 @@ async function enqueue(db: Database, run: Run, trx?: Transaction) {
 }
 
 function conversation(db: Database, tenant: string, contact: string, trx?: Transaction) {
-  return (trx ?? db)
-    .selectFrom('conversations')
-    .selectAll()
-    .where('tenant_id', '=', tenant)
-    .where('contact_id', '=', contact)
-    .where('finished_at', 'is', null)
-    .executeTakeFirst()
+  return (
+    (trx ?? db)
+      .selectFrom('conversations')
+      .selectAll()
+      .where('tenant_id', '=', tenant)
+      .where('contact_id', '=', contact)
+      // A sandbox session owns at most one conversation, even after it expires.
+      .$if(tenant === sandboxTenant, (q) => q.where('sandbox_session_id', '=', contact))
+      .$if(tenant !== sandboxTenant, (q) => q.where('finished_at', 'is', null))
+      .executeTakeFirst()
+  )
 }
 
 async function move(
@@ -288,6 +292,12 @@ function receiptOwner(db: Database, tenant_id: string, resultId: string, trx?: T
     .executeTakeFirst()
 }
 
+// Different contacts can race to claim the same receipt during delivery and reconciliation.
+async function receiptInUse(db: Database, tenant: string, id: string, trx?: Transaction) {
+  await sql`select pg_advisory_xact_lock(hashtextextended(${`receipt:${tenant}:${id}`},0))`.execute(trx ?? db)
+  return receiptOwner(db, tenant, id, trx)
+}
+
 function enabledAutomations(db: Database, tenant_id: string, contactId: string, trx?: Transaction) {
   return (trx ?? db)
     .selectFrom('automations')
@@ -401,6 +411,7 @@ export async function receiveEvent(
       }
 
       const current = await conversation(db, tenant_id, event.contactId, trx)
+      if (current?.finished_at) return record('ignored', undefined, current.id)
       if (queued?.active_conversation_id && queued.active_conversation_id !== current?.id)
         return record('denied', undefined, undefined, 'conversation_active')
       if (queued?.prompt && current?.id !== queued.prompt.conversation_id) return record('ignored')
@@ -499,6 +510,7 @@ export async function restorePromptReceipt(db: Database, key: ActionKey, result_
     if (!run || !accountId || run.steps[key.step_index]?.type !== 'dm.send' || !result_id.trim()) {
       throw new InputError('No matching prompt awaiting a receipt.')
     }
+    if (await receiptInUse(db, key.tenant_id, result_id, trx)) throw new InputError('Receipt already in use.')
     await insertPromptReceipt(db, key, result_id, trx)
   })
 }
@@ -556,7 +568,7 @@ export async function claimAction(db: Database, key: ActionKey & { attempts?: nu
       if (!claimed) return
       if (prompt) await setReplyDeadline(db, run, trx)
       const trigger = run.steps.slice(0, run.step_index).findLast((s) => s.kind === 'trigger')
-      const claim = { ...claimed, accountId, step }
+      const claim = { ...claimed, accountId, step, contactId: run.contact_id }
       if (step.type === 'comment.send' || trigger?.type === 'comment.received')
         return { ...claim, recipient: { comment_id: run.last_comment_id ?? run.event_id } }
       return { ...claim, recipient: { id: run.contact_id } }
@@ -630,7 +642,10 @@ export async function finishAction(
       if (!run) return
       const step = run.steps[run.step_index]
       if (step.kind !== 'action') return
-      const { status, result_id } = deliveryResult(result, claim.attempts)
+      let delivery = deliveryResult(result, claim.attempts)
+      if (delivery.result_id && (await receiptInUse(db, claim.tenant_id, delivery.result_id, trx)))
+        delivery = { status: 'unknown', result_id: null }
+      const { status, result_id } = delivery
       const updated = await markDelivery(db, run, claim.attempts, status, result_id, trx)
       if (!updated) return
       if (result_id)
@@ -734,7 +749,7 @@ export async function recordDeliveryHistory(
     async function historyUpdate() {
       const unresolved = { status: 'unknown', result_id: null } as const
       if (observation.status !== 'matched') return { ...unresolved, history_status: observation.status }
-      const used = await receiptOwner(db, tenant_id, observation.resultId, trx)
+      const used = await receiptInUse(db, tenant_id, observation.resultId, trx)
       if (used) return { ...unresolved, history_status: 'ambiguous' } as const
       return { status: 'accepted', result_id: observation.resultId, history_status: 'matched' } as const
     }
