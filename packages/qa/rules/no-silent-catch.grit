@@ -1,0 +1,18 @@
+language js
+
+or {
+  JsCatchClause(body=$body),
+  JsCallExpression(callee=or {
+    JsStaticMemberExpression(member=$method),
+    JsComputedMemberExpression(member=$method)
+  }, arguments=$args) where {
+    $method <: r"^['\x22]?catch['\x22]?$",
+    $args <: contains or {
+      JsArrowFunctionExpression(body=$body),
+      JsFunctionExpression(body=$body)
+    }
+  }
+} as $handler where {
+  $body <: r"(?s)^\s*(?:\{\s*(?:return\b\s*)?)?\(?\s*(?:null|undefined|false|true|0|\[\s*\]|\{\s*\})?\s*\)?\s*;?\s*\}?\s*$",
+  register_diagnostic(span=$handler, message="Handle the failure explicitly or let it propagate. Avoid silent fallback values.", severity="error")
+}

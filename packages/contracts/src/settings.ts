@@ -1,3 +1,7 @@
+import { z } from 'zod'
+
+export const instagramTokens = z.record(z.string().min(1), z.string().min(1))
+
 export type Settings = {
   SMOKE_TOKEN_HASH?: string
   INSTAGRAM_TOKENS?: string
@@ -10,7 +14,7 @@ export function log(
   event: string,
   fields: {
     tenant_id?: string
-    execution_id?: string
+    conversation_id?: string
     step_index?: number
     status?: string
     attempts?: number

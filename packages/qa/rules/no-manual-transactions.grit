@@ -1,0 +1,23 @@
+language js
+
+or {
+  or {
+    JsCallExpression(callee=$factory),
+    JsTemplateExpression(tag=$factory)
+  } where { $factory <: r"^(?:transaction|startTransaction|beginTransaction)$" },
+  or {
+    JsStaticMemberExpression(member=$method),
+    JsComputedMemberExpression(member=$method)
+  } where {
+    $method <: r"^['\x22]?(?:transaction|startTransaction|beginTransaction|commit|rollback|savepoint|rollbackToSavepoint|releaseSavepoint)['\x22]?$"
+  },
+  or {
+    JsStringLiteralExpression(),
+    JsTemplateChunkElement()
+  } as $command where {
+    $filename <: r".*packages/database/src/.*",
+    $command <: r"(?is)^['\x22]?\s*(?:begin|start\s+transaction|commit|rollback|savepoint|release\s+savepoint)(?:\s+(?:work|transaction))?\s*;?\s*['\x22]?$"
+  }
+} as $access where {
+  register_diagnostic(span=$access, message="Use atomic() to share a transaction and centralize commit and rollback.", severity="error")
+}

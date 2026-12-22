@@ -161,7 +161,8 @@ export function ConflictNotice({
           </li>
         ))}
       </ul>
-      Only the earliest enabled matching automation starts. An existing conversation always takes priority.
+      Each person can have one active conversation per profile. If none is active, the matching automation you enabled
+      first starts the conversation.
     </div>
   )
 }

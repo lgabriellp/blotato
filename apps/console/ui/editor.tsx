@@ -2,17 +2,18 @@ import {
   type Automation,
   automationName,
   type Config,
+  conversationLimit,
   defaults,
   type LoadedConfig,
   replyWindow,
   type Sample,
   type Step,
-  startLimit,
   type Tenant,
+  type TestConversation,
   workflowColors,
   workflowIssue,
 } from '@bloatato/contracts'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Icon, stepSummary, steps, triggerSummary } from './art'
 import { activationLabel, FieldError, PreviousVersion, previousConfig } from './forms'
 import { InteractionCards } from './interaction-cards'
@@ -37,6 +38,7 @@ export function ActivationStatus({ item }: { item?: Automation }) {
 }
 
 type EditorProps = {
+  example?: (test: TestConversation) => void
   tenant: Tenant
   items: Automation[]
   automation?: Automation
@@ -52,7 +54,7 @@ export function Editor({ visible = true, ...props }: EditorProps & { visible?: b
   const [editing, setEditing] = useState(startEditing)
   if (!visible) return null
 
-  const canReview = !!automation && !automation.approved_at && !workflowIssue(automation.draft_config.steps)
+  const canReview = !!automation && !workflowIssue(automation.draft_config.steps)
   const reviewing = canReview && !editing
   function cancelDraft() {
     if (canReview) return setEditing(false)
@@ -68,6 +70,7 @@ export function Editor({ visible = true, ...props }: EditorProps & { visible?: b
 }
 
 function WorkflowReview({
+  example,
   reviewing,
   automation,
   tenant,
@@ -81,12 +84,12 @@ function WorkflowReview({
   return (
     <section className="preview-card" aria-label="Workflow preview">
       <SavedHeader automation={automation} tenant={tenant} busy={busy} close={cancel} edit={edit} />
-      <Conversation tenant={tenant} items={items} item={automation} approve={approve} busy={busy} />
+      <Conversation example={example} tenant={tenant} items={items} item={automation} approve={approve} busy={busy} />
     </section>
   )
 }
 
-function SavedHeader({
+export function SavedHeader({
   automation,
   tenant,
   busy,
@@ -104,7 +107,7 @@ function SavedHeader({
     <header className="page-heading">
       <div>
         <span className="eyebrow">
-          Version {revision} · @{tenant.handle}
+          Instagram sandbox · v{revision} · @{tenant.handle}
         </span>
         <h1>{config.name}</h1>
         <SavedTrigger config={config} />
@@ -138,12 +141,18 @@ function DraftForm({ automation, items, tenant, save, cancel, busy }: EditorProp
     if (busy || choosingStep) return true
     if (saved || issue) return true
     if (!automationName.safeParse(draft.name).success) return true
-    if (!startLimit.safeParse(draft.maxStarts).success) return true
+    if (!conversationLimit.safeParse(draft.maxConversationsPerPerson).success) return true
     return !replyWindow.safeParse(draft.replyDays).success
   }
 
   function selectPath(steps: Step[]) {
-    setDraft({ name: draft.name, cover, replyDays: draft.replyDays, maxStarts: draft.maxStarts, steps })
+    setDraft({
+      name: draft.name,
+      cover,
+      replyDays: draft.replyDays,
+      maxConversationsPerPerson: draft.maxConversationsPerPerson,
+      steps,
+    })
   }
   return (
     <>
@@ -220,14 +229,17 @@ function replyWindowValue(days: number) {
 export function AutomationDetails({ draft, change }: { draft: Config; change: (config: Config) => void }) {
   const { cover } = draft
   const [touched, setTouched] = useState(false)
+  const colorLabel = useId()
   const invalid = (touched || !!draft.name) && !automationName.safeParse(draft.name).success
   const invalidWindow = !replyWindow.safeParse(draft.replyDays).success
-  const invalidLimit = !startLimit.safeParse(draft.maxStarts).success
+  const invalidLimit = !conversationLimit.safeParse(draft.maxConversationsPerPerson).success
   return (
     <div className="editor-tools">
       <label>
         Automation name
         <input
+          // biome-ignore lint/a11y/noAutofocus: The name is the first field when the editor opens.
+          autoFocus
           required
           maxLength={80}
           value={draft.name}
@@ -239,24 +251,27 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
         <FieldError invalid={invalid}>Enter an automation name.</FieldError>
       </label>
       <label>
-        Starts per follower
+        Max conversations per person
         <input
           type="number"
           min={1}
           step={1}
-          value={draft.maxStarts ?? ''}
+          value={draft.maxConversationsPerPerson ?? ''}
           placeholder="Unlimited"
           aria-invalid={invalidLimit}
-          title="Includes the first start and all earlier versions. Leave blank for unlimited starts."
           onChange={({ target }) => {
-            if (target.value === '') return change({ ...draft, maxStarts: null })
-            change({ ...draft, maxStarts: target.valueAsNumber })
+            if (target.value === '') return change({ ...draft, maxConversationsPerPerson: null })
+            change({ ...draft, maxConversationsPerPerson: target.valueAsNumber })
           }}
         />
+        <small>
+          A matching comment or DM starts one conversation. Follow-up replies stay in that conversation. The limit
+          applies across all versions. Tests don’t count. Leave blank for unlimited conversations.
+        </small>
         <FieldError invalid={invalidLimit}>Use a positive whole number or leave blank.</FieldError>
       </label>
       <label>
-        Reply window (days)
+        Days to wait for a reply
         <input
           type="number"
           min={1}
@@ -265,30 +280,35 @@ export function AutomationDetails({ draft, change }: { draft: Config; change: (c
           step={1}
           value={replyWindowValue(draft.replyDays)}
           aria-invalid={invalidWindow}
-          title="How long to wait after each question. Existing conversations keep their original deadline."
           onChange={(e) => change({ ...draft, replyDays: e.target.valueAsNumber })}
         />
+        <small>
+          If the person doesn’t reply within this time, the conversation expires. The timer resets for each question.
+        </small>
         <FieldError invalid={invalidWindow} role="alert">
           Enter 1–365 whole days.
         </FieldError>
       </label>
-      <fieldset className="color-picker" aria-label="Workflow color">
-        {workflowColors.map(({ name, background, color }, i) => (
-          <button
-            key={name}
-            type="button"
-            style={{ background, color }}
-            aria-label={name}
-            title={name}
-            aria-pressed={cover === i}
-            onClick={() => {
-              if (cover !== i) change({ ...draft, cover: i })
-            }}
-          >
-            <Icon visible={cover === i} name="check" />
-          </button>
-        ))}
-      </fieldset>
+      <div className="color-field">
+        <span id={colorLabel}>Color</span>
+        <fieldset className="color-picker" aria-labelledby={colorLabel}>
+          {workflowColors.map(({ name, background, color }, i) => (
+            <button
+              key={name}
+              type="button"
+              style={{ background, color }}
+              aria-label={name}
+              title={name}
+              aria-pressed={cover === i}
+              onClick={() => {
+                if (cover !== i) change({ ...draft, cover: i })
+              }}
+            >
+              <Icon visible={cover === i} name="check" />
+            </button>
+          ))}
+        </fieldset>
+      </div>
     </div>
   )
 }
@@ -310,8 +330,9 @@ function SavedTrigger({ config }: { config: LoadedConfig }) {
     <div className="trigger">
       <Icon name={steps[trigger.type][1]} size={15} />
       <span>
-        {triggerSummary(trigger)} · {config.maxStarts ?? 'Unlimited'} start{config.maxStarts !== 1 && 's'} per follower
-        {config.steps.slice(1).some((s) => s.kind === 'trigger') && ` · ${config.replyDays}-day reply window`}
+        {triggerSummary(trigger)} · {config.maxConversationsPerPerson ?? 'Unlimited'} conversation
+        {config.maxConversationsPerPerson !== 1 && 's'} per person
+        {config.steps.slice(1).some((s) => s.kind === 'trigger') && ` · ${config.replyDays}-day wait for each reply`}
       </span>
     </div>
   )

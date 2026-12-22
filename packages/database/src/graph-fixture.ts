@@ -12,7 +12,31 @@ interface Database {
 
 export async function createGraphDatabase() {
   const db = new Kysely<Database>({ dialect: new PGliteDialect({ pglite: new PGlite() }) })
-  await db.schema
+  await createDeliveries(db)
+  await indexPrivateReplies(db)
+  return {
+    destroy: () => db.destroy(),
+    deliveries(tenantId: string) {
+      return db
+        .selectFrom('deliveries')
+        .select(['id', 'path', 'body'])
+        .where('tenant_id', '=', tenantId)
+        .orderBy('id')
+        .execute()
+    },
+    record(tenant_id: string, path: string, body: Record<string, unknown>) {
+      return db
+        .insertInto('deliveries')
+        .values({ tenant_id, path, body })
+        .onConflict((conflict) => conflict.doNothing())
+        .returning('id')
+        .executeTakeFirst()
+    },
+  }
+}
+
+function createDeliveries(db: Kysely<Database>) {
+  return db.schema
     .createTable('deliveries')
     .temporary()
     .addColumn('id', 'integer', (col) => col.generatedAlwaysAsIdentity().primaryKey())
@@ -20,7 +44,10 @@ export async function createGraphDatabase() {
     .addColumn('path', 'text', (col) => col.notNull())
     .addColumn('body', 'jsonb', (col) => col.notNull())
     .execute()
-  await db.schema
+}
+
+function indexPrivateReplies(db: Kysely<Database>) {
+  return db.schema
     .createIndex('one_private_reply')
     .unique()
     .on('deliveries')
@@ -28,21 +55,4 @@ export async function createGraphDatabase() {
     .column('path')
     .expression(sql`(body->'recipient'->>'comment_id')`)
     .execute()
-  return {
-    destroy: () => db.destroy(),
-    deliveries: (tenantId: string) =>
-      db
-        .selectFrom('deliveries')
-        .select(['id', 'path', 'body'])
-        .where('tenant_id', '=', tenantId)
-        .orderBy('id')
-        .execute(),
-    record: (tenant_id: string, path: string, body: Record<string, unknown>) =>
-      db
-        .insertInto('deliveries')
-        .values({ tenant_id, path, body })
-        .onConflict((conflict) => conflict.doNothing())
-        .returning('id')
-        .executeTakeFirst(),
-  }
 }

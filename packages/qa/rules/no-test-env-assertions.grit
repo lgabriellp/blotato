@@ -1,0 +1,6 @@
+language js
+
+JsCallExpression(callee=$callee) where {
+  $callee <: r"^expect(?:\..*)?$",
+  register_diagnostic(span=$callee, message="Keep assertions in the test. Return the observation from a getter.", severity="error")
+}

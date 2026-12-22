@@ -10,7 +10,7 @@ export function hasEmail(message: string) {
 
 export type Outcome = InstagramEvent | { type: Action['type']; resultId: string }
 
-// The stepIndex identifies the only pending step. At steps.length the run is complete.
+// The stepIndex identifies the only pending step. At steps.length the conversation is complete.
 export function advance(steps: Step[], stepIndex: number, outcome: Outcome) {
   const pending = steps[stepIndex]
   if (!pending) return stepIndex

@@ -50,7 +50,7 @@ As an administrator, I want only qualifying messages to start a conversation.
 
 **Act** She simulates “Hello”.
 
-**Assert** The follower receives “Welcome!” privately.
+**Assert** The person receives “Welcome!” privately.
 
 ## TRG-07 Require an email alongside a keyword
 
@@ -66,7 +66,7 @@ As an administrator, I want only qualifying messages to start a conversation.
 
 **Act** She simulates “Send the GUIDE to mia@example.org”.
 
-**Assert** The follower receives “Welcome!” once.
+**Assert** The person receives “Welcome!” once.
 
 ## TRG-09 Limit keyword length
 
@@ -92,7 +92,7 @@ As an administrator, I want only qualifying messages to start a conversation.
 
 **Act** She simulates “Reach me at mia+shop@example.org”.
 
-**Assert** The follower receives “Welcome!” once.
+**Assert** The person receives “Welcome!” once.
 
 ## TRG-12 Match a DM keyword without an email
 
@@ -100,7 +100,7 @@ As an administrator, I want only qualifying messages to start a conversation.
 
 **Act** She simulates “Can I have the guide?”
 
-**Assert** The follower receives “Welcome!” once.
+**Assert** The person receives “Welcome!” once.
 
 ## TRG-13 Reject a blank DM
 

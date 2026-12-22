@@ -1,0 +1,13 @@
+language js
+
+JsCallExpression(callee=$callee, arguments=JsCallArguments(args=$args)) where {
+  $callee <: r"(?s)^(?:test|it|base)(?:\.(?:concurrent|only|skip))?(?:\.each\(.*\))?$",
+  not {
+    $args <: some or {
+      JsArrowFunctionExpression(body=JsFunctionBody(statements=$stmts)),
+      JsFunctionExpression(body=JsFunctionBody(statements=$stmts))
+    },
+    $stmts[0] <: r"^const\s+env\s*=\s*new\s+TestEnv\s*\(\s*\)\s*;?$"
+  },
+  register_diagnostic(span=$callee, message="Start each test with const env = new TestEnv().", severity="error")
+}

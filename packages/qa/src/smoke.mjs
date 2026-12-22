@@ -21,7 +21,10 @@ export async function runSmoke() {
           redirect: 'manual',
           cache: 'no-store',
           signal: AbortSignal.any([deadline, AbortSignal.timeout(15_000)]),
-        }).catch(() => null)
+        }).catch((error) => {
+          if (error instanceof TypeError || error.name === 'TimeoutError') return null
+          throw error
+        })
         status = response?.status
         if (response?.ok) {
           const type = response.headers.get('content-type')?.split(';')[0]
@@ -38,7 +41,8 @@ export async function runSmoke() {
         await wait(3000, undefined, { signal: deadline })
       }
     } catch {
-      // A response or parse error can include private console data.
+      // Never print the response or parse error. It may contain private console data.
+      console.error(`${name} could not complete before the deadline or returned an invalid response.`)
     }
     if (status) throw new Error(`${name} failed (HTTP ${status})`)
     throw new Error(`${name} failed (unreachable)`)

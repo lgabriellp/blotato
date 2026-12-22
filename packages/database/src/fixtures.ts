@@ -19,11 +19,17 @@ export async function smokeSession() {
   try {
     await pglite.exec('create role api; create role console; create role worker')
     await migratePostgres(query, true)
-    const profile = await db.selectFrom('tenants').selectAll().where('test', '=', true).executeTakeFirstOrThrow()
+    const profile = await db
+      .selectFrom('tenants')
+      .selectAll()
+      .where('instagram_account_id', '=', 'test:smoke')
+      .executeTakeFirstOrThrow()
     return {
       db,
       profile,
-      setRole: (role: 'console' | 'worker' | 'api') => sql`set role ${sql.id(role)}`.execute(db),
+      setRole(role: 'console' | 'worker' | 'api') {
+        return sql`set role ${sql.id(role)}`.execute(db)
+      },
       readInbox: () => pglite.query('select * from pgmq.q_inbox'),
       changeTestFlag: () => pglite.query('update tenants set test=false'),
     }
@@ -50,8 +56,8 @@ export function actions(db: Database, tenant_id: string) {
   return db.selectFrom('actions').selectAll().where('tenant_id', '=', tenant_id).orderBy('step_index').execute()
 }
 
-export function executions(db: Database, tenant_id: string) {
-  return db.selectFrom('executions').selectAll().where('tenant_id', '=', tenant_id).execute()
+export function conversations(db: Database, tenant_id: string) {
+  return db.selectFrom('conversations').selectAll().where('tenant_id', '=', tenant_id).execute()
 }
 
 export function interactions(db: Database, tenant_id: string) {
@@ -81,12 +87,23 @@ export function ageHistoryCheck(db: Database, tenant_id: string, step: number) {
     .execute()
 }
 
-export function expireExecutions(db: Database, tenant_id: string) {
+export function expireConversations(db: Database, tenant_id: string) {
   return db
-    .updateTable('executions')
+    .updateTable('conversations')
     .set({ expires_at: new Date(0) })
     .where('tenant_id', '=', tenant_id)
     .execute()
+}
+
+// Moves a waiting conversation into a state the worker would reach: running its next action, or failed.
+export function setConversationStatus(db: Database, tenant_id: string, status: 'running' | 'failed') {
+  const query = db.updateTable('conversations').where('tenant_id', '=', tenant_id).where('status', '=', 'waiting')
+  function transition() {
+    if (status === 'running')
+      return query.set((eb) => ({ status, expires_at: null, step_index: eb('step_index', '+', 1) }))
+    return query.set({ status, expires_at: null, finished_at: new Date() })
+  }
+  return transition().execute()
 }
 
 export async function makeVisible(db: Database, tenant_id: string, queue: 'inbox' | 'outbox') {

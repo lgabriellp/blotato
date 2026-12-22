@@ -1,0 +1,11 @@
+language js
+
+or {
+  JsFinallyClause(),
+  or {
+    JsStaticMemberExpression(member=$method),
+    JsComputedMemberExpression(member=$method)
+  } where { $method <: r"^['\x22]?(?:finally|close|release|dispose|end)['\x22]?$" }
+} as $cleanup where {
+  register_diagnostic(span=$cleanup, message="Acquire and release resources in a managed helper outside the route.", severity="error")
+}

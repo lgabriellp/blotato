@@ -7,7 +7,7 @@ As an administrator, I want to change a conversation without losing the last sav
 1. Match comments containing “pricing”.
 2. Reply publicly with “Sent you a DM!”
 3. Ask “What's your email?” by DM.
-4. Wait for a valid email in the follower’s reply.
+4. Wait for a valid email in the person’s reply.
 5. Send <https://example.org/pricing> by DM.
 
 ## WF-01 Save a first version
@@ -150,4 +150,4 @@ As an administrator, I want to change a conversation without losing the last sav
 
 **Act** Nora enters “Sent you a DM!”
 
-**Assert** She can add another response or wait for a comment or DM from the same follower.
+**Assert** She can add another response or wait for a comment or DM from the same person.

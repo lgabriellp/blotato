@@ -18,8 +18,7 @@
   "dependencies": {
     "@bloatato/contracts": "workspace:*",
     "@bloatato/database": "workspace:*",
-    "@bloatato/instagram": "workspace:*",
-    "zod": "4.6.7"
+    "@bloatato/instagram": "workspace:*"
   },
   "devDependencies": {
     "@bloatato/testing": "workspace:*",

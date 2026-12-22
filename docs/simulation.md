@@ -2,12 +2,12 @@
 
 As an administrator, I want to try a conversation before approving it.
 
-**Arrange** Nora saves Pricing for North and simulates a follower named @mia.chen. Each case starts with the same disabled workflow.
+**Arrange** Nora saves Pricing for North and tests as @mia.chen. Each case starts with the same disabled workflow.
 
 1. Match a comment containing “pricing”.
 2. Reply publicly with “Sent you a DM!”
 3. Ask “What's your email?” privately.
-4. Wait for an email address in the follower’s DM.
+4. Wait for an email address in the person’s DM.
 5. Send <https://example.org/pricing> privately.
 
 ## SIM-01 Start with a comment
@@ -22,7 +22,7 @@ As an administrator, I want to try a conversation before approving it.
 
 **Assert** The public reply comes first.
 
-**Act** Nora advances one interaction.
+**Act** Nora opens the new direct message.
 
 **Assert** “What's your email?” is now the current DM. No guide has been sent.
 
@@ -46,47 +46,37 @@ As an administrator, I want to try a conversation before approving it.
 
 **Assert** The conversation continues with exactly one DM containing the guide.
 
-## SIM-05 Revisit an earlier interaction
+## SIM-05 Review a test conversation
 
-**Arrange** Nora has reached the private question.
+**Arrange** Nora replied “mia@example.org” and received the guide.
 
-**Act** She replies “mia@example.org”.
+**Act** She opens **Test history** and selects that conversation.
 
-**Assert** The guide becomes the current message.
+**Assert** One timeline shows the matching comment, public reply, private question, matching email reply and guide. It marks the conversation complete without displaying the email address.
 
-**Act** She goes back one interaction.
+## SIM-06 Try a message that misses the first rule
 
-**Assert** Her email reply is current again. The later guide is absent.
+**Act** Nora posts “hello” in a new test.
 
-**Act** She advances again.
+**Assert** The timeline explains that the comment needed “pricing”. The test appears under **No conversation started**.
 
-**Assert** The guide appears once. Her reply is preserved.
+**Act** She posts “pricing” in the same test.
 
-## SIM-06 Change an earlier answer
+**Assert** The conversation starts. Both attempts are visible and approval still requires the email reply.
 
-**Arrange** Nora reached the guide after commenting “pricing” and replying “mia@example.org”.
+## SIM-07 Start another test
 
-**Act** She revisits the original comment and replaces it with “hello”.
+**Arrange** Nora tested @leo.park commenting “Pricing please” and replying “leo@example.org”.
 
-**Assert** The trigger no longer matches. The earlier completion cannot be approved.
+**Act** She chooses **Start over**.
 
-**Act** She restores “pricing”.
+**Assert** The composer and thread are empty. The earlier conversation remains in **Test history**.
 
-**Assert** She must replay the remaining steps before approval.
+**Act** She posts “pricing” again.
 
-## SIM-07 Restart the conversation
+**Assert** A separate conversation waits for a valid email.
 
-**Arrange** Nora simulated @leo.park commenting “Pricing please” and replying “leo@example.org”.
-
-**Act** She restarts.
-
-**Assert** The sample follower is @mia.chen and the comment is “pricing”.
-
-**Act** She advances to the email request.
-
-**Assert** Leo’s reply is gone and the guide still awaits a valid email.
-
-## SIM-08 Reject an invalid follower name
+## SIM-08 Reject an invalid test username
 
 **Act** Nora tries to simulate “pricing” as @mia..chen.
 

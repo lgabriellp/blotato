@@ -1,75 +1,37 @@
-import { execFile } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { promisify } from 'node:util'
-import { defaults } from '@bloatato/contracts'
-import { commit } from '@bloatato/database'
-import { actions, executions } from '@bloatato/database/fixtures'
-import { openConsole } from '@bloatato/database/local'
-import { claimAction, finishAction, receiveEvent } from '@bloatato/database/runtime'
+import { defineSteps, reply, trigger } from '@bloatato/testing/pricing'
+import { random } from '@bloatato/testing/random'
 import { expect, test } from 'vitest'
+import { TestEnv } from './admin.test-env.ts'
 
-test.concurrent('admin links a verified account and resolves only its exhausted failure without replay', {
+test('admin links a verified account and resolves only its exhausted failure without replay', {
   timeout: 30000,
 }, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'bloatato-admin-'))
-  const admin = async (...args: string[]) => {
-    const { stdout } = await promisify(execFile)(
-      process.execPath,
-      ['--experimental-strip-types', 'src/admin.mjs', ...args],
-      {
-        env: { PGLITE_DIR: dir },
-      },
-    )
-    return JSON.parse(stdout)
-  }
-  let db = await openConsole(dir)
-  try {
-    const { tenant_id } = await commit(db, { type: 'tenant', name: 'North', handle: 'north' })
-    const { tenant_id: other } = await commit(db, { type: 'tenant', name: 'South', handle: 'south' })
-    await db.destroy()
-    const accountId = '17841400000000001'
-    expect(await admin('link', tenant_id, accountId)).toEqual({ tenant_id, instagram_account_id: accountId })
-    await expect(admin('link', other, accountId)).rejects.toThrow('already linked')
-    db = await openConsole(dir)
-    const draft_config = {
-      ...defaults,
-      name: 'Pricing',
-      steps: [
-        { kind: 'trigger', type: 'comment.received', keyword: 'pricing' },
-        { kind: 'action', type: 'comment.send', text: 'Thanks!' },
-      ],
-    }
-    const { automationId } = await commit(db, { type: 'automation', tenant_id, draft_config })
-    const key = { tenant_id, id: automationId, revision: 1 }
-    await commit(db, { ...key, type: 'approve', input: 'pricing' })
-    await commit(db, { ...key, type: 'toggle', enabled: true })
-    const [run] = await receiveEvent(db, {
-      type: 'comment.received',
-      accountId,
-      contactId: 'mia',
-      eventId: 'comment',
-      mediaId: 'post',
-      text: 'pricing',
-      occurredAt: Date.now(),
-    })
-    const action = { tenant_id, execution_id: run.id, step_index: run.step_index }
-    for (let i = 0; i < 4; i++) {
-      const claim = await claimAction(db, action)
-      await finishAction(db, claim!, { error: 'transient' })
-    }
-    await db.destroy()
-    expect(await admin('dead-letters', tenant_id)).toMatchObject([
-      { ...action, attempts: 4, reason: 'transient_retries_exhausted' },
-    ])
-    await expect(admin('resolve', other, run.id, '1')).rejects.toThrow('No matching unresolved')
-    expect(await admin('resolve', tenant_id, run.id, '1')).toMatchObject({ ...action, resolved_at: expect.any(String) })
-    db = await openConsole(dir)
-    expect(await actions(db, tenant_id)).toMatchObject([{ status: 'failed', attempts: 4 }])
-    expect(await executions(db, tenant_id)).toMatchObject([{ status: 'failed' }])
-  } finally {
-    await db.destroy()
-    await rm(dir, { recursive: true, force: true })
-  }
+  const env = new TestEnv()
+
+  await env.setupDatabase()
+  const tenantId = await env.createTenant()
+  const other = await env.createTenant()
+  const accountId = random.accountId()
+  await env.runAdmin({ args: ['link', tenantId, accountId] })
+  expect(env.getOutput()).toEqual({ tenant_id: tenantId, instagram_account_id: accountId })
+  await env.runAdmin({ args: ['link', other, accountId] })
+  expect(env.getError()).toMatchObject({ message: expect.stringContaining('already linked') })
+  await env.openDatabase()
+  const keyword = random.keyword()
+  const { steps, stepNames } = defineSteps({ receiveComment: { ...trigger, keyword }, replyToComment: reply })
+  await env.setupAutomation({ tenantId, steps, approval: { input: keyword, replies: [] } })
+  expect(await env.getConversations({ tenantId })).toEqual([])
+  const action = await env.receiveComment({ accountId, text: keyword })
+  expect(await env.getConversations({ tenantId })).toMatchObject([{ step_index: stepNames.replyToComment }])
+  for (let attempt = 0; attempt < 4; attempt++) await env.failDelivery({ action, error: 'transient' })
+  await env.runAdmin({ args: ['dead-letters', tenantId] })
+  expect(env.getOutput()).toMatchObject([{ ...action, attempts: 4, reason: 'transient_retries_exhausted' }])
+  const target = [action.conversation_id, String(stepNames.replyToComment)]
+  await env.runAdmin({ args: ['resolve', other, ...target] })
+  expect(env.getError()).toMatchObject({ message: expect.stringContaining('No matching unresolved') })
+  await env.runAdmin({ args: ['resolve', tenantId, ...target] })
+  expect(env.getOutput()).toMatchObject({ ...action, resolved_at: expect.any(String) })
+  await env.openDatabase()
+  expect(await env.getActions({ tenantId })).toMatchObject([{ status: 'failed', attempts: 4 }])
+  expect(await env.getConversations({ tenantId })).toMatchObject([{ status: 'failed' }])
 })

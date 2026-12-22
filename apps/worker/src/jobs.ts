@@ -1,6 +1,7 @@
-import { log, type Settings } from '@bloatato/contracts/settings'
+import { entityId } from '@bloatato/contracts'
+import { instagramTokens, log, type Settings } from '@bloatato/contracts/settings'
 import type { Database } from '@bloatato/database'
-import { ack, pendingJobs, read } from '@bloatato/database/queue'
+import { ack, archiveInbox, inboxMessage, pendingJobs, read } from '@bloatato/database/queue'
 import {
   atomic,
   claimAction,
@@ -12,8 +13,13 @@ import {
   receiveEvent,
   recordDeliveryHistory,
 } from '@bloatato/database/runtime'
-import { type HistoryResult, InstagramApiError, type InstagramClient, instagramGraph } from '@bloatato/instagram'
-import { z } from 'zod'
+import {
+  type HistoryResult,
+  InstagramApiError,
+  type InstagramClient,
+  instagramGraph,
+  type MessageReceipt,
+} from '@bloatato/instagram'
 
 type ClientFor = (account: string) => InstagramClient | undefined
 
@@ -21,12 +27,17 @@ export async function processInbox(db: Database, tenant?: string) {
   const outcome = await atomic(db, async (trx) => {
     const row = await read(db, 'inbox', tenant, trx)
     if (!row) return
-    const [run] = await receiveEvent(db, row.message.event, row.message, trx)
+    const message = inboxMessage.safeParse(row.message)
+    if (!message.success) {
+      await archiveInbox(db, row.id, trx)
+      return { queue_id: row.id, status: 'invalid' }
+    }
+    const [run] = await receiveEvent(db, message.data.event, message.data, trx)
     await ack(db, 'inbox', row.id, trx)
     return {
       tenant_id: row.message.tenant_id,
       queue_id: row.id,
-      execution_id: run?.id,
+      conversation_id: run?.id,
       step_index: run?.step_index,
       status: run?.status ?? 'consumed',
     }
@@ -36,6 +47,11 @@ export async function processInbox(db: Database, tenant?: string) {
 }
 
 type Claim = NonNullable<Awaited<ReturnType<typeof claimAction>>>
+function dmResult(receipt: MessageReceipt, contactId: string): Result {
+  if (receipt.recipientId !== contactId) return { error: 'unknown' }
+  return { resultId: receipt.messageId }
+}
+
 async function send(client: InstagramClient, claim: Claim): Promise<Result> {
   const { step, recipient } = claim
   try {
@@ -43,12 +59,8 @@ async function send(client: InstagramClient, claim: Claim): Promise<Result> {
       if (!recipient.comment_id) return { error: 'permanent' }
       return { resultId: await client.replyToComment(recipient.comment_id, step.text) }
     }
-    if (recipient.id !== undefined) {
-      const receipt = await client.sendMessage(recipient.id, step.text)
-      return { resultId: receipt.messageId }
-    }
-    const receipt = await client.sendPrivateReply(recipient.comment_id, step.text)
-    return { resultId: receipt.messageId }
+    if (recipient.id !== undefined) return dmResult(await client.sendMessage(recipient.id, step.text), claim.contactId)
+    return dmResult(await client.sendPrivateReply(recipient.comment_id, step.text), claim.contactId)
   } catch (error) {
     // A timeout or server failure may have happened after acceptance.
     if (error instanceof InstagramApiError) {
@@ -69,7 +81,7 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
     if (account?.test) {
       // No network boundary. Commit the synthetic receipt, transition and ack together.
       const claim = await claimAction(db, row.message, trx)
-      if (claim) await finishAction(db, claim, { resultId: `test:${claim.execution_id}:${claim.step_index}` }, trx)
+      if (claim) await finishAction(db, claim, { resultId: `test:${claim.conversation_id}:${claim.step_index}` }, trx)
       await ack(db, 'outbox', row.id, trx)
       return { skipped: true } as const
     }
@@ -94,16 +106,19 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
     await ack(db, 'outbox', id, trx)
     return run
   })
-  const { tenant_id, execution_id, step_index, attempts } = claim
+  const { tenant_id, conversation_id, step_index, attempts } = claim
   function deliveryStatus() {
     if (!completed) return 'stale'
-    if ('resultId' in result) return 'accepted'
+    if ('resultId' in result) {
+      if (completed.step_index === step_index) return 'unknown'
+      return 'accepted'
+    }
     if (completed.status === 'failed') return 'failed'
     return result.error
   }
   log('delivery', {
     tenant_id,
-    execution_id,
+    conversation_id,
     step_index,
     attempts,
     queue_id: id,
@@ -113,7 +128,7 @@ export async function processOutbox(db: Database, clientFor: ClientFor, tenant?:
 }
 
 export async function drainTestTenant(db: Database, tenant_id: string): Promise<Response> {
-  if (!z.guid().safeParse(tenant_id).success) return new Response(null, { status: 400 })
+  if (!entityId.safeParse(tenant_id).success) return new Response(null, { status: 400 })
   const profile = await deliveryProfile(db, tenant_id)
   if (!profile?.test) return new Response(null, { status: 404 })
   await expireWaits(db, tenant_id)
@@ -133,7 +148,7 @@ export async function reconcileDeliveries(db: Database, client: Pick<InstagramCl
   const candidates = await deliveryCandidates(db, client.accountId)
   const outcomes = []
   for (const candidate of candidates) {
-    const { tenant_id, execution_id, step_index } = candidate
+    const { tenant_id, conversation_id, step_index } = candidate
     const step = candidate.steps[step_index]
     if (step.kind !== 'action') continue
     const { text, type } = step
@@ -156,14 +171,14 @@ export async function reconcileDeliveries(db: Database, client: Pick<InstagramCl
     }
     const observation = await observe()
     const status = await recordDeliveryHistory(db, client.accountId, candidate, observation)
-    if (status) outcomes.push({ tenant_id, execution_id, step_index, status })
+    if (status) outcomes.push({ tenant_id, conversation_id, step_index, status })
     if (observation.status === 'unavailable') break
   }
   return outcomes
 }
 
 function credentials(raw?: string) {
-  return z.record(z.string().min(1), z.string().min(1)).parse(JSON.parse(raw || '{}'))
+  return instagramTokens.parse(JSON.parse(raw || '{}'))
 }
 
 function jobBudget(recover: boolean) {

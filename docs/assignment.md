@@ -32,9 +32,9 @@ A few important points:
 Please describe:
 
 - **System architecture:** The main components and how they interact.
-- **Data model:** How you would structure and store automations, execution states, user interactions, and related data.
-- **Execution model:** How automations are triggered, executed, paused while waiting for user input, and resumed.
-- **Reliability and concurrency:** Any important considerations around retries, duplicate events, race conditions, idempotency, and concurrent executions.
+- **Data model:** How you would structure and store automations, conversation states, user interactions, and related data.
+- **Conversation model:** How automations are triggered, executed, paused while waiting for user input, and resumed.
+- **Reliability and concurrency:** Any important considerations around retries, duplicate events, race conditions, idempotency, and concurrent conversations.
 
 You don't need to over-engineer the solution. Focus on demonstrating sound engineering judgment and explaining the trade-offs behind your decisions.
 

@@ -1,181 +1,253 @@
-import { commit } from '@bloatato/database'
-import { actions, ageHistoryCheck, executions, seedProfile, setAttempt } from '@bloatato/database/fixtures'
-import { openConsole } from '@bloatato/database/local'
-import { claimAction, finishAction, receiveEvent } from '@bloatato/database/runtime'
-import { type DeliveryLookup, instagramGraph } from '@bloatato/instagram'
-import { dm, incoming, link, reply, trigger, wait } from '@bloatato/testing/pricing'
-import { afterAll, test as base, expect } from 'vitest'
-import { reconcileDeliveries } from '../src/jobs.ts'
+import {
+  defineSteps,
+  dm,
+  emailRequest,
+  incoming,
+  legacy,
+  link,
+  pricingEvents,
+  reply,
+  trigger,
+  wait,
+} from '@bloatato/testing/pricing'
+import { random } from '@bloatato/testing/random'
+import { describe, expect, test } from 'vitest'
+import { stale, TestEnv } from './history.test-env.ts'
 
-const db = await openConsole()
-afterAll(() => db.destroy())
-const test = base.extend('tenant', { auto: true }, async () => {
-  const tenant_id = crypto.randomUUID()
-  await seedProfile(db, tenant_id, `account-${tenant_id}`, false)
-  return { tenant_id }
-}).concurrent
-
-const event = {
-  type: 'comment.received' as const,
-  occurredAt: 1700000000000,
-  accountId: 'shop',
-  contactId: 'mia',
-  eventId: 'c',
-  mediaId: 'post',
-  text: 'pricing',
-}
-const message = {
-  type: 'dm.received' as const,
-  get occurredAt() {
-    return Date.now()
-  },
-  accountId: 'shop',
-  contactId: 'mia',
-  eventId: 'm',
-  text: 'mia@example.org',
-}
-
-function receive(tenant_id: string, input: Parameters<typeof receiveEvent>[1]) {
-  return receiveEvent(db, { ...input, accountId: `account-${tenant_id}` })
-}
-
-function actionKey(run: { tenant_id: string; id: string; step_index: number }) {
-  return { tenant_id: run.tenant_id, execution_id: run.id, step_index: run.step_index }
-}
-async function enable(tenant_id: string, steps = [trigger, reply, dm, wait, link]) {
-  const { automationId } = await commit(db, {
-    type: 'automation',
-    tenant_id,
-    draft_config: { name: 'Pricing', cover: 0, steps },
-  })
-  const key = { tenant_id, id: automationId!, revision: 1 }
-  const replies = steps
-    .slice(1)
-    .filter((s) => s.kind === 'trigger')
-    .map((s) => {
-      if (s.type === 'comment.received') return s.keyword
-      return message.text
+describe('incoming DM → send DM', () => {
+  const { steps, stepNames } = defineSteps({ receiveDm: incoming, sendDm: dm })
+  test('ROB-37 repeated history outages preserve one send attempt until recovery', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ steps, approval: { input: random.text(), replies: [] } })
+    expect(await env.getStepIndex()).toBeUndefined()
+    const run = await env.receiveDm({ dm: pricingEvents().message })
+    expect(await env.getStepIndex()).toBe(stepNames.sendDm)
+    await env.claimDelivery({ run })
+    await env.ageAttempt({ step: stepNames.sendDm })
+    env.setupLookup({
+      async lookupDelivery() {
+        throw new Error('offline')
+      },
     })
-  await commit(db, { ...key, type: 'approve', runs: [{ input: 'pricing', replies }] })
-  await commit(db, { ...key, type: 'toggle', enabled: true })
-  return key
-}
-
-const stale = new Date('2026-06-01T10:00:00.000Z')
-async function interrupt(run: Parameters<typeof actionKey>[0]) {
-  const claim = (await claimAction(db, actionKey(run)))!
-  await setAttempt(db, run.tenant_id, stale, run.step_index)
-  return claim
-}
-
-test('recovers a comment and a lost private reply from history, then routes the next DM exactly once', async ({
-  tenant,
-}) => {
-  const { tenant_id } = tenant
-  const accountId = `account-${tenant_id}`
-  await enable(tenant_id)
-  const [run] = await receive(tenant_id, event)
-  const first = await interrupt(run)
-  const calls: string[] = []
-  const client = instagramGraph(accountId, 'test-token', async (input, init) => {
-    const path = new URL(String(input)).pathname
-    calls.push(`${init?.method} ${path}`)
-    const from = { id: accountId }
-    const created_time = stale.toISOString()
-    if (path.endsWith('/replies'))
-      return Response.json({ data: [{ id: 'public', from, text: reply.text, timestamp: created_time }] })
-    if (path.endsWith('/conversations')) return Response.json({ data: [{ id: 'thread' }] })
-    if (path.endsWith('/thread'))
-      return Response.json({ id: 'thread', messages: { data: [{ id: 'prompt', created_time }] } })
-    return Response.json({
-      id: 'prompt',
-      created_time,
-      from,
-      to: { data: [{ id: event.contactId }] },
-      message: dm.text,
+    for (let sweep = 0; sweep < 3; sweep++) {
+      await env.reconcile({ accountId: env.getAccountId() })
+      expect(env.getRecovery()).toMatchObject([{ status: 'unavailable' }])
+      await env.claimDelivery({ run })
+      expect(env.getClaim()).toBeUndefined()
+      expect(await env.getActions()).toMatchObject([{ status: 'unknown', attempts: 1, result_id: null }])
+      await env.allowLookup({ step: stepNames.sendDm })
+    }
+    env.setupLookup({
+      async lookupDelivery() {
+        return { status: 'matched', resultId: 'restored' }
+      },
     })
+    await env.reconcile({ accountId: env.getAccountId() })
+    expect(await env.getStepIndex()).toBe(stepNames.completed)
+    expect(await env.getActions()).toMatchObject([{ status: 'accepted', attempts: 1, result_id: 'restored' }])
+    expect(await env.getConversations()).toMatchObject([{ id: run.id, status: 'completed' }])
   })
-  expect(await reconcileDeliveries(db, client)).toMatchObject([{ status: 'matched', step_index: 1 }])
-  expect(await finishAction(db, first, { resultId: 'late' })).toBeUndefined()
-  const prompt = await interrupt({ ...run, step_index: 2 })
-  const pending = await finishAction(db, prompt, { error: 'unknown' })
-  expect(await reconcileDeliveries(db, client)).toMatchObject([{ status: 'matched', step_index: 2 }])
-  expect(await reconcileDeliveries(db, client)).toEqual([])
-  expect(calls).toEqual([
-    'GET /v27.0/c/replies',
-    'GET /v27.0/me/conversations',
-    'GET /v27.0/thread',
-    'GET /v27.0/prompt',
-  ])
-  const [waiting] = await executions(db, tenant_id)
-  expect(waiting).toMatchObject({ status: 'waiting', step_index: 3, expires_at: pending?.expires_at })
-  const [resumed] = await receive(tenant_id, { ...message, replyTo: 'prompt' })
-  expect(resumed).toMatchObject({ step_index: 4, id: run.id })
-  expect(await actions(db, tenant_id)).toMatchObject([
-    { status: 'accepted', result_id: 'public', attempts: 1, history_status: 'matched' },
-    { status: 'accepted', result_id: 'prompt', attempts: 1, history_status: 'matched' },
-    { status: 'pending', attempts: 0 },
-  ])
+  test('ROB-36 a history sweep leaves the 21st candidate for the next invocation', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ steps, approval: { input: random.text(), replies: [] } })
+    for (let i = 0; i < 21; i++) {
+      const run = await env.receiveDm({ dm: pricingEvents().message })
+      await env.claimDelivery({ run })
+    }
+    await env.ageAttempt()
+    env.setupLookup({
+      async lookupDelivery(query) {
+        if (query.type !== 'dm.send') throw new Error('Expected a DM')
+        return { status: 'matched', resultId: `receipt-${query.contactId}` }
+      },
+    })
+    for (const count of [20, 1, 0]) {
+      await env.reconcile({ accountId: env.getAccountId() })
+      expect(env.getRecovery()).toHaveLength(count)
+    }
+    expect(env.getUniqueConversations()).toBe(21)
+    expect(await env.getConversations()).toMatchObject(
+      Array(21).fill({ status: 'completed', step_index: stepNames.completed }),
+    )
+  })
 })
 
-test('rechecks missing, ambiguous or inaccessible history without sending again or reusing a receipt', async ({
-  tenant,
-}) => {
-  const { tenant_id } = tenant
-  const accountId = `account-${tenant_id}`
-  await enable(tenant_id, [incoming, dm, dm])
-  const [run] = await receive(tenant_id, message)
-  const sent = (await claimAction(db, actionKey(run)))!
-  const second = (await finishAction(db, sent, { resultId: 'used' }))!
-  const claim = (await claimAction(db, actionKey(second)))!
-  const lookups: DeliveryLookup[] = []
-  const lookupDelivery = async (q: DeliveryLookup) => {
-    lookups.push(q)
-    if (lookups.length === 1) throw new Error('offline')
-    if (lookups.length === 2) return { status: 'not_found' as const }
-    if (lookups.length === 3) return { status: 'matched' as const, resultId: 'used' }
-    return { status: 'matched' as const, resultId: 'confirmed' }
-  }
-  const client = { accountId, lookupDelivery }
-  expect(await reconcileDeliveries(db, client)).toEqual([])
-  await setAttempt(db, tenant_id, stale, 2)
-  expect(await reconcileDeliveries(db, { accountId: 'unlinked', lookupDelivery })).toEqual([])
-  for (const status of ['unavailable', 'not_found', 'ambiguous', 'matched']) {
-    expect(await reconcileDeliveries(db, client)).toMatchObject([{ status }])
-    expect(await reconcileDeliveries(db, client)).toEqual([])
-    expect(await claimAction(db, claim)).toBeUndefined()
-    await ageHistoryCheck(db, tenant_id, 2)
-  }
-  expect(lookups).toHaveLength(4)
-  expect(lookups[0]).toEqual({ type: 'dm.send', contactId: message.contactId, text: dm.text, attemptedAt: stale })
-  expect(await executions(db, tenant_id)).toMatchObject([{ status: 'completed' }])
+describe('incoming DM → two outgoing DMs', () => {
+  const { steps, stepNames } = defineSteps({ receiveDm: incoming, firstDm: dm, secondDm: dm })
+  test('rechecks missing, ambiguous or inaccessible history without sending again or reusing a receipt', async () => {
+    const env = new TestEnv()
+    await env.setupAutomation({ steps, approval: { input: random.text(), replies: [] } })
+    const { message } = pricingEvents()
+    expect(await env.getStepIndex()).toBeUndefined()
+    const run = await env.receiveDm({ dm: message })
+    expect(await env.getStepIndex()).toBe(stepNames.firstDm)
+    const claim = (await env.claimDelivery({ run }))!
+    const second = (await env.recordReceipt({ claim, result: { resultId: 'used' } }))!
+    expect(await env.getStepIndex()).toBe(stepNames.secondDm)
+    await env.claimDelivery({ run: second })
+    env.setupLookup({
+      async lookupDelivery() {
+        throw new Error('offline')
+      },
+    })
+    await env.reconcile({ accountId: env.getAccountId() })
+    expect(env.getRecovery()).toEqual([])
+    await env.ageAttempt({ step: stepNames.secondDm })
+    await env.reconcile({ accountId: random.accountId() })
+    expect(env.getRecovery()).toEqual([])
+    const ids = ['offline', 'missing', 'used', 'confirmed']
+    env.setupLookup({
+      async lookupDelivery() {
+        const resultId = ids.shift()!
+        if (resultId === 'offline') throw new Error('offline')
+        if (resultId === 'missing') return { status: 'not_found' }
+        return { status: 'matched', resultId }
+      },
+    })
+    for (const status of ['unavailable', 'not_found', 'ambiguous', 'matched']) {
+      await env.reconcile({ accountId: env.getAccountId() })
+      expect(env.getRecovery()).toMatchObject([{ status }])
+      await env.reconcile({ accountId: env.getAccountId() })
+      expect(env.getRecovery()).toEqual([])
+      await env.claimDelivery({ run: second })
+      expect(env.getClaim()).toBeUndefined()
+      await env.allowLookup({ step: stepNames.secondDm })
+    }
+    expect(env.getLookups()).toHaveLength(4)
+    expect(env.getLookups()[0]).toEqual({
+      type: 'dm.send',
+      contactId: message.contactId,
+      text: dm.text,
+      attemptedAt: stale,
+    })
+    expect(await env.getConversations()).toMatchObject([{ status: 'completed', step_index: stepNames.completed }])
+  })
 })
 
-test('history results cannot advance cancelled work, race a receipt or advance twice', async ({ tenant }) => {
-  const { tenant_id } = tenant
-  const accountId = `account-${tenant_id}`
-  const key = await enable(tenant_id, [trigger, reply, dm])
-  for (const [race, advances, count, receipt] of [
+describe('comment → public reply → private DM', () => {
+  const { steps } = defineSteps({ receiveComment: trigger, replyToComment: reply, askForEmailDm: dm })
+  test.each([
     ['workers', 1, 2, 'workers'],
     ['receipt', 0, 2, 'direct'],
     ['disable', 0, 1, null],
-  ] as const) {
-    const [run] = await receive(tenant_id, { ...event, eventId: race, contactId: race })
-    const claim = await interrupt(run)
-    const client = {
-      accountId,
-      lookupDelivery: async () => {
-        if (race === 'disable') await commit(db, { ...key, type: 'toggle', enabled: false })
-        if (race === 'receipt') await finishAction(db, claim, { resultId: 'direct' })
-        return { status: 'matched' as const, resultId: race }
+  ] as const)(
+    'history results cannot advance cancelled work, race a receipt or advance twice (%s)',
+    async (race, advances, count, receipt) => {
+      const env = new TestEnv()
+      const { event } = pricingEvents()
+      await env.setupAutomation({ steps, approval: { input: event.text, replies: [] } })
+      const run = await env.receiveComment({ comment: event })
+      const claim = (await env.claimDelivery({ run }))!
+      await env.ageAttempt({ step: run.step_index })
+      env.setupLookup({
+        async lookupDelivery() {
+          if (race === 'disable') await env.disable()
+          if (race === 'receipt') await env.recordReceipt({ claim, result: { resultId: 'direct' } })
+          return { status: 'matched', resultId: race }
+        },
+      })
+      let workers = 1
+      if (race === 'workers') workers = 2
+      await env.reconcile({ workers, accountId: env.getAccountId() })
+      expect(env.getRecovery()).toHaveLength(advances)
+      expect(await env.getActions()).toHaveLength(count)
+      expect(await env.getActions()).toMatchObject([{ result_id: receipt }, ...Array(count - 1).fill({})])
+    },
+  )
+})
+
+describe('comment → request email → send link', () => {
+  const { steps, stepNames } = emailRequest
+  test('ROB-05 a prompt expires while its history lookup is in flight', async () => {
+    const env = new TestEnv()
+    const { event } = pricingEvents()
+    await env.setupAutomation({ steps, approval: { input: event.text, replies: [random.email()] } })
+    expect(await env.getStepIndex()).toBeUndefined()
+    const run = await env.receiveComment({ comment: event })
+    expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
+    await env.claimDelivery({ run })
+    await env.ageAttempt({ step: stepNames.askForEmailDm })
+    env.setupLookup({
+      async lookupDelivery() {
+        await env.expireConversations()
+        return { status: 'matched', resultId: 'late' }
       },
-    }
-    const checks = [reconcileDeliveries(db, client)]
-    if (race === 'workers') checks.push(reconcileDeliveries(db, client))
-    const results = (await Promise.all(checks)).flat()
-    expect(results).toHaveLength(advances)
-    const records = (await actions(db, tenant_id)).filter((action) => action.execution_id === run.id)
-    expect(records).toHaveLength(count)
-    expect(records[0].result_id).toBe(receipt)
-  }
+    })
+    await env.reconcile({ accountId: env.getAccountId() })
+    expect(env.getRecovery()).toEqual([])
+    expect(await env.getConversations()).toMatchObject([{ id: run.id, status: 'expired' }])
+    expect(await env.getActions()).toMatchObject([{ status: 'unknown', attempts: 1, result_id: null }])
+  })
+})
+
+describe('comment → public reply → request email → send link', () => {
+  const { steps, stepNames } = defineSteps({
+    receiveComment: trigger,
+    replyToComment: reply,
+    askForEmailDm: dm,
+    waitForEmailDm: wait,
+    sendLinkDm: link,
+  })
+  test('recovers a comment and a lost private reply from history, then routes the next DM exactly once', async () => {
+    const env = new TestEnv()
+    const { event, message } = pricingEvents()
+    await env.setupAutomation({ steps, approval: { input: legacy.keyword, replies: [random.email()] } })
+    const accountId = env.getAccountId()
+    env.setupGraph({
+      async request(input) {
+        const path = new URL(String(input)).pathname
+        const from = { id: accountId }
+        const created_time = stale.toISOString()
+        if (path.endsWith('/replies'))
+          return Response.json({ data: [{ id: 'public', from, text: reply.text, timestamp: created_time }] })
+        if (path.endsWith('/conversations')) return Response.json({ data: [{ id: 'thread' }] })
+        if (path.endsWith('/thread'))
+          return Response.json({ id: 'thread', messages: { data: [{ id: 'prompt', created_time }] } })
+        return Response.json({
+          id: 'prompt',
+          created_time,
+          from,
+          to: { data: [{ id: event.contactId }] },
+          message: dm.text,
+        })
+      },
+    })
+    expect(await env.getStepIndex()).toBeUndefined()
+    const run = await env.receiveComment({ comment: event })
+    expect(await env.getStepIndex()).toBe(stepNames.replyToComment)
+    const first = (await env.claimDelivery({ run }))!
+    await env.ageAttempt({ step: stepNames.replyToComment })
+    await env.reconcile({ accountId: env.getAccountId() })
+    expect(env.getRecovery()).toMatchObject([{ status: 'matched', step_index: stepNames.replyToComment }])
+    await env.recordReceipt({ claim: first, result: { resultId: 'late' } })
+    expect(env.getReceipt()).toBeUndefined()
+    expect(await env.getStepIndex()).toBe(stepNames.askForEmailDm)
+    const prompt = (await env.claimDelivery({ run: { ...run, step_index: stepNames.askForEmailDm } }))!
+    await env.ageAttempt({ step: stepNames.askForEmailDm })
+    const pending = await env.recordReceipt({ claim: prompt, result: { error: 'unknown' } })
+    await env.reconcile({ accountId: env.getAccountId() })
+    expect(env.getRecovery()).toMatchObject([{ status: 'matched', step_index: stepNames.askForEmailDm }])
+    await env.reconcile({ accountId: env.getAccountId() })
+    expect(env.getRecovery()).toEqual([])
+    expect(env.getRequests()).toEqual([
+      `GET /v27.0/${event.eventId}/replies`,
+      'GET /v27.0/me/conversations',
+      'GET /v27.0/thread',
+      'GET /v27.0/prompt',
+    ])
+    expect(await env.getConversations()).toMatchObject([
+      { status: 'waiting', step_index: stepNames.waitForEmailDm, expires_at: pending?.expires_at },
+    ])
+    const answer = { ...message, replyTo: 'prompt' }
+    await env.receiveDm({ dm: answer })
+    expect(env.getReceived()).toMatchObject([{ step_index: stepNames.sendLinkDm, id: run.id }])
+    await env.receiveDm({ dm: answer })
+    expect(env.getReceived()).toEqual([])
+    expect(await env.getStepIndex()).toBe(stepNames.sendLinkDm)
+    expect(await env.getActions()).toMatchObject([
+      { status: 'accepted', result_id: 'public', attempts: 1, history_status: 'matched' },
+      { status: 'accepted', result_id: 'prompt', attempts: 1, history_status: 'matched' },
+      { status: 'pending', attempts: 0 },
+    ])
+  })
 })

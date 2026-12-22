@@ -1,0 +1,9 @@
+language js
+
+or {
+  JsCallExpression(callee=$name),
+  JsNamedImportSpecifier() as $name
+} where {
+  $name <: r"^(?:(?:globalThis\.)?(?:Math\.random|(?:crypto\.)?(?:randomUUID|randomBytes|getRandomValues|randomInt)))(?: as .*)?$",
+  register_diagnostic(span=$name, message="Generate fresh inputs with @bloatato/testing/random.", severity="error")
+}
