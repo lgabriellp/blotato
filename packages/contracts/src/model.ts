@@ -48,7 +48,7 @@ export type Change = z.infer<typeof changeSchema>
 
 export class InputError extends Error {}
 
-export const missingAction = 'Each trigger requires at least one action.'
+export const missingAction = 'Each interaction requires at least one action.'
 
 export const handlePattern = '[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*'
 
@@ -76,7 +76,7 @@ const handle = text('Instagram handle', 31)
 const triggerSchema = z
   .strictObject({
     kind: z.literal('trigger'),
-    type: z.enum(triggerEvents, 'Choose a trigger.'),
+    type: z.enum(triggerEvents, 'Choose an interaction.'),
     keyword: z
       .string()
       .trim()
@@ -89,7 +89,7 @@ const triggerSchema = z
     if (trigger.type === 'comment.received') {
       if (!trigger.keyword) ctx.addIssue({ code: 'custom', message: 'Enter a comment keyword.', path: ['keyword'] })
       if (trigger.containsEmail !== undefined)
-        ctx.addIssue({ code: 'custom', message: 'Contains email requires a DM trigger.', path: ['containsEmail'] })
+        ctx.addIssue({ code: 'custom', message: 'Contains email requires a DM interaction.', path: ['containsEmail'] })
     }
   })
 
@@ -115,7 +115,7 @@ const actionSchema = z
   })
 
 export function sequenceIssue(steps: Step[]) {
-  if (steps[0]?.kind !== 'trigger') return 'Start the automation with a When trigger.'
+  if (steps[0]?.kind !== 'trigger') return 'Choose an interaction in the When card to start the automation.'
   let hasComment = false
   let privateReplySent = false
   let replyingToComment = false
@@ -128,7 +128,7 @@ export function sequenceIssue(steps: Step[]) {
       continue
     }
     if (step.type === 'comment.send') {
-      if (!hasComment) return 'Requires a comment trigger.'
+      if (!hasComment) return 'Requires a comment interaction.'
       continue
     }
     if (replyingToComment) {

@@ -101,6 +101,8 @@ code { font-size: .92em }
 .cover { flex-direction: row; align-items: center; justify-content: space-between }
 .cover svg { width: 27cqw; height: auto }
 .cover p { margin-top: 2.5cqw; font-size: 2.18cqw; max-width: 46cqw }
+.cover-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 1cqw; margin-top: 2cqw; font-size: 1.65cqw }
+.cover-choice .console-return { font-size: 1em }
 .cover header { color: inherit }
 .overview { gap: 1.2cqw }
 .overview-heading { display: flex; align-items: center; justify-content: space-between }
@@ -241,6 +243,7 @@ pre i { font-style: normal; color: var(--honey) }
   .cover { flex-direction: column-reverse; align-items: start; justify-content: center }
   .cover svg { width: 35cqw }
   .cover p,.lead,.story,.story + p { max-width: none; font-size: 5cqw }
+  .cover-choice { font-size: 4.2cqw; gap: 2.5cqw; margin-top: 5cqw }
   .brand { font-size: 6cqw }
   dl,.split { grid-template-columns: 1fr }
   dt { padding-top: 2.3cqw }
@@ -262,7 +265,7 @@ pre i { font-style: normal; color: var(--honey) }
   main { width: 100% }
   section,section[hidden] { display: flex; break-after: page; print-color-adjust: exact; -webkit-print-color-adjust: exact }
   section:last-child { break-after: auto }
-  nav, .console-return { display: none }
+  nav, .console-return, .cover-choice { display: none }
 }
 </style>
 </head>
@@ -273,6 +276,7 @@ pre i { font-style: normal; color: var(--honey) }
   <div>
     <h1>Instagram<br>automation<br>Builder</h1>
     <p><strong>@mia</strong> manages automations in Blotato. <strong>@leo</strong> asks for pricing on her Instagram post.</p>
+    <div class="cover-choice">Prefer to try it yourself?</div>
   </div>
   <!-- Blotato logo from apps/console/ui/art.tsx -->
   <svg aria-hidden="true" viewBox="0 0 46 46">
@@ -400,15 +404,15 @@ pre i { font-style: normal; color: var(--honey) }
 <section>
   <header>03 / Execution model</header>
   <h2>One ordered workflow, one pending step</h2>
-  <p class="pattern"><em>Trigger</em> → Actions → <em>Trigger</em> → Actions</p>
+  <p class="pattern"><em>Interaction</em> → Actions → <em>Interaction</em> → Actions</p>
   <div class="split">
     <div>
-      <h3>Trigger</h3>
-      <p>A matching comment or DM starts the conversation. At a later trigger, it enters <code>waiting</code> until a reply matches or the deadline passes.</p>
+      <h3>Interaction</h3>
+      <p>A matching comment or DM starts the conversation. For each later interaction, the conversation stays in <code>waiting</code> until a reply matches or the deadline passes.</p>
     </div>
     <div>
       <h3>Action</h3>
-      <p>Each trigger needs at least one action. In the <code>running</code> state, the worker queues one send at a time and advances on a valid receipt.</p>
+      <p>Each interaction needs at least one action. In the <code>running</code> state, the worker queues one send at a time and advances on a valid receipt.</p>
     </div>
   </div>
   <p class="note">The worker saves <code>step_index</code> in PostgreSQL. It can exit during a wait. When the index reaches the length of the sequence, the conversation is complete.</p>
@@ -416,7 +420,7 @@ pre i { font-style: normal; color: var(--honey) }
 <section class="dark">
   <header>03 / Execution model <span>Assignment example</span></header>
   <h2>The pricing automation in five steps</h2>
-  <p class="lead">Mia sets two triggers in Blotato. Leo starts the workflow by commenting “pricing” and resumes it by sending his email in a DM.</p>
+  <p class="lead">Mia sets up two interactions, each stored as a <code>trigger</code>. Leo comments “pricing” to start and sends his email by DM to continue.</p>
   <pre><code id="steps">[
   { "kind": <b>"trigger"</b>, "type": "comment.received", "keyword": "pricing" },
   { "kind": <i>"action"</i>,  "type": "comment.send",     "text": "Sent you a DM!" },
@@ -560,7 +564,7 @@ pre i { font-style: normal; color: var(--honey) }
   <div class="split">
     <div>
       <h3><a href="design-system.html#workflow-editor">Workflow editor</a></h3>
-      <p>As @mia, change “pricing” to “guide”. Watch the trigger update, then select <strong>Reset</strong>.</p>
+      <p>As @mia, change “pricing” to “guide”. Watch the interaction update, then select <strong>Reset</strong>.</p>
     </div>
     <div>
       <h3><a href="design-system.html#conversation-simulator">Conversation simulator</a></h3>
@@ -577,9 +581,9 @@ pre i { font-style: normal; color: var(--honey) }
   <p class="lead">Each Vitest scenario starts with a fresh <code>TestEnv</code>.</p>
   <dl>
     <dt>Console</dt>
-    <dd>The simulator shows “@leo” in the chat but excludes it from approval. Only the email address satisfies the trigger.</dd>
+    <dd>The chat shows “@leo”. Only Leo’s email counts toward approval.</dd>
     <dt>Jobs Worker</dt>
-    <dd>The test checks the saved step after each DM. Leo’s handle leaves the workflow waiting. His email triggers the link.</dd>
+    <dd>The test checks the saved step after each DM. The workflow waits after “@leo” and sends the link after Leo’s email.</dd>
     <dt>API and queues</dt>
     <dd>PGlite runs the real migrations and PGMQ functions. A fake Instagram adapter records sends and simulates lost receipts.</dd>
     <dt>System design</dt>
@@ -606,14 +610,14 @@ pre i { font-style: normal; color: var(--honey) }
 <section>
   <header>07 / Decisions I made <span>Data model</span></header>
   <h2>What each conversation remembers</h2>
-  <p class="lead">I modeled the pricing journey as an ordered list of triggers and actions. That lets the same engine run other workflows.</p>
+  <p class="lead">I modeled the pricing journey as an ordered list of interactions and actions. That lets the same engine run other workflows.</p>
   <dl>
     <dt>Automation</dt>
     <dd>I kept drafts separate from the active revision. Mia must test and approve each revision before she can enable it.</dd>
     <dt>Conversation</dt>
     <dd>I store a copy of the steps, revision and reply window. Mia’s edits preserve Leo’s conversation. Disabling or archiving cancels it.</dd>
     <dt>History</dt>
-    <dd>I separate incoming events from outgoing actions so I can trace each reply to a trigger and see how many attempts it took.</dd>
+    <dd>I separate incoming events from outgoing actions so I can trace each reply to an interaction and see how many attempts it took.</dd>
   </dl>
 </section>
 
@@ -686,7 +690,7 @@ pre i { font-style: normal; color: var(--honey) }
   </div>
 </section>
 </main>
-<a class="console-return" href="/#console" aria-label="Back to console">Console</a>
+<a class="console-return" href="/#console">Console</a>
 <script>
 const consoleLink = document.querySelector('.console-return')
 if (location.protocol === 'file:') {
@@ -718,12 +722,23 @@ function go(index) {
   if (slides[index]) location.hash = String(index + 1)
 }
 
+function placeConsoleLink(slide) {
+  const choice = slide.querySelector('.cover-choice')
+  if (choice) {
+    consoleLink.textContent = 'Skip to console'
+    choice.append(consoleLink)
+    return
+  }
+  consoleLink.textContent = 'Console'
+  slide.querySelector('nav button:last-child').before(consoleLink)
+}
+
 function show() {
   const index = Number(location.hash.slice(1)) - 1
   current = 0
   if (slides[index]) current = index
   slides.forEach((slide, i) => { slide.hidden = i !== current })
-  slides[current].querySelector('nav button:last-child').before(consoleLink)
+  placeConsoleLink(slides[current])
   const heading = slides[current].querySelector('h1,h2')
   document.title = `${current + 1} / ${slides.length} · ${heading.innerText.replaceAll('\n', ' ')}`
   heading.tabIndex = -1

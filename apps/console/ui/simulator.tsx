@@ -193,7 +193,7 @@ export function Conversation({
 }) {
   const { steps, cover } = item.draft_config
   const [trigger] = steps
-  if (trigger.kind !== 'trigger') throw new Error('Missing entry trigger.')
+  if (trigger.kind !== 'trigger') throw new Error('Missing starting interaction.')
   const startsOnPost = onPost(trigger)
   const [post, setPost] = useState(startsOnPost)
   const [user, setUser] = useState<string>(() => {

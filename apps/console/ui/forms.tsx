@@ -146,7 +146,7 @@ export function ConflictNotice({
   if (!matches.length) return null
   return (
     <div className="warning" role="status">
-      <strong>Possible trigger conflict</strong>
+      <strong>Possible interaction conflict</strong>
       <ul>
         {matches.map(({ name, keyword, enabled }, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: These read-only warnings can have identical names and keywords.

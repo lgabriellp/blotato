@@ -208,7 +208,7 @@ function InteractionTools({
     <div className="interaction-tools">
       <button type="button" className="add-trigger" disabled={!ready} title={triggerTitle(ready)} onClick={addTrigger}>
         <Icon name="plus" size={16} />
-        Add trigger
+        Add interaction
       </button>
       <div className="action-slot">{children}</div>
     </div>
@@ -288,7 +288,7 @@ function WorkflowNode({
       <span>
         <strong>
           {step && stepName(sequence, index)}
-          {!step && 'Select a trigger'}
+          {!step && 'Select an interaction'}
         </strong>
         <NodeSummary step={step} />
       </span>
@@ -344,7 +344,7 @@ function RemovalHint({
   singleAction: boolean
 }) {
   if (card && source > 0) return <p>{stepName(sequence, source - 1)} will stay in the workflow.</p>
-  if (!card && singleAction) return <p>This trigger will need another action before you can save.</p>
+  if (!card && singleAction) return <p>Add another action to this interaction before saving.</p>
   return null
 }
 
