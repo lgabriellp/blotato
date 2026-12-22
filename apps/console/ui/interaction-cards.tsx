@@ -1,5 +1,5 @@
-import { type Automation, missingAction, type Step, type Tenant } from '@bloatato/contracts'
-import { removeStep } from '@bloatato/domain/interactions'
+import { type Automation, missingAction, type Step, type Tenant } from '@blotato/contracts'
+import { removeStep } from '@blotato/domain/interactions'
 import { useRef, useState } from 'react'
 import { ConflictNotice } from './forms'
 import { StepInspector } from './step-inspector'

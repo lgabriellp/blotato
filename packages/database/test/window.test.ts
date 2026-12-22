@@ -1,6 +1,6 @@
-import { InputError } from '@bloatato/contracts'
-import { emailRequest, legacy, link } from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+import { InputError } from '@blotato/contracts'
+import { emailRequest, legacy, link } from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { TestEnv } from './window.test-env.ts'
 

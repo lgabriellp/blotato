@@ -3,12 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { defaults, type Sample, type Step } from '@bloatato/contracts'
-import { commit } from '@bloatato/database'
-import { actions, conversations } from '@bloatato/database/fixtures'
-import { openConsole } from '@bloatato/database/local'
-import { claimAction, finishAction, receiveEvent } from '@bloatato/database/runtime'
-import { random } from '@bloatato/testing/random'
+import { defaults, type Sample, type Step } from '@blotato/contracts'
+import { commit } from '@blotato/database'
+import { actions, conversations } from '@blotato/database/fixtures'
+import { openConsole } from '@blotato/database/local'
+import { claimAction, finishAction, receiveEvent } from '@blotato/database/runtime'
+import { random } from '@blotato/testing/random'
 import { onTestFinished } from 'vitest'
 
 export class TestEnv {
@@ -17,7 +17,7 @@ export class TestEnv {
   private output: unknown
   private error: unknown
   async setupDatabase() {
-    this.dir = await mkdtemp(join(tmpdir(), 'bloatato-admin-'))
+    this.dir = await mkdtemp(join(tmpdir(), 'blotato-admin-'))
     onTestFinished(async () => {
       await this.db?.destroy()
       await rm(this.dir, { recursive: true, force: true })

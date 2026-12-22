@@ -7,11 +7,16 @@
 | `apps/worker` | `bloatato-jobs` | Drain PGMQ on demand and run recovery every 15 minutes. |
 
 Only the console has a public route. Its proxy preserves the original hostname,
-query and request body. The private API checks `CONSOLE_HOST` for `/api/console`
+query and request body. The private API checks the configured hostnames for `/api/console`
 and verifies Meta requests on `/api/instagram`. The console holds no database
 credentials or Instagram secrets. **The console is public.** Anyone who visits
-`bloatato.lgabriellp.com` can manage profiles and automations. The smoke drain
+`blotato.lgabriellp.com` can manage profiles and automations. The smoke drain
 requires a deployment token even on that hostname.
+
+The default deployment keeps `bloatato.lgabriellp.com` as an alias for
+existing links and Instagram callbacks. Other custom domains have no alias.
+The Worker IDs above retain their original spelling to preserve their secrets
+and service bindings.
 
 The jobs schedule processes overdue work, reconciles interrupted sends and
 expires waits. A failed wake-up or delayed retry can wait until the next sweep.
@@ -32,7 +37,7 @@ for all three. Builds replace these directories. Keep secrets outside them.
 | `API_HYPERDRIVE_ID` | Binds `DB` for webhooks and health checks as `api`. |
 | `CONSOLE_HYPERDRIVE_ID` | Binds `CONSOLE_DB` for console requests handled by the API as `console`. |
 | `WORKER_HYPERDRIVE_ID` | Binds `DB` on the jobs Worker as `worker`. |
-| `CONSOLE_HOST` | Public custom domain. GitHub Actions defaults to `bloatato.lgabriellp.com`. |
+| `CONSOLE_HOST` | Public custom domain. GitHub Actions defaults to `blotato.lgabriellp.com`. |
 | `SMOKE_TOKEN_HASH` | Generated per public deployment. Only the API receives the SHA-256 digest. |
 
 Preview URLs and `workers.dev` are disabled for all three Workers.
@@ -110,7 +115,7 @@ runs smoke checks on every production deployment.
 5. Run `gh workflow run deploy.yml --ref main` to publish the console and verify
    the deployment. Use this workflow for subsequent releases.
 6. For live delivery, link a separate, verified profile. Register
-   `https://bloatato.lgabriellp.com/api/instagram` with Meta and subscribe to
+   `https://blotato.lgabriellp.com/api/instagram` with Meta and subscribe to
    comments and messages. Never link the smoke profile to a real account.
 
 ## Post-deployment checks

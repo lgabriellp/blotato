@@ -1,13 +1,13 @@
-import { type Action, defaults, type Step, workflowIssue } from '@bloatato/contracts'
-import { commit } from '@bloatato/database'
-import { readConfig } from '@bloatato/database/legacy'
-import { openConsole } from '@bloatato/database/local'
-import { linkInstagramAccount } from '@bloatato/database/runtime'
-import { actionPosition, interactionGroups, removeStep } from '@bloatato/domain/interactions'
-import { newAutomation } from '@bloatato/domain/review'
-import { simulate } from '@bloatato/domain/simulation'
-import { legacy } from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+import { type Action, defaults, type Step, workflowIssue } from '@blotato/contracts'
+import { commit } from '@blotato/database'
+import { readConfig } from '@blotato/database/legacy'
+import { openConsole } from '@blotato/database/local'
+import { linkInstagramAccount } from '@blotato/database/runtime'
+import { actionPosition, interactionGroups, removeStep } from '@blotato/domain/interactions'
+import { newAutomation } from '@blotato/domain/review'
+import { simulate } from '@blotato/domain/simulation'
+import { legacy } from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll } from 'vitest'
@@ -46,7 +46,7 @@ export class TestEnv {
     repair?: Step[][]
     existing?: boolean
   } = {}) {
-    let automation: import('@bloatato/contracts').Automation | undefined
+    let automation: import('@blotato/contracts').Automation | undefined
     if (existing)
       automation = { ...newAutomation(this.tenant.tenant_id, draft_config), draft_config: { ...draft_config, repair } }
     const items = []

@@ -11,8 +11,8 @@ import {
   publicReply,
   question,
   publicText as reply,
-} from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+} from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { openingComment, throughEmailDm, throughPrompt } from './guide-interactions.ts'
 import { delivery, post, secrets, TestEnv, url } from './queues.test-env.ts'

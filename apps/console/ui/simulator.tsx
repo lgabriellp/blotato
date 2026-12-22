@@ -9,8 +9,8 @@ import {
   type TestConversation,
   type Trigger,
   workflowColors,
-} from '@bloatato/contracts'
-import { simulate } from '@bloatato/domain/simulation'
+} from '@blotato/contracts'
+import { simulate } from '@blotato/domain/simulation'
 import { type Ref, useEffect, useId, useRef, useState } from 'react'
 import { Icon, WorkflowPreview } from './art'
 import { Avatar, ConflictNotice, FieldError } from './forms'

@@ -9,8 +9,8 @@ import {
   reply,
   trigger,
   wait,
-} from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+} from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { stale, TestEnv } from './history.test-env.ts'
 

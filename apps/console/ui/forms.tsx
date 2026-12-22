@@ -1,5 +1,5 @@
-import type { Automation, Step, Tenant } from '@bloatato/contracts'
-import { conflicts } from '@bloatato/domain/review'
+import type { Automation, Step, Tenant } from '@blotato/contracts'
+import { conflicts } from '@blotato/domain/review'
 import { type ReactNode, useEffect, useId, useRef } from 'react'
 import { Icon } from './art'
 

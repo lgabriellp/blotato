@@ -68,7 +68,7 @@ export async function runSmoke() {
     'Console page',
     '/',
     (html, status) =>
-      status === 200 && typeof html === 'string' && html.includes('<title>Bloatato') && html.includes('/_next/static/'),
+      status === 200 && typeof html === 'string' && html.includes('<title>Blotato') && html.includes('/_next/static/'),
   )
   await check(
     'API health',

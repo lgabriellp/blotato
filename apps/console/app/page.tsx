@@ -1,6 +1,6 @@
 'use client'
 
-import type { ConsoleData } from '@bloatato/contracts'
+import type { ConsoleData } from '@blotato/contracts'
 import { useEffect, useState } from 'react'
 import { Console } from '../ui/console'
 

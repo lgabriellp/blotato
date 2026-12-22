@@ -1,11 +1,11 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Sample, Step, Trigger } from '@bloatato/contracts'
-import { conflicts, newAutomation } from '@bloatato/domain/review'
-import { simulate } from '@bloatato/domain/simulation'
-import { dm, incoming, legacy, type pricingEvents } from '@bloatato/testing/pricing'
-import { type ContactId, type EventId, random } from '@bloatato/testing/random'
+import type { Sample, Step, Trigger } from '@blotato/contracts'
+import { conflicts, newAutomation } from '@blotato/domain/review'
+import { simulate } from '@blotato/domain/simulation'
+import { dm, incoming, legacy, type pricingEvents } from '@blotato/testing/pricing'
+import { type ContactId, type EventId, random } from '@blotato/testing/random'
 import { PGlite } from '@electric-sql/pglite'
 import { sql } from 'kysely'
 import { afterAll } from 'vitest'
@@ -417,7 +417,7 @@ async function rejection(operation: Promise<unknown>) {
 }
 
 async function upgradeEventIds(tenant: TestTenant, { event, message }: Events) {
-  const directory = await mkdtemp(join(tmpdir(), 'bloatato-test-'))
+  const directory = await mkdtemp(join(tmpdir(), 'blotato-test-'))
   let disk = await openConsole(directory)
   try {
     const { tenant_id } = await commit(disk, { type: 'tenant', name: tenant.name, handle: tenant.handle })
@@ -613,7 +613,7 @@ async function violateConstraints(
 
 async function upgradeLegacyWaits({ event, message, prompt }: Events & { prompt: number }) {
   const previousContact = random.contactId()
-  const directory = await mkdtemp(join(tmpdir(), 'bloatato-upgrade-'))
+  const directory = await mkdtemp(join(tmpdir(), 'blotato-upgrade-'))
   const tenant_id = random.id(),
     id = random.id()
   const old = new PGlite(directory)
@@ -702,7 +702,7 @@ async function upgradeLegacyWaits({ event, message, prompt }: Events & { prompt:
 }
 
 async function repairAccount({ message }: Events) {
-  const directory = await mkdtemp(join(tmpdir(), 'bloatato-accounts-'))
+  const directory = await mkdtemp(join(tmpdir(), 'blotato-accounts-'))
   const tenant_id = random.id(),
     id = random.id()
   const old = new PGlite(directory)

@@ -44,8 +44,8 @@ test('only direct Moon dependencies are allowed, with development dependencies l
 
   expect(env.getImportErrors()).toHaveLength(2)
   expect(env.getProductionError()).toContain('imports.ts:1:')
-  expect(env.getProductionError()).toContain('@bloatato/database/queue')
-  expect(env.getTestError()).toContain('@bloatato/instagram')
+  expect(env.getProductionError()).toContain('@blotato/database/queue')
+  expect(env.getTestError()).toContain('@blotato/instagram')
 })
 
 test('relative module paths cannot cross workspace boundaries', () => {

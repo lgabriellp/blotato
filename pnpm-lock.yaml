@@ -118,16 +118,16 @@ importers:
 
   apps/api:
     dependencies:
-      '@bloatato/contracts':
+      '@blotato/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@bloatato/database':
+      '@blotato/database':
         specifier: workspace:*
         version: link:../../packages/database
-      '@bloatato/instagram':
+      '@blotato/instagram':
         specifier: workspace:*
         version: link:../../packages/instagram
-      '@bloatato/worker':
+      '@blotato/worker':
         specifier: workspace:*
         version: link:../worker
       '@hono/node-server':
@@ -137,7 +137,7 @@ importers:
         specifier: 5.0.3
         version: 5.0.3
     devDependencies:
-      '@bloatato/testing':
+      '@blotato/testing':
         specifier: workspace:*
         version: link:../../packages/testing
       '@types/node':
@@ -152,10 +152,10 @@ importers:
 
   apps/console:
     dependencies:
-      '@bloatato/contracts':
+      '@blotato/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@bloatato/domain':
+      '@blotato/domain':
         specifier: workspace:*
         version: link:../../packages/domain
       next:
@@ -168,19 +168,19 @@ importers:
         specifier: 19.2.7
         version: 19.2.7(react@19.2.7)
     devDependencies:
-      '@bloatato/api':
+      '@blotato/api':
         specifier: workspace:*
         version: link:../api
-      '@bloatato/database':
+      '@blotato/database':
         specifier: workspace:*
         version: link:../../packages/database
-      '@bloatato/qa':
+      '@blotato/qa':
         specifier: workspace:*
         version: link:../../packages/qa
-      '@bloatato/testing':
+      '@blotato/testing':
         specifier: workspace:*
         version: link:../../packages/testing
-      '@bloatato/worker':
+      '@blotato/worker':
         specifier: workspace:*
         version: link:../worker
       '@types/node':
@@ -207,17 +207,17 @@ importers:
 
   apps/worker:
     dependencies:
-      '@bloatato/contracts':
+      '@blotato/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@bloatato/database':
+      '@blotato/database':
         specifier: workspace:*
         version: link:../../packages/database
-      '@bloatato/instagram':
+      '@blotato/instagram':
         specifier: workspace:*
         version: link:../../packages/instagram
     devDependencies:
-      '@bloatato/testing':
+      '@blotato/testing':
         specifier: workspace:*
         version: link:../../packages/testing
       '@types/node':
@@ -232,17 +232,17 @@ importers:
 
   packages/admin:
     dependencies:
-      '@bloatato/contracts':
+      '@blotato/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@bloatato/database':
+      '@blotato/database':
         specifier: workspace:*
         version: link:../database
       zod:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@bloatato/testing':
+      '@blotato/testing':
         specifier: workspace:*
         version: link:../testing
       '@types/node':
@@ -270,13 +270,13 @@ importers:
 
   packages/database:
     dependencies:
-      '@bloatato/contracts':
+      '@blotato/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@bloatato/domain':
+      '@blotato/domain':
         specifier: workspace:*
         version: link:../domain
-      '@bloatato/instagram':
+      '@blotato/instagram':
         specifier: workspace:*
         version: link:../instagram
       '@electric-sql/pglite':
@@ -292,7 +292,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@bloatato/testing':
+      '@blotato/testing':
         specifier: workspace:*
         version: link:../testing
       '@types/node':
@@ -310,10 +310,10 @@ importers:
 
   packages/domain:
     dependencies:
-      '@bloatato/contracts':
+      '@blotato/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@bloatato/instagram':
+      '@blotato/instagram':
         specifier: workspace:*
         version: link:../instagram
       zod:
@@ -348,7 +348,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@bloatato/testing':
+      '@blotato/testing':
         specifier: workspace:*
         version: link:../testing
       '@types/node':
@@ -363,7 +363,7 @@ importers:
 
   packages/qa:
     devDependencies:
-      '@bloatato/testing':
+      '@blotato/testing':
         specifier: workspace:*
         version: link:../testing
       '@types/node':
@@ -378,7 +378,7 @@ importers:
 
   packages/testing:
     dependencies:
-      '@bloatato/contracts':
+      '@blotato/contracts':
         specifier: workspace:*
         version: link:../contracts
     devDependencies:

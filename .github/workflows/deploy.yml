@@ -38,7 +38,7 @@ jobs:
       group: production
       cancel-in-progress: false
     env:
-      CONSOLE_HOST: ${{ vars.CONSOLE_HOST || 'bloatato.lgabriellp.com' }}
+      CONSOLE_HOST: ${{ vars.CONSOLE_HOST || 'blotato.lgabriellp.com' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -75,4 +75,4 @@ jobs:
         timeout-minutes: 2
         env:
           SMOKE_TOKEN: ${{ steps.smoke.outputs.token }}
-        run: pnpm --filter @bloatato/qa smoke
+        run: pnpm --filter @blotato/qa smoke

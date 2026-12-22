@@ -1,5 +1,5 @@
-import { missingAction, type Step, workflowColors } from '@bloatato/contracts'
-import { interactionGroups, removeStep } from '@bloatato/domain/interactions'
+import { missingAction, type Step, workflowColors } from '@blotato/contracts'
+import { interactionGroups, removeStep } from '@blotato/domain/interactions'
 import { type ReactNode, useState } from 'react'
 import { Icon, stepName, steps, triggerSummary } from './art'
 

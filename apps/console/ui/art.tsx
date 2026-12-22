@@ -1,5 +1,5 @@
-import { type Step, type Trigger, workflowColors } from '@bloatato/contracts'
-import { interactionGroups } from '@bloatato/domain/interactions'
+import { type Step, type Trigger, workflowColors } from '@blotato/contracts'
+import { interactionGroups } from '@blotato/domain/interactions'
 
 export const paths = {
   plus: 'M12 5v14M5 12h14',
@@ -72,7 +72,7 @@ export function Logo() {
         </g>
         <path d="M10 31h3m17-1h3" stroke="#ec8348" strokeWidth="3" strokeLinecap="round" />
       </svg>
-      bloatato
+      Blotato
     </span>
   )
 }

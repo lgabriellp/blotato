@@ -1,5 +1,5 @@
 {
-  "name": "@bloatato/testing",
+  "name": "@blotato/testing",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@bloatato/contracts": "workspace:*"
+    "@blotato/contracts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.10.1",

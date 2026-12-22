@@ -13,7 +13,7 @@ or {
   $access <: within JsModule(items=$statements) ,
   $statements <: some JsImport() as $imp where {
     $imp <: contains JsModuleSource() as $source,
-    $source <: r"^['\x22]@bloatato/contracts(?:/settings)?['\x22]$",
+    $source <: r"^['\x22]@blotato/contracts(?:/settings)?['\x22]$",
     $imp <: contains JsIdentifierBinding() as $name
   },
   register_diagnostic(span=$access, message="Derive request schemas in packages/contracts before using them in handlers.", severity="error")

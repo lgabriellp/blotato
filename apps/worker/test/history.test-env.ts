@@ -1,5 +1,5 @@
-import type { Sample, Step } from '@bloatato/contracts'
-import { commit } from '@bloatato/database'
+import type { Sample, Step } from '@blotato/contracts'
+import { commit } from '@blotato/database'
 import {
   actions,
   ageHistoryCheck,
@@ -7,11 +7,11 @@ import {
   expireConversations,
   seedProfile,
   setAttempt,
-} from '@bloatato/database/fixtures'
-import { openConsole } from '@bloatato/database/local'
-import { claimAction, finishAction, receiveEvent } from '@bloatato/database/runtime'
-import { type InstagramEvent, instagramGraph } from '@bloatato/instagram'
-import { random } from '@bloatato/testing/random'
+} from '@blotato/database/fixtures'
+import { openConsole } from '@blotato/database/local'
+import { claimAction, finishAction, receiveEvent } from '@blotato/database/runtime'
+import { type InstagramEvent, instagramGraph } from '@blotato/instagram'
+import { random } from '@blotato/testing/random'
 import { afterAll } from 'vitest'
 import { reconcileDeliveries } from '../src/jobs.ts'
 

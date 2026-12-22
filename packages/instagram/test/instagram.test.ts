@@ -1,4 +1,4 @@
-import { random } from '@bloatato/testing/random'
+import { random } from '@blotato/testing/random'
 import { expect, test } from 'vitest'
 import { TestEnv } from './instagram.test-env.ts'
 

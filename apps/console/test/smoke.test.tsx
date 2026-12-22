@@ -1,5 +1,5 @@
-import { dm, incoming } from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+import { dm, incoming } from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { expect, test } from 'vitest'
 import { TestEnv } from './smoke.test-env.tsx'
 

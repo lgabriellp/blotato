@@ -1,4 +1,4 @@
-# bloatato
+# Blotato
 
 See the [backend engineering assignment](docs/assignment.md).
 Start with the [end-to-end pricing story](docs/pricing_guide.md) or browse [all user stories](docs/console.md).
@@ -26,7 +26,7 @@ being rejected, and keep the scenario ID in the test name.
 
 ### Workspace boundaries
 
-Each workspace lists its allowed direct `@bloatato/*` dependencies in
+Each workspace lists its allowed direct `@blotato/*` dependencies in
 `moon.yml` under `dependsOn`. An omitted list allows none. Use
 `scope: development` for dependencies used only by tests, as in
 [the console](apps/console/moon.yml). Vitest checks imports and
@@ -38,7 +38,7 @@ Biome and the [GritQL rules](packages/qa/rules) enforce additional boundaries.
   handlers use `schema.parse(...)` or `schema.safeParse(...)`. Keep Zod imports
   and schema composition such as `.pick()` and `.extend()` out of both apps.
 - Keep SQL and query builders in `packages/database`. Use its public functions and
-  `@bloatato/database/fixtures` for integration test setup and assertions.
+  `@blotato/database/fixtures` for integration test setup and assertions.
 - Register one HTTP method per Hono route. Split GET and POST implementations
   even when they share a path. Keep shared checks in `.use()` middleware.
   Biome rejects `.all()`, method arrays and dynamic methods in `.on()`, and
@@ -55,20 +55,20 @@ Biome and the [GritQL rules](packages/qa/rules) enforce additional boundaries.
 - Keep recurring timers in `apps/worker/src/recovery.ts`. Use
   `AbortSignal.timeout` for request deadlines.
 - Keep Instagram API endpoints and SDKs in `packages/instagram`. Workers use
-  `instagramGraph` from `@bloatato/instagram` for delivery and history lookups.
+  `instagramGraph` from `@blotato/instagram` for delivery and history lookups.
 - Keep outbound HTTP in integration packages. The console can call `/api/` routes.
   App tests can call a loopback server, and the smoke script can contact the deployment.
 - Keep Cloudflare service bindings, scheduled handlers and `waitUntil` in app edge entry points.
   Use [the infrastructure package](packages/infra/src/edge.ts) and CI for deployment tooling.
-- Pass Hyperdrive bindings from edge entry points to `@bloatato/database/connection`.
+- Pass Hyperdrive bindings from edge entry points to `@blotato/database/connection`.
   Keep Neon clients, PostgreSQL connections and PGMQ operations in `packages/database`.
-  Call `@bloatato/database/queue` for queue operations.
+  Call `@blotato/database/queue` for queue operations.
 - Read environment variables at entry points and in configuration. Pass settings to application code.
   Domain code stays independent of the database and network.
 - Use public workspace exports for imports between workspaces. Packages cannot import apps.
   React belongs in `apps/console`.
 - Export original names and shared type definitions. Rename imports locally, as in
-  `import { actions as tenantActions } from '@bloatato/database/fixtures'`, and use the alias in that file.
+  `import { actions as tenantActions } from '@blotato/database/fixtures'`, and use the alias in that file.
 
 Use static ES module imports. Keep bindings `const` unless they change. When a
 value depends on a condition, use a named function with early returns. Use
@@ -587,7 +587,7 @@ requires named index assertions around actions in `conversation.test.ts`
 and `*.conversation.test.ts` files.
 
 Methods take zero arguments or one options object. Generate fresh inputs
-inside each call with `random` from `@bloatato/testing/random`. For example,
+inside each call with `random` from `@blotato/testing/random`. For example,
 `sendDm({ eventId = random.eventId() }: { eventId?: EventId } = {})`
 creates a distinct event by default. Use the exported `EventId`, `ContactId`,
 `Username`, `Keyword` and `Email` types for those inputs. Pass a named value or
@@ -611,7 +611,7 @@ later DM advances it. Each `instagramGraph(accountId, accessToken)` client handl
 one professional account. Tests can pass a third argument to replace `fetch`.
 
 The Vitest suite injects a [fake transport](packages/instagram/src/fake-instagram.ts)
-from `@bloatato/instagram/testing`. API queue tests record accepted requests in
+from `@blotato/instagram/testing`. API queue tests record accepted requests in
 [PGlite](packages/database/src/graph-fixture.ts). Instagram unit tests use an in-memory store.
 Both stores isolate deliveries and enforce one private reply per comment within each tenant.
 

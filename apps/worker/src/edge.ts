@@ -1,5 +1,5 @@
-import type { Settings } from '@bloatato/contracts/settings'
-import { type Env, withDatabase } from '@bloatato/database/connection'
+import type { Settings } from '@blotato/contracts/settings'
+import { type Env, withDatabase } from '@blotato/database/connection'
 import { drainTestTenant, runJobs } from './jobs.ts'
 
 export default {

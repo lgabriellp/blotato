@@ -1,4 +1,4 @@
-import { log } from '@bloatato/contracts/settings'
+import { log } from '@blotato/contracts/settings'
 import { Hono } from 'hono'
 import type { ApiEnv } from '../http.ts'
 import { readWrite } from '../middleware.ts'

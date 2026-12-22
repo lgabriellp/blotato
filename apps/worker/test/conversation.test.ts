@@ -11,8 +11,8 @@ import {
   reply,
   trigger,
   wait,
-} from '@bloatato/testing/pricing'
-import { type Keyword, random } from '@bloatato/testing/random'
+} from '@blotato/testing/pricing'
+import { type Keyword, random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { TestEnv } from './conversation.test-env.ts'
 

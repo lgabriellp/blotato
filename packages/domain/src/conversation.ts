@@ -1,5 +1,5 @@
-import type { Action, Step } from '@bloatato/contracts'
-import type { InstagramEvent } from '@bloatato/instagram/webhooks'
+import type { Action, Step } from '@blotato/contracts'
+import type { InstagramEvent } from '@blotato/instagram/webhooks'
 import { z } from 'zod'
 
 const email = z.email()

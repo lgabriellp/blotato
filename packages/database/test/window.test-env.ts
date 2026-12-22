@@ -1,5 +1,5 @@
-import type { ConfigInput, Sample } from '@bloatato/contracts'
-import { type ContactId, random } from '@bloatato/testing/random'
+import type { ConfigInput, Sample } from '@blotato/contracts'
+import { type ContactId, random } from '@blotato/testing/random'
 import { sql } from 'kysely'
 import { afterAll } from 'vitest'
 import { commit, readConsole } from '../src/database.ts'

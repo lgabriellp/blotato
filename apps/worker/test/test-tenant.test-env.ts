@@ -1,17 +1,17 @@
-import type { Sample, Step } from '@bloatato/contracts'
-import { commit, readConsole } from '@bloatato/database'
-import { actions, conversations, interactions, makeVisible, seedProfile, setAttempt } from '@bloatato/database/fixtures'
-import { openConsole } from '@bloatato/database/local'
-import { connect } from '@bloatato/database/postgres'
-import { pendingJobs, publish } from '@bloatato/database/queue'
-import { claimAction, linkInstagramAccount, receiveEvent } from '@bloatato/database/runtime'
-import { instagramGraph } from '@bloatato/instagram'
-import { type EventId, random } from '@bloatato/testing/random'
+import type { Sample, Step } from '@blotato/contracts'
+import { commit, readConsole } from '@blotato/database'
+import { actions, conversations, interactions, makeVisible, seedProfile, setAttempt } from '@blotato/database/fixtures'
+import { openConsole } from '@blotato/database/local'
+import { connect } from '@blotato/database/postgres'
+import { pendingJobs, publish } from '@blotato/database/queue'
+import { claimAction, linkInstagramAccount, receiveEvent } from '@blotato/database/runtime'
+import { instagramGraph } from '@blotato/instagram'
+import { type EventId, random } from '@blotato/testing/random'
 import { afterEach, onTestFinished, vi } from 'vitest'
 import worker from '../src/edge.ts'
 import { processOutbox, runJobs } from '../src/jobs.ts'
 
-vi.mock('@bloatato/database/postgres', () => ({ connect: vi.fn() }))
+vi.mock('@blotato/database/postgres', () => ({ connect: vi.fn() }))
 
 afterEach(() => vi.restoreAllMocks())
 type Profile = Awaited<ReturnType<typeof createProfile>>

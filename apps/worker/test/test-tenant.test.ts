@@ -1,5 +1,5 @@
-import { guideFlow, keywordAutomation, publicAndPrivateReply, publicReply } from '@bloatato/testing/pricing'
-import { random } from '@bloatato/testing/random'
+import { guideFlow, keywordAutomation, publicAndPrivateReply, publicReply } from '@blotato/testing/pricing'
+import { random } from '@blotato/testing/random'
 import { describe, expect, test } from 'vitest'
 import { TestEnv } from './test-tenant.test-env.ts'
 

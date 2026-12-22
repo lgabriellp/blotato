@@ -1,5 +1,5 @@
 {
-  "name": "@bloatato/admin",
+  "name": "@blotato/admin",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,12 +8,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@bloatato/contracts": "workspace:*",
-    "@bloatato/database": "workspace:*",
+    "@blotato/contracts": "workspace:*",
+    "@blotato/database": "workspace:*",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@bloatato/testing": "workspace:*",
+    "@blotato/testing": "workspace:*",
     "@types/node": "24.10.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

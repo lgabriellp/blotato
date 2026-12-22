@@ -1,4 +1,4 @@
-import { random } from '@bloatato/testing/random'
+import { random } from '@blotato/testing/random'
 import { expect, test } from 'vitest'
 import { TestEnv } from './workers.test-env.ts'
 
@@ -32,6 +32,18 @@ test('edge routes reject unsupported methods and disabled webhooks before openin
     expect(env.getStatus()).toBe(404)
   }
   expect(env.getDispatches()).toHaveLength(0)
+})
+
+test('only the configured console host and its migration alias can access console routes', async () => {
+  const env = new TestEnv()
+  env.setupHost({ host: 'blotato.lgabriellp.com', alias: 'bloatato.lgabriellp.com' })
+  for (const host of ['blotato.lgabriellp.com', 'bloatato.lgabriellp.com']) {
+    await env.request({ path: '/api/console', host, method: 'HEAD' })
+    expect(env.getStatus()).toBe(405)
+    expect(env.getAllow()).toBe('GET, POST')
+  }
+  await env.request({ path: '/api/console', host: 'other.lgabriellp.com', method: 'HEAD' })
+  expect(env.getStatus()).toBe(404)
 })
 
 test('Only the configured hostname reaches the console and the API rejects unscoped job dispatch', async () => {

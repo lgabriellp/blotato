@@ -1,4 +1,4 @@
-import type { Tenant, TestConversation, Trigger } from '@bloatato/contracts'
+import type { Tenant, TestConversation, Trigger } from '@blotato/contracts'
 import { useEffect, useState } from 'react'
 import { Icon } from './art'
 

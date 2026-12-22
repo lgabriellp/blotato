@@ -1,5 +1,5 @@
 {
-  "name": "@bloatato/instagram",
+  "name": "@blotato/instagram",
   "private": true,
   "type": "module",
   "exports": {
@@ -15,7 +15,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@bloatato/testing": "workspace:*",
+    "@blotato/testing": "workspace:*",
     "@types/node": "24.10.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

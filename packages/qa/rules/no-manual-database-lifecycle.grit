@@ -1,16 +1,16 @@
 language js
 
 or {
-  JsModuleSource() as $module where { $module <: r"^['\x22]@bloatato/database/postgres['\x22]$" },
+  JsModuleSource() as $module where { $module <: r"^['\x22]@blotato/database/postgres['\x22]$" },
   JsImport() as $imp where {
     $imp <: contains JsModuleSource() as $source,
     or {
       and {
-        $source <: r"^['\x22]@bloatato/database/local['\x22]$",
+        $source <: r"^['\x22]@blotato/database/local['\x22]$",
         $filename <: not r".*apps/api/src/server\.ts$",
         $imp <: not r"(?s)^import\s*\{\s*withLocalDatabase(?:\s+as\s+\w+)?\s*,?\s*\}\s*from\s+.*"
       },
-      and { $source <: r"^['\x22]@bloatato/database/connection['\x22]$", $imp <: r"(?s).*\busingDatabase\b.*" }
+      and { $source <: r"^['\x22]@blotato/database/connection['\x22]$", $imp <: r"(?s).*\busingDatabase\b.*" }
     }
   },
   JsIdentifierExpression() as $name where { $name <: r"^openConsole$" },

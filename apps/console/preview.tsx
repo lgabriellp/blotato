@@ -11,8 +11,8 @@ import {
   validate,
   workflowColors,
   workflowIssue,
-} from '@bloatato/contracts'
-import { newAutomation, updateAutomation } from '@bloatato/domain/review'
+} from '@blotato/contracts'
+import { newAutomation, updateAutomation } from '@blotato/domain/review'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Icon, Logo, paths, steps, WorkflowPreview } from './ui/art'

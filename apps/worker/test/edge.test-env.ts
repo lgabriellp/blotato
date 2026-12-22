@@ -1,14 +1,14 @@
-import { commit } from '@bloatato/database'
-import { interactions } from '@bloatato/database/fixtures'
-import { openConsole } from '@bloatato/database/local'
-import { connect } from '@bloatato/database/postgres'
-import { publish } from '@bloatato/database/queue'
-import { linkInstagramAccount } from '@bloatato/database/runtime'
-import { type EventId, random } from '@bloatato/testing/random'
+import { commit } from '@blotato/database'
+import { interactions } from '@blotato/database/fixtures'
+import { openConsole } from '@blotato/database/local'
+import { connect } from '@blotato/database/postgres'
+import { publish } from '@blotato/database/queue'
+import { linkInstagramAccount } from '@blotato/database/runtime'
+import { type EventId, random } from '@blotato/testing/random'
 import { onTestFinished, vi } from 'vitest'
 import jobs from '../src/edge.ts'
 
-vi.mock('@bloatato/database/postgres', () => ({ connect: vi.fn() }))
+vi.mock('@blotato/database/postgres', () => ({ connect: vi.fn() }))
 
 export class TestEnv {
   private db!: Awaited<ReturnType<typeof openConsole>>

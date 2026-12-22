@@ -27,7 +27,7 @@ or {
     and {
       $filename <: not r".*packages/instagram/.*",
       $module <: r"^['\x22`](?:instagram-graph-api|instagram-private-api|instagram-web-api|instagram-api|facebook-nodejs-business-sdk)(?:/|['\x22`]).*",
-      register_diagnostic(span=$module, message="Keep Instagram SDKs in packages/instagram. Use @bloatato/instagram.", severity="error")
+      register_diagnostic(span=$module, message="Keep Instagram SDKs in packages/instagram. Use @blotato/instagram.", severity="error")
     },
     and {
       $filename <: not r".*apps/console/.*",
@@ -36,12 +36,12 @@ or {
     },
     and {
       $filename <: r".*packages/.*",
-      $module <: r"^['\x22`]@bloatato/(?:api|console|worker)(?:/|['\x22`]).*",
+      $module <: r"^['\x22`]@blotato/(?:api|console|worker)(?:/|['\x22`]).*",
       register_diagnostic(span=$module, message="Packages cannot depend on applications.", severity="error")
     },
     and {
       $filename <: r".*packages/domain/.*",
-      $module <: r"^['\x22`]@bloatato/database(?:/|['\x22`]).*",
+      $module <: r"^['\x22`]@blotato/database(?:/|['\x22`]).*",
       register_diagnostic(span=$module, message="Keep database dependencies out of domain.", severity="error")
     },
     and {

@@ -43,7 +43,7 @@ export function checkTestEnv(source: ts.SourceFile, checker: ts.TypeChecker, rep
       if (!/^(eventId|commentId|contactId|keyword|email|username)$/.test(field.name)) continue
       const type = checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(field, param))
       if (type.flags & (ts.TypeFlags.String | ts.TypeFlags.Unknown | ts.TypeFlags.Any))
-        report(param, `test-env-type: use the generated type for ${field.name} from @bloatato/testing/random`)
+        report(param, `test-env-type: use the generated type for ${field.name} from @blotato/testing/random`)
     }
   }
 

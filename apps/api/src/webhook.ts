@@ -1,5 +1,5 @@
-import { log } from '@bloatato/contracts/settings'
-import { enqueueEvents } from '@bloatato/database/queue'
+import { log } from '@blotato/contracts/settings'
+import { enqueueEvents } from '@blotato/database/queue'
 import type { WithDatabase } from './http.ts'
 import { parseEvents } from './request.ts'
 

@@ -1,4 +1,4 @@
-import { type EventId, random } from '@bloatato/testing/random'
+import { type EventId, random } from '@blotato/testing/random'
 
 export function openingComment({ commentId = random.eventId() }: { commentId?: EventId } = {}) {
   return [{ comment: commentId }] as const
