@@ -154,13 +154,13 @@ To run one project, use `pnpm --dir apps/console dev` or
 `pnpm --dir apps/api dev`. Use `pnpm --dir apps/worker test` to exercise
 background processing offline.
 
-Open [the local console](http://127.0.0.1:3000). The first visit in each browser opens
-the presentation. Select **Skip to console** on the first slide or **Console** between the arrows on later slides.
-The sidebar links to **Presentation** and **Design system** at any time.
-On the [hosted console](https://blotato.lgabriellp.com/), the
-[presentation](https://blotato.lgabriellp.com/presentation) includes an **Open design system**
-button just before the testing architecture section. The [live design system](https://blotato.lgabriellp.com/design-system)
-uses the console’s React components with sample data so you can try the editor and simulator without changing saved workflows.
+Open the [local console](http://127.0.0.1:3000) or [hosted console](https://blotato.lgabriellp.com/).
+The first visit opens the [seven-slide presentation](https://blotato.lgabriellp.com/presentation).
+Select **Skip to console** below the introduction or use the button between the arrows on later slides.
+The sidebar links to **Presentation** and **Design system**.
+
+Slide 7 links to the full presentation and the [live design system](https://blotato.lgabriellp.com/design-system).
+Try the editor and simulator there with sample data without changing saved workflows.
 
 Create a profile with a
 sample Instagram username, then create an automation. Enter an automation

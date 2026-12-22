@@ -116,7 +116,7 @@ async function runReleaseSmoke(eventId: EventId, steps: Step[]) {
       const request = new Request(url, init)
       const { hostname, pathname } = new URL(url)
       if (hostname !== host) return new Response(null, { status: 400 })
-      if (pathname === '/presentation' || pathname === '/design-system') {
+      if (['/presentation', '/full_presentation', '/design-system'].includes(pathname)) {
         requests.push(`${request.method} ${pathname}`)
         const html = await readFile(new URL(`../public${pathname}.html`, import.meta.url), 'utf8')
         return new Response(html, { headers: { 'content-type': 'text/html' } })
