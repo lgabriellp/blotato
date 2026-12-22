@@ -31,10 +31,10 @@ function TriggerPicker({
 
   return (
     <label>
-      Trigger type
+      Interaction type
       <select
         ref={ref}
-        // biome-ignore lint/a11y/noAutofocus: Focus a follow-up picker after Add trigger.
+        // biome-ignore lint/a11y/noAutofocus: Focus a follow-up picker after Add interaction.
         autoFocus={focus && !trigger}
         required
         value={trigger?.type ?? ''}
@@ -43,7 +43,7 @@ function TriggerPicker({
           if (type) change({ kind: 'trigger', type, keyword: trigger?.keyword ?? '' })
         }}
       >
-        <PickerPlaceholder selected={!!trigger}>Select a trigger</PickerPlaceholder>
+        <PickerPlaceholder selected={!!trigger}>Select an interaction</PickerPlaceholder>
         {triggerEvents.map((type) => (
           <option value={type} key={type}>
             {steps[type][0]}
@@ -130,7 +130,7 @@ export function StepInspector({
   function heading() {
     if (adding) return ['New action', 'plus'] as const
     if (step) return steps[step.type]
-    if (selected) return ['New trigger', 'flow'] as const
+    if (selected) return ['New interaction', 'flow'] as const
     return ['When', 'flow'] as const
   }
   const [label, icon] = heading()
@@ -212,7 +212,7 @@ function TriggerFields({
       </label>
       <small>
         {keywordHint(trigger)}
-        {selected === 0 && ' Create a separate automation for each independent trigger.'}
+        {selected === 0 && ' Create a separate automation for each starting interaction.'}
       </small>
     </>
   )
@@ -323,5 +323,5 @@ function TriggerHint({ sequence, selected }: { sequence: Step[]; selected: numbe
 
 function ActionHint({ before }: { before?: string }) {
   if (!before) return null
-  return <small>Runs before {before} to keep the next trigger in place.</small>
+  return <small>Runs before {before} to keep the next interaction in place.</small>
 }

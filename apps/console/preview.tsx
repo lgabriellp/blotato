@@ -246,22 +246,22 @@ function InspectorExample({ source, example = pricing }: { source?: number; exam
 const descriptions = {
   'comment.received': 'Starts when a comment on a post contains the keyword.',
   'dm.received':
-    'Matches an incoming DM. Turn on Contains email to require an email address, or leave it off to accept any reply. An optional keyword can narrow the starting trigger.',
-  'comment.send': 'Posts a public reply to the original comment. Requires a comment trigger.',
-  'dm.send': 'Sends a private message, including any links in the text. Choose Add trigger to wait for a reply.',
+    'Matches an incoming DM. Turn on Contains email to require an email address, or leave it off to accept any reply. An optional keyword can narrow the starting interaction.',
+  'comment.send': 'Posts a public reply to the original comment. Requires a comment interaction.',
+  'dm.send': 'Sends a private message, including any links in the text. Choose Add interaction to wait for a reply.',
 }
 const stepGuide = {
-  'Triggers · choose one': triggerEvents.map((type) => [...steps[type], descriptions[type]] as const),
+  'Interactions · choose one': triggerEvents.map((type) => [...steps[type], descriptions[type]] as const),
   'Actions · one at a time': actionTypes.map((type) => [...steps[type], descriptions[type]] as const),
   'Editor controls': [
-    ['Add trigger', 'plus', 'After any action, wait for a comment or DM from the same person.'],
+    ['Add interaction', 'plus', 'After any action, wait for a comment or DM from the same person.'],
     [
       'Remove',
       'trash',
       'Use the trash icon beside an action or in a card header. Review the affected follow-ups in the diagram before confirming.',
     ],
-    ['Add action', 'plus', 'Add a response to this trigger. Responses run in order from top to bottom.'],
-    ['Connection', 'right', 'Points to the next step. Each independent trigger needs its own automation.'],
+    ['Add action', 'plus', 'Add a response to this interaction. Responses run in order from top to bottom.'],
+    ['Connection', 'right', 'Points to the next step. Each starting interaction needs its own automation.'],
     ['Selection', 'check', 'Marks the workflow color selected in the editor.'],
   ] as const,
 }
@@ -383,13 +383,13 @@ const groups = {
   'Workflow screens': [
     {
       name: 'New automation',
-      keywords: 'blank draft create automation TriggerPicker choose trigger type When',
+      keywords: 'blank draft create automation TriggerPicker choose interaction type When',
       content: <Console initial={sample} preview={{ save: mockSave, page: 'Editor' }} />,
     },
     {
       name: 'Workflow editor',
       keywords:
-        'edit automation draft canvas steps interaction new action type trigger send comment send dm dm received contains email links inspector configure',
+        'edit automation draft canvas steps interaction new action type send comment send dm dm received contains email links inspector configure',
       content: <Console initial={sample} preview={{ save: mockSave, page: 'Editor', item: pricing, edit: true }} />,
     },
     {
@@ -423,19 +423,19 @@ const groups = {
     {
       name: 'Interaction cards',
       reset: true,
-      keywords: 'InteractionCards WorkflowCanvas When card After card trigger actions add remove step',
+      keywords: 'InteractionCards WorkflowCanvas When card After card interaction actions add remove step',
       content: <InteractionExample />,
     },
     {
       name: 'Comment received',
       reset: true,
-      keywords: 'StepInspector TriggerFields When trigger keyword',
+      keywords: 'StepInspector TriggerFields When interaction keyword',
       content: <InspectorExample source={0} />,
     },
     {
       name: 'DM received',
       reset: true,
-      keywords: 'StepInspector TriggerFields When trigger keyword contains email',
+      keywords: 'StepInspector TriggerFields When interaction keyword contains email',
       content: <InspectorExample source={0} example={sample.automations[4]} />,
     },
     {
@@ -467,7 +467,7 @@ const groups = {
     {
       name: 'Saved header',
       keywords:
-        'SavedHeader version handle trigger summary max conversations per person reply timeout activation close edit',
+        'SavedHeader version handle interaction summary max conversations per person reply timeout activation close edit',
       content: (
         <SavedHeader
           automation={saved}
@@ -497,7 +497,7 @@ const groups = {
   'Workflow components': [
     {
       name: 'Workflow steps',
-      keywords: `icons symbols legend triggers actions ${Object.values(stepGuide)
+      keywords: `icons symbols legend interactions actions ${Object.values(stepGuide)
         .flat()
         .map(([name]) => name)
         .join(' ')}`,
@@ -537,7 +537,7 @@ const groups = {
       ),
     },
     {
-      name: 'Trigger conflict',
+      name: 'Interaction conflict',
       keywords: 'notice warning',
       content: (
         <ConflictNotice

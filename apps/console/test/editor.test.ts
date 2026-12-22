@@ -4,7 +4,7 @@ import { random } from '@blotato/testing/random'
 import { expect, test } from 'vitest'
 import { TestEnv } from './editor.test-env.ts'
 
-test('WF-01 a new automation requires an explicit trigger before any action', async () => {
+test('WF-01 a new automation requires an explicit interaction before any action', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -13,7 +13,8 @@ test('WF-01 a new automation requires an explicit trigger before any action', as
   expect(env.getHtml()).toContain('Automation name')
   expect(env.getHtml()).toContain('aria-label="Workflow canvas"')
   expect(env.getHtml()).not.toContain('Pricing guide')
-  expect(env.getHtml()).toMatch(/<option[^>]*selected[^>]*>Select a trigger<\/option>/)
+  expect(env.getHtml()).toContain('Interaction type')
+  expect(env.getHtml()).toMatch(/<option[^>]*selected[^>]*>Select an interaction<\/option>/)
   expect(env.getHtml()).not.toContain('What starts this automation?')
   expect(env.getHtml()).toContain('<section class="interaction" aria-label="When"')
   expect(env.getHtml()).toContain('<aside class="inspector stack" aria-label="When"')
@@ -26,9 +27,9 @@ test('WF-01 a new automation requires an explicit trigger before any action', as
   expect(env.getHtml()).toMatch(/<button[^>]*disabled[^>]*>Save<\/button>/)
   expect(env.getDefaultSteps()).toEqual([])
   await env.save({ steps: env.getDefaultSteps() })
-  expect(env.getError()).toMatchObject({ message: expect.stringContaining('When trigger') })
+  expect(env.getError()).toMatchObject({ message: expect.stringContaining('interaction in the When card') })
   await env.save({ steps: [{ kind: 'trigger', type: null }, dm] })
-  expect(env.getError()).toMatchObject({ message: expect.stringContaining('Choose a trigger') })
+  expect(env.getError()).toMatchObject({ message: expect.stringContaining('Choose an interaction') })
   await env.save({ steps: [{ kind: 'trigger', type: 'comment.received', keyword: '' }, reply] })
   expect(env.getError()).toMatchObject({ message: expect.stringContaining('comment keyword') })
   await env.save({ steps: [incoming, dm] })
@@ -56,7 +57,7 @@ test('the editor shows only the active draft or review and renders nothing when 
   expect(env.getHtml()).toBe('')
 })
 
-test('interaction cards show keyword issues after a trigger is set and hide missing-action hints', async () => {
+test('interaction cards show keyword issues after an interaction is selected and hide missing-action hints', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -71,7 +72,7 @@ test('interaction cards show keyword issues after a trigger is set and hide miss
   expect(env.getHtml()).not.toContain(status)
 })
 
-test('ACT-06 each trigger owns its ordered actions, including after insertion and removal', async () => {
+test('ACT-06 each interaction has its ordered actions, including after insertion and removal', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -99,8 +100,8 @@ test('ACT-06 each trigger owns its ordered actions, including after insertion an
   expect(env.getCard({ index: 0 })).toContain('Starts a conversation')
   expect(env.getCard({ index: 1 })).toContain('Continues the conversation')
   expect(env.getCompletions()).toHaveLength(1)
-  expect(env.getCard({ index: 0 })).not.toContain('Add trigger')
-  expect(env.getCard({ index: 1 })).toMatch(/class="interaction-tools".*Add trigger.*Add action/)
+  expect(env.getCard({ index: 0 })).not.toContain('Add interaction')
+  expect(env.getCard({ index: 1 })).toMatch(/class="interaction-tools".*Add interaction.*Add action/)
   expect(env.getCard({ index: 1 })).not.toMatch(/class="add-trigger"[^>]*disabled/)
   expect(env.getSources()).toEqual([
     expect.stringContaining('Comment received'),
@@ -133,7 +134,7 @@ test('ACT-06 each trigger owns its ordered actions, including after insertion an
   }
 })
 
-test('WF-12 incomplete steps prevent adding actions and triggers', async () => {
+test('WF-12 incomplete steps prevent adding actions and interactions', async () => {
   const env = new TestEnv()
   await env.setupTenant()
 
@@ -152,9 +153,9 @@ test('WF-12 incomplete steps prevent adding actions and triggers', async () => {
   }
   const steps = [trigger, reply]
   env.renderInspector({ steps, selected: steps.length, adding: false })
-  expect(env.getHtml()).toMatch(/Select a trigger.*Comment received.*DM received/)
+  expect(env.getHtml()).toMatch(/Select an interaction.*Comment received.*DM received/)
   env.renderCanvas({ steps, selected: steps.length })
-  expect(env.getHtml()).toContain('Select a trigger')
+  expect(env.getHtml()).toContain('Select an interaction')
   await env.save({ steps })
   expect(env.getSavedAutomation()).toHaveProperty('automationId')
 })

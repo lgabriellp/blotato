@@ -155,7 +155,7 @@ To run one project, use `pnpm --dir apps/console dev` or
 background processing offline.
 
 Open [the local console](http://127.0.0.1:3000). The first visit in each browser opens
-the presentation. Select **Console** between the slide arrows to enter the workspace.
+the presentation. Select **Skip to console** on the first slide or **Console** between the arrows on later slides.
 The sidebar links to **Presentation** and **Design system** at any time.
 On the [hosted console](https://blotato.lgabriellp.com/), the
 [presentation](https://blotato.lgabriellp.com/presentation) includes an **Open design system**
@@ -164,9 +164,9 @@ uses the console’s React components with sample data so you can try the editor
 
 Create a profile with a
 sample Instagram username, then create an automation. Enter an automation
-name and choose **Comment received** or **DM received** under **Trigger type**.
+name and choose **Comment received** or **DM received** under **Interaction type**.
 Enter a keyword for comments. DM keywords are optional. **Send comment**
-requires reply text. A comment can also trigger just a DM.
+requires reply text. A comment can also prompt a DM alone.
 Choose **Add action**. The new card is selected and **Action type** receives
 focus. Choosing a type moves the cursor to the message. New automations start disabled.
 Select **Action type** to change a task in place. Its icon updates in every
@@ -175,16 +175,17 @@ card that references it. Check any follow-ups for compatibility before saving.
 An automation defines the rules. A **conversation** is one person’s exchange
 with that automation, from the first matching comment or DM through the last
 reply. A public comment and the DMs that follow can be part of the same
-conversation. Anyone can start one by matching a trigger, whether or not
+conversation. Anyone can start one with a matching comment or DM, whether or not
 they follow the account. Each profile can have one active conversation per person.
 
 Each automation has exactly one **When** and a single sequence of steps.
-Create a separate automation for each independent trigger. Select the
-trigger to change its event or keyword. The **When** card stays in place when
-you remove the trigger. Each trigger has an ordered list of actions.
-Once all existing steps are valid, use **Add action** to add another response
-or **Add trigger** to wait for another comment or DM from the same person.
-Every new trigger starts blank. A valid trigger unlocks its first action.
+An **interaction** is a comment or DM that starts or continues a conversation.
+Use a separate automation for each starting interaction. Select an interaction
+to change its type or keyword. Removing the first interaction leaves the **When**
+card in place.
+Choose **Add action** to add a response or **Add interaction** to wait for
+another comment or DM from the same person. Choose an interaction type
+before adding its first action.
 For DMs, turn on **Contains email** to wait for an address anywhere in the reply, including
 in a sentence. A reply can also require a keyword. With both filters off,
 any nonempty reply continues the conversation. Set **Days to wait for a reply**
@@ -195,9 +196,9 @@ before the last action so the wait stays attached to that action.
 Use the trash icon beside an action or in a card header to review and
 confirm removal in the diagram.
 Removing a When card removes the entire sequence. Removing an After card keeps
-the preceding action and removes its follow-ups. You can leave a trigger
+the preceding action and removes its follow-ups. You can leave an interaction
 empty while editing. The diagram flags it until you add an action or remove
-the trigger. Every trigger needs at least one action to save.
+the interaction. Each interaction needs at least one action to save.
 
 Choose **Save** to open the Instagram sandbox. Each preview gives you a random
 guest username. **You’re playing as @username** shows whose comments and DMs
@@ -248,9 +249,9 @@ across all versions of this automation on the profile. Even failed, expired and
 cancelled conversations count. Test messages, replies, retries and blocked or
 unmatched messages do not use up the limit.
 
-## Triggers and actions
+## Interactions and actions
 
-| Trigger | Starts the automation when |
+| Interaction | Starts the automation when |
 | --- | --- |
 | Comment received | A comment on any post contains the keyword |
 | DM received | An incoming DM matches the optional keyword and email filters |
@@ -260,8 +261,8 @@ unmatched messages do not use up the limit.
 | Send comment | Reply publicly to the triggering comment |
 | Send DM | Send a private message, with any links included in the message text |
 
-The order of `draft_config.steps` defines the conversation. Only the first trigger
-starts a conversation. Later triggers match replies in that same conversation.
+The order of `draft_config.steps` defines the conversation. Only the first interaction
+starts a conversation. Later interactions match replies in that same conversation.
 Removing an action keeps its siblings. Removing a question also removes
 the wait and all subsequent steps that depend on its answer.
 
@@ -281,7 +282,7 @@ the wait and all subsequent steps that depend on its answer.
 }
 ```
 
-Each matching comment allows one initial private reply. A DM trigger allows
+Each matching comment allows one initial private reply. A DM interaction allows
 consecutive private messages. Public replies target the most recent matching
 comment and require a comment earlier in the conversation.
 
@@ -427,10 +428,10 @@ approval and activation.
 | Operation | Checks |
 | --- | --- |
 | Create or edit a profile | Nonblank name up to 60 characters and a unique username up to 30 characters after removing the optional @ and lowercasing |
-| Save an automation | Name up to 80 characters, valid color, one When, a keyword for comments, and at least one action per trigger |
-| Connect steps | An action follows each trigger. Either trigger can follow a completed action. Every message has text. |
-| Approve | One complete test conversation for the saved revision, with exactly one valid input for each trigger |
-| Enable | Current revision approved and valid. Overlapping triggers produce warnings |
+| Save an automation | Name up to 80 characters, valid color, one When, a keyword for comments, and at least one action per interaction |
+| Connect steps | An action follows each interaction. Either interaction type can follow a completed action. Every message has text. |
+| Approve | One complete test conversation for the saved revision, with exactly one valid input for each interaction |
+| Enable | Current revision approved and valid. Overlapping interactions produce warnings |
 | Edit or archive an automation | Matching profile, automation ID and revision. Stale requests leave the newer revision intact |
 
 The console posts each sandbox message to `/api/sandbox`. The server signs a
@@ -471,13 +472,13 @@ Open [docs/design-system.html](docs/design-system.html) directly in a browser.
 The catalog starts with Automations and Profiles, then follows the workflow
 from editing through approval. The **Edit automation** group breaks the
 editor into its header, name and color controls, canvas, and individual
-trigger, action, and reply settings. Each settings example has a live miniature.
+interaction, action, and reply settings. Each settings example has a live miniature.
 Browse the catalog or search by name in the left drawer. Press
 Enter to jump to the first match. On small screens, choose **Browse components**
 to open the drawer. Screen examples use the same React components as the
 console and have independent sample data. **Copy name** copies the displayed
 component name. **Reset** restores one interactive example. In **Interaction
-cards**, changing a trigger or action also updates the miniature above the editor.
+cards**, changing an interaction or action also updates the miniature above the editor.
 Run `pnpm design-system` after editing the UI to regenerate the file.
 
 ## Checks
